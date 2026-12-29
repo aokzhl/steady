@@ -256,6 +256,18 @@ export function openTimeTools({
     return now
   }
 
+  /** Reads the title its task has now, with the session it is of. */
+  async function readTitle(tx: Pick<Transaction, 'getAll'>) {
+    const session = current()
+    const owner = await readOwner(tx, session)
+    return {
+      of: session?.id ?? null,
+      title: owner?.title ?? session?.title ?? null,
+      parentTitle: owner?.parentTitle ?? null,
+      project: owner?.project ?? null,
+    }
+  }
+
   /** The moment of `reading` for a command on the session. */
   const momentOf = (session: TimeSession | null, reading: Reading) =>
     session?.running
@@ -460,9 +472,10 @@ export function openTimeTools({
       const at = momentOf(on.session, reading)
       // The transaction may not even begin.
       if (on.session?.id === id) attempt = { on, at, next: null }
-      return write((tx) => {
+      return write(async (tx) => {
         attempt = null
-        const session = on.session && shownSession(on.session, { title: null, at, unsaved: false })
+        const { of: _of, ...titles } = await readTitle(tx)
+        const session = on.session && shownSession(on.session, { ...titles, at, unsaved: false })
         return command(tx, session, () => carryOut(tx, { name: action }, reading))
       })
     }, reading)
@@ -603,17 +616,7 @@ export function openTimeTools({
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    /** Reads the title its task has now, with the session it is of. */
-    async readTitle(tx: Pick<Transaction, 'getAll'>) {
-      const session = current()
-      const owner = await readOwner(tx, session)
-      return {
-        of: session?.id ?? null,
-        title: owner?.title ?? session?.title ?? null,
-        parentTitle: owner?.parentTitle ?? null,
-        project: owner?.project ?? null,
-      }
-    },
+    readTitle,
     /** The session as it is at this moment, with the title that was read; undefined for another one. */
     shown({
       of,

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, Repeat } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { Proposal, ProposalStatus, ProposedItem } from '@steady/stores/assistant'
+import type { Proposal, CardStatus, ProposedItem } from '@steady/stores/assistant'
 import { projectLabel } from '@steady/task-sync/project'
 import { proposedDayLabel, proposedDays, repeatWords } from '@steady/task-sync/proposal'
 import { ProjectDot } from '@/modules/projects'
@@ -14,13 +14,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
+import { ProjectName } from './project-name'
 
 const inbox = 'Входящие'
 
 type ProposedTasksProps = {
   proposal: Proposal
   /** How the card shows it. */
-  status: ProposalStatus
+  status: CardStatus
 }
 
 /** The tasks of a Proposal: to correct while it waits, then what was created, or what was not. */
@@ -70,15 +71,7 @@ const EditedTask = observer(function EditedTask({ item }: { item: ProposedItem }
             ))}
           </Choice>
           <RepeatOf repeat={repeat} />
-          <Choice
-            label={'Проект: ' + projectName}
-            shown={
-              <>
-                <ProjectDot project={project} />
-                {projectName}
-              </>
-            }
-          >
+          <Choice label={'Проект: ' + projectName} shown={<ProjectName project={value.project} />}>
             <DropdownMenuItem onSelect={() => change({ project: null })}>
               <ProjectDot project={null} /> {inbox}
             </DropdownMenuItem>
@@ -99,7 +92,6 @@ const EditedTask = observer(function EditedTask({ item }: { item: ProposedItem }
 
 const TaskRow = observer(function TaskRow(task: ProposedItem['value']) {
   const { today } = useSpace()
-  const project = useProjects().find(task.project)
   return (
     <li className="assistant-row">
       <div className="assistant-row-body">
@@ -108,8 +100,7 @@ const TaskRow = observer(function TaskRow(task: ProposedItem['value']) {
           <span>{proposedDayLabel(task, today)}</span>
           <RepeatOf repeat={task.repeat} />
           <span>
-            <ProjectDot project={project} />
-            {project ? projectLabel(project) : inbox}
+            <ProjectName project={task.project} />
           </span>
           <LabelsOf labels={task.labels} />
         </div>

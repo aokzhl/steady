@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { Proposal, ProposalStatus } from '@steady/stores/assistant'
+import type { CardStatus, Proposal } from '@steady/stores/assistant'
 import type { ProposedChange, TimerAction } from '@steady/task-sync'
-import { canUndoTimer, timerProblem } from '@steady/task-sync/proposal'
+import { canUndoTimer, reverseOf, timerProblem } from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { sessionTitle } from '@steady/task-sync/time-session'
 import { useSpace } from '@/modules/space'
@@ -26,7 +26,7 @@ function namesOf(change: ProposedChange): [title: string, verb: string, done: st
 }
 
 type Standing = {
-  status: ProposalStatus
+  status: CardStatus
   /** Why the card is out of date; null for any other status. */
   staleness: string | null
   /** What a start waits for. */
@@ -35,17 +35,23 @@ type Standing = {
 }
 
 /**
- * How the card stands now. One of a time tool goes by the session of this Mac, which may end or stop by itself; while
- * a decision is being kept, the session it makes is no news.
+ * How the card stands now. One of a time tool goes by the session of this Mac, which may end or stop by itself. The
+ * window hears of a decision and of the session it changes apart, in either order: until the next change of the
+ * session the card goes by its decision alone.
  */
 function useStanding({ change, status, staleness, isDeciding }: Proposal): Standing {
   const { focus } = useSpace()
+  /** The session as it was when the last decision came; undefined before any. */
+  const [decidedAt, setDecidedAt] = useState<typeof focus.session | undefined>(undefined)
+  if (isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
   const canUndo = change.kind !== 'settings' || change.before !== null
   const standing = { status, staleness, busy: null, canUndo }
   if (change.kind !== 'timer') return standing
+  if (isDeciding || !focus.isKnown || decidedAt === focus.session)
+    return { ...standing, canUndo: reverseOf(change.action) !== null }
   const session = focus.session?.data ?? null
   if (status === 'applied') return { ...standing, canUndo: canUndoTimer(change, session) }
-  if (status !== 'pending' || !focus.isKnown || isDeciding) return standing
+  if (status !== 'pending') return standing
   if (change.action === 'start') {
     const hasTask = session?.owner != null
     const title = session && (hasTask ? sessionTitle(session) : session.title)
@@ -107,7 +113,7 @@ export const ProposalCard = observer(function ProposalCard({
         <TimerBody timer={change} busy={status === 'pending' ? busy : null} />
       )}
       {change.kind === 'settings' && <SettingsBody settings={change} />}
-      {problem && status !== 'stale' && (
+      {problem && (status !== 'stale' || proposal.staleness !== null) && (
         <p role="alert" className="assistant-card-problem">
           <CircleAlert aria-hidden />
           {problem}

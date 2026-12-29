@@ -169,6 +169,9 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   const state = await space.readProposal(proposal, heard)
   if (state.version === 0 && state.result === null) {
     const problems = await space.checkChange(proposal, change)
+    // The session and the settings are of this Mac: the card may wait on another one, which has them.
+    if (problems.length > 0 && change.kind !== 'create' && !call.isAskedHere)
+      return { kind: 'answered', result: null }
     if (problems.length > 0) throw new FunctionProblem(problems.join('\n'))
   }
   const shown = await space.showChange(proposal, change, state)

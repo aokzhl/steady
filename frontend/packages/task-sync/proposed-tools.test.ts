@@ -128,6 +128,13 @@ describe('a time tool', () => {
     })
   })
 
+  test('is a pomodoro unless the model names another one', async () => {
+    const tasks = open()
+    expect(await show(tasks, first, timer('start'))).toMatchObject({
+      ...{ tool: 'pomodoro', title: null, plan: defaultPlan },
+    })
+  })
+
   test('starts without a task', async () => {
     const tasks = open()
     const shown = await show(tasks, first, timer('start', { tool: 'stopwatch' }))
@@ -260,15 +267,51 @@ describe('a time tool', () => {
     const check = (change: AskedChange) => tasks.checkChange(first, change)
     for (const action of ['pause', 'resume', 'stop'] as const)
       expect(await check(timer(action))).toEqual(['Сейчас ничего не запущено.'])
-    expect(await check(timer('start'))).toEqual(['tool: назови инструмент.'])
     const done = await tasks.createTask({ title: 'Письмо', day: today })
     await tasks.setCompleted(done.id, true)
     const start = (task: string) => check(timer('start', { tool: 'stopwatch', task }))
-    expect(await start(done.taskId)).toEqual(['task: Задача уже выполнена.'])
+    expect(await start(done.taskId)).toEqual(['task: Задача уже выполнена или пропущена.'])
     expect(await start(message)).toEqual([expect.stringMatching(/^task: Задачи .* нет/)])
     expect(await start('Письмо')).toEqual([expect.stringMatching(/^task: Задачи Письмо нет/)])
     await tasks.startSession({ tool: 'stopwatch', occurrence: null })
     expect(await check(timer('resume'))).toEqual(['Сессия уже идёт.'])
+  })
+
+  test('starts only for a day the series has', async () => {
+    const tasks = open()
+    const gym = await addSeries(tasks, 'Зал', { day: today, repeat: { kind: 'days', days: [4] } })
+    const check = (at: string) =>
+      tasks.checkChange(first, timer('start', { tool: 'stopwatch', task: gym.taskId + at }))
+    for (const none of ['@2026-12-25', '@2020-01-02', '@week-2026-12-21'])
+      expect(await check(none)).toEqual([expect.stringMatching(/^task: Задачи .* нет/)])
+    expect(await check('@2026-12-31')).toEqual([])
+  })
+
+  test('tells the model how its task is called now', async () => {
+    const tasks = open()
+    const { taskId } = await tasks.createTask({ title: 'Старое', day: today })
+    await show(tasks, first, timer('start', { tool: 'stopwatch', task: taskId }))
+    await tasks.renameTask(taskId, 'Новое')
+    expect(resultOf(await apply(tasks, first))).toMatchObject({ timer: { title: 'Новое' } })
+    await show(tasks, second, timer('stop'))
+    await tasks.renameTask(taskId, 'Ещё новее')
+    expect(resultOf(await apply(tasks, second))).toMatchObject({ timer: { title: 'Ещё новее' } })
+  })
+
+  test('that another device has used is only shown, also where its card waited', async () => {
+    const tasks = open()
+    await tasks.startSession({ tool: 'stopwatch', occurrence: null })
+    await show(tasks, first, timer('pause'))
+    const { id } = (await sessionOf(tasks))!
+    await tasks.pauseSession(id)
+    const applied = { action: 'pause', tool: 'stopwatch', task: null, title: null, project: null }
+    const heard = { status: 'applied', timer: { ...applied, plan: null } } as ProposalResult
+    const state = await tasks.readProposal(first, heard)
+    const shown = (await tasks.showChange(first, timer('pause'), state)) as ProposedTimer
+    expect(shown.session).toBeNull()
+    expect(canUndoTimer(shown, await sessionOf(tasks))).toBe(false)
+    expect(await tasks.undoProposal(first, heard)).toHaveProperty('problem')
+    expect(await sessionOf(tasks)).toMatchObject({ running: false })
   })
 
   test('that another device has used is only shown', async () => {
@@ -286,6 +329,7 @@ describe('a time tool', () => {
     expect(shown).toMatchObject({ tool: 'pomodoro', session: null })
     expect(canUndoTimer(shown, await sessionOf(tasks))).toBe(false)
     expect(await tasks.undoProposal(first, heard)).toHaveProperty('problem')
+    expect(await sessionOf(tasks)).toMatchObject({ running: true })
     const declined: ProposalResult = { status: 'cancelled', closed_by_message: false }
     const nothing = await tasks.readProposal(first, declined)
     expect(await tasks.showChange(first, timer('pause'), nothing)).toBeNull()
@@ -365,6 +409,16 @@ describe('the settings', () => {
       problem: 'Эти настройки уже изменили. Отменить нельзя.',
     })
     expect(await now(tasks)).toEqual(['Аня', 'dark', 50, 10])
+  })
+
+  test('read late do not take what was before with them', async () => {
+    const tasks = open()
+    await show(tasks, first, asked)
+    const waiting = await tasks.readProposal(first, null)
+    await apply(tasks, first, 'settings')
+    expect(await tasks.showChange(first, asked, waiting)).toMatchObject({ before: { work: 25 } })
+    await tasks.undoProposal(first, null)
+    expect(await now(tasks)).toEqual([null, 'light', 25, 5])
   })
 
   test('stay as they were when the theme cannot be kept', async () => {

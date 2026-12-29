@@ -182,6 +182,19 @@ describe('the time tools and the settings', () => {
     expect(opened).toMatchObject({ result: { error: expect.stringMatching(told) } })
   })
 
+  test('what this Mac does not have answers no card that may wait on another one', async () => {
+    const none = createSpace(['Сейчас ничего не запущено.'])
+    const pause = (more: Partial<FunctionCall>) =>
+      openCall(none, tool('propose_timer', { action: 'pause' }, more))
+    expect(await pause({ isAskedHere: true })).toMatchObject({
+      result: { error: 'Сейчас ничего не запущено.' },
+    })
+    expect(await pause({ isAskedHere: false })).toEqual({ kind: 'answered', result: null })
+    // Wrong arguments are wrong everywhere.
+    const wrong = await openCall(none, tool('propose_timer', { action: 'restart' }))
+    expect(wrong).toMatchObject({ result: { error: expect.any(String) } })
+  })
+
   test('what was applied is read back, also by another device', async () => {
     const timer = {
       ...{ action: 'start', tool: 'pomodoro', task: null, title: null, project: null },

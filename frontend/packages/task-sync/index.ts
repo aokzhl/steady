@@ -42,7 +42,6 @@ export type {
   AcceptedTasks,
   AskedChange,
   CreatedTask,
-  NewTasks,
   ProposalAnswer,
   ProposalResult,
   ProposalState,

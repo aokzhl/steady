@@ -16,7 +16,7 @@ const clear = (tx: Transaction, proposal: string) =>
  */
 export function openThemeChange(port: ThemePort | null, write: Write) {
   async function takeBack(proposal: string, { from, to }: Change) {
-    // Another one was chosen since.
+    // Unless the user has chosen another one since.
     if (port?.read() === to) await port.choose(from)
     await write((tx) => clear(tx, proposal))
   }

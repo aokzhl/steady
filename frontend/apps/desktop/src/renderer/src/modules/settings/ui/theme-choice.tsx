@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
+import { themeNames, themes } from '@steady/task-sync/proposal'
 import { chooseTheme, readTheme, type Theme } from '@/shared/api'
 import { Segments } from '@/shared/ui/segments'
 
-const options: readonly { value: Theme; name: string }[] = [
-  { value: 'light', name: 'Светлая' },
-  { value: 'dark', name: 'Тёмная' },
-  { value: 'system', name: 'Как в системе' },
-]
+const options = themes.map((value) => ({ value, name: themeNames[value] }))
 
 /** The theme of this Mac: a choice shows and stays at once, without «Сохранить». */
 export const ThemeChoice = () => {

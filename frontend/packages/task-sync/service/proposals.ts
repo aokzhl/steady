@@ -11,7 +11,6 @@ import {
   readChange,
   type AcceptedChange,
   type AcceptedTasks,
-  type AppliedTimer,
   type AskedChange,
   type CreatedTask,
   type ProposalAnswer,
@@ -19,36 +18,11 @@ import {
   type ProposalState,
   type ProposedChange,
 } from '../model/proposal.ts'
-import type { PomodoroPlan } from '../model/pomodoro.ts'
 import type { TaskDraft } from '../model/task-draft.ts'
-import {
-  noSessionProblem,
-  planValues,
-  readPlanValues,
-  readSettings,
-  sameSettings,
-  settingsAlreadyProblem,
-  settingsChangedProblem,
-  settingsOf,
-  settingsProblems,
-  settingsStaleProblem,
-  timerFinalProblem,
-  timerProblem,
-  type AskedSettings,
-  type AskedTimer,
-  type ProposedTimer,
-  type SettingsValues,
-  type ThemePort,
-} from '../model/proposed-tools.ts'
-import { refusalOf } from '../model/task-refusal.ts'
-import {
-  sessionOwnerProblem,
-  sessionTitle,
-  type ActiveSession,
-  type SessionAction,
-} from '../model/time-session.ts'
+import type { ThemePort } from '../model/proposed-tools.ts'
+import { sessionOwnerProblem } from '../model/time-session.ts'
+import { openProposedTools, type ToolChanges, type ToolPorts } from './proposed-tools.ts'
 import { openThemeChange } from './theme-change.ts'
-import type { SessionStart } from './time-tools.ts'
 
 /** The projects a task can go to and the labels it can get. */
 export type AssignableCatalog = {
@@ -109,7 +83,8 @@ export type ProposalCommands = {
 
 type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
 
-type ProposalPorts = {
+type ProposalPorts = Omit<ToolPorts, 'theme'> & {
+  theme: ThemePort | null
   /** Refuses the commands of a closed space, and waits until it is open. */
   opened(): Promise<void>
   read: Pick<CommonPowerSyncDatabase, 'readTransaction'>['readTransaction']
@@ -132,33 +107,6 @@ type ProposalPorts = {
   isInSession(tx: Transaction, tasks: readonly string[]): Promise<boolean>
   /** Removes a task for good. */
   removeTask(tx: Transaction, task: string): Promise<void>
-  /** The theme of the device; null where it cannot be changed. */
-  theme: ThemePort | null
-  /** The occurrence the model has named, or why no tool starts for it. */
-  readOwner(
-    tx: Transaction,
-    task: string,
-  ): Promise<Pick<ProposedTimer, 'title' | 'project' | 'owner' | 'plan'> | { problem: string }>
-  readSession(tx: Transaction): Promise<ActiveSession | null>
-  readPlan(tx: Transaction): Promise<PomodoroPlan>
-  /** Starts a session for `owner` once the command calls `start`, all in its transaction. */
-  startSession<T>(
-    start: Omit<SessionStart, 'occurrence'> & { owner: ProposedTimer['owner'] },
-    command: (tx: Transaction, start: () => Promise<void>) => Promise<T>,
-  ): Promise<T>
-  /** Carries out an action on a session once the command calls `change`, all in its transaction. */
-  changeSession<T>(
-    session: string,
-    action: SessionAction,
-    command: (
-      tx: Transaction,
-      session: ActiveSession | null,
-      change: () => Promise<void>,
-    ) => Promise<T>,
-  ): Promise<T>
-  /** The settings but the theme. */
-  readSettings(tx: Transaction): Promise<Required<Omit<SettingsValues, 'theme'>>>
-  writeSettings(tx: Transaction, values: SettingsValues): Promise<void>
 }
 
 /** The ids of all the tasks a Proposal can create. */
@@ -201,13 +149,13 @@ export function openProposals({
   isInSession,
   removeTask,
   theme: themePort,
-  ...tools
+  ...toolPorts
 }: ProposalPorts): AssistantReads & ProposalCommands & { recover: () => Promise<void> } {
   const theme = openThemeChange(themePort, write)
+  const rowOf = (tx: Pick<Transaction, 'getOptional'>, proposal: string) =>
+    tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [proposal])
   async function stored(tx: Pick<Transaction, 'getOptional'>, proposal: string) {
-    const row = await tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [
-      proposal,
-    ])
+    const row = await rowOf(tx, proposal)
     if (!row) return null
     const { result, version, told } = row
     const state: ProposalState = {
@@ -262,16 +210,14 @@ export function openProposals({
       ...[proposal, shown && JSON.stringify(shown)],
     ])
   }
-  async function shownOf<Kind extends 'timer' | 'settings'>(
+  /** What the card of a tool or of the settings shows here; null without it. */
+  async function shownOf<Kind extends keyof ToolChanges>(
     tx: Pick<Transaction, 'getOptional'>,
     proposal: string,
     kind: Kind,
   ) {
-    const row = await tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [
-      proposal,
-    ])
-    const shown = JSON.parse(row?.shown ?? 'null') as ProposedChange | null
-    return shown?.kind === kind ? (shown as Extract<ProposedChange, { kind: Kind }>) : null
+    const shown = JSON.parse((await rowOf(tx, proposal))?.shown ?? 'null') as ProposedChange | null
+    return shown?.kind === kind ? (shown as ToolChanges[Kind]) : null
   }
 
   async function create(tx: Transaction, proposal: string, { tasks }: AcceptedTasks) {
@@ -288,145 +234,10 @@ export function openProposals({
     return created
   }
 
-  /** Another device has done it: its session is none of this one. */
-  const timerElsewhere = ({ plan, ...timer }: AppliedTimer): ProposedTimer => ({
-    ...{ kind: 'timer', ...timer, session: null, owner: null },
-    plan: plan && readPlanValues(plan),
-  })
-  async function checkTimer(tx: Transaction, { action, tool, task }: AskedTimer) {
-    const wrong = (problem: string) => ({ shown: null, problems: [problem] })
-    if (action === 'start') {
-      if (tool === null) return wrong('tool: назови инструмент.')
-      const named = task === null ? null : await tools.readOwner(tx, task)
-      if (named && 'problem' in named) return wrong('task: ' + named.problem)
-      const of = named ?? {
-        title: null,
-        project: null,
-        owner: null,
-        plan: await tools.readPlan(tx),
-      }
-      const plan = tool === 'pomodoro' ? of.plan : null
-      const shown = { kind: 'timer', action, tool, session: null, task, ...of, plan } as const
-      return { shown, problems: [] }
-    }
-    const session = await tools.readSession(tx)
-    if (!session) return wrong(noSessionProblem)
-    const { id, owner, project } = session
-    const problem = timerProblem({ action, session: id }, session)
-    if (problem !== null) return wrong(problem + '.')
-    const shown: ProposedTimer = {
-      ...{ kind: 'timer', action, tool: session.tool, session: id, task: owner?.task ?? null },
-      ...{ title: owner && sessionTitle(session), project, owner: null, plan: null },
-    }
-    return { shown, problems: [] }
-  }
-  async function applyTimer(proposal: string): Promise<ProposalAnswer> {
-    const shown = await read((tx) => shownOf(tx, proposal, 'timer'))
-    if (!shown) return { problem: 'Здесь нечего запускать.' }
-    const { kind: _kind, session, owner, plan, ...timer } = shown
-    const { action, tool } = shown
-    /** Does it with the decision, unless one is made or `problem` tells why not. */
-    async function carryOut(tx: Transaction, problem: string | null, act: () => Promise<void>) {
-      const own = await stored(tx, proposal)
-      if (own?.result) return { state: own }
-      if (problem !== null) return { problem }
-      await act()
-      const applied: AppliedTimer = { ...timer, plan: plan && planValues(plan) }
-      return { state: await decide(tx, proposal, { status: 'applied', timer: applied }) }
-    }
-    if (action !== 'start')
-      return tools.changeSession(session!, action, (tx, now, change) =>
-        carryOut(tx, timerProblem(shown, now), change),
-      )
-    try {
-      return await tools.startSession({ tool, owner, plan }, (tx, start) =>
-        carryOut(tx, null, start),
-      )
-    } catch (error) {
-      const problem = refusalOf(error)
-      if (problem === null) throw error
-      return { problem }
-    }
-  }
-  async function undoTimer(proposal: string, heard: ProposalResult | null) {
-    const shown = await read((tx) => shownOf(tx, proposal, 'timer'))
-    if (!shown?.session || (shown.action !== 'pause' && shown.action !== 'resume'))
-      return { problem: timerFinalProblem }
-    const back = shown.action === 'pause' ? 'resume' : 'pause'
-    return tools.changeSession(
-      shown.session,
-      back,
-      async (tx, now, change): Promise<ProposalAnswer> => {
-        const state = await stateOf(tx, proposal, heard)
-        if (state.result?.status !== 'applied') return { state }
-        const problem = timerProblem({ ...shown, action: back }, now)
-        if (problem !== null) return { problem: problem + '.' }
-        await change()
-        return { state: await decide(tx, proposal, null) }
-      },
-    )
-  }
-
-  const currentSettings = async (tx: Transaction): Promise<Required<SettingsValues>> => ({
-    ...(await tools.readSettings(tx)),
-    theme: theme.read() ?? 'system',
-  })
-  async function checkSettings(tx: Transaction, change: AskedSettings) {
-    const problems = settingsProblems(change)
-    if (problems.length > 0) return { shown: null, problems }
-    if (change.values.theme !== undefined && theme.read() === null)
-      return { shown: null, problems: ['theme: на этом устройстве тему сменить нельзя.'] }
-    const asked = readSettings(change)
-    const before = settingsOf(await currentSettings(tx), asked)
-    if (sameSettings(before, asked.values))
-      return { shown: null, problems: [settingsAlreadyProblem] }
-    return { shown: { ...asked, before }, problems: [] }
-  }
-  /** Puts `next` in place of `now`, unless there are others by now, with the decision `result`. */
-  async function replaceSettings(
-    proposal: string,
-    [now, next]: [SettingsValues, SettingsValues],
-    decision: {
-      result: ProposalResult | null
-      /** The answer without a change, as the Proposal is; null to go on. */
-      readDecided: (tx: Transaction) => Promise<ProposalAnswer | null>
-      changed: ProposalAnswer
-    },
-  ) {
-    return theme.write(proposal, next.theme, async (tx) => {
-      const decided = await decision.readDecided(tx)
-      if (decided) return { isDone: false, answer: decided }
-      const current = settingsOf(await currentSettings(tx), { kind: 'settings', values: now })
-      if (!sameSettings(current, now)) return { isDone: false, answer: decision.changed }
-      await tools.writeSettings(tx, next)
-      const state = await decide(tx, proposal, decision.result)
-      return { isDone: true, answer: { state } as ProposalAnswer }
-    })
-  }
-  async function applySettings(proposal: string): Promise<ProposalAnswer> {
-    const shown = await read((tx) => shownOf(tx, proposal, 'settings'))
-    if (!shown?.before) return { stale: settingsStaleProblem }
-    return replaceSettings(proposal, [shown.before, shown.values], {
-      result: { status: 'applied', settings: shown.values },
-      async readDecided(tx) {
-        const own = await stored(tx, proposal)
-        return own?.result ? { state: own } : null
-      },
-      changed: { stale: settingsStaleProblem },
-    })
-  }
-  async function undoSettings(proposal: string, heard: ProposalResult | null) {
-    const shown = await read((tx) => shownOf(tx, proposal, 'settings'))
-    if (!shown?.before) return { problem: settingsChangedProblem }
-    return replaceSettings(proposal, [shown.values, shown.before], {
-      result: null,
-      async readDecided(tx) {
-        const state = await stateOf(tx, proposal, heard)
-        return state.result?.status === 'applied' ? null : { state }
-      },
-      changed: { problem: settingsChangedProblem },
-    })
-  }
+  const tools = openProposedTools(
+    { read, stored, shownOf, decide, keepRow },
+    { ...toolPorts, theme },
+  )
 
   return {
     /** Ends what a crash has left half done; the space does it as it opens. */
@@ -443,9 +254,7 @@ export function openProposals({
         const checked =
           change.kind === 'create'
             ? { shown: null, problems: changeProblems(change, await readChoices(tx)) }
-            : change.kind === 'timer'
-              ? await checkTimer(tx, change)
-              : await checkSettings(tx, change)
+            : await tools.check(tx, change)
         if (checked.problems.length === 0) await keepRow(tx, proposal, checked.shown)
         return checked.problems
       })
@@ -453,24 +262,7 @@ export function openProposals({
     async showChange(proposal, change, { result }) {
       if (change.kind === 'create') return readChange(change)
       await opened()
-      if (change.kind === 'timer')
-        return (
-          (await read((tx) => shownOf(tx, proposal, 'timer'))) ??
-          (result?.status === 'applied' && 'timer' in result ? timerElsewhere(result.timer) : null)
-        )
-      const asked = readSettings(change)
-      if (result) {
-        const own = await read((tx) => shownOf(tx, proposal, 'settings'))
-        return own ?? { ...asked, before: null }
-      }
-      return write(async (tx) => {
-        const shown = { ...asked, before: settingsOf(await currentSettings(tx), asked) }
-        await keepRow(tx, proposal, shown)
-        await tx.execute('UPDATE proposals SET shown = ? WHERE id = ?', [
-          ...[JSON.stringify(shown), proposal],
-        ])
-        return shown
-      })
+      return write((tx) => tools.show(tx, proposal, change, result))
     },
     async readProposal(proposal, heard) {
       await opened()
@@ -478,8 +270,7 @@ export function openProposals({
     },
     async applyProposal(proposal, change) {
       await opened()
-      if (change.kind === 'timer') return applyTimer(proposal)
-      if (change.kind === 'settings') return applySettings(proposal)
+      if (change.kind !== 'create') return tools.apply[change.kind](proposal)
       return write(async (tx): Promise<ProposalAnswer> => {
         const own = await stored(tx, proposal)
         if (own?.result) return { state: own }
@@ -503,8 +294,8 @@ export function openProposals({
     async undoProposal(proposal, heard) {
       await opened()
       const { result } = await read((tx) => stateOf(tx, proposal, heard))
-      if (result?.status === 'applied' && 'timer' in result) return undoTimer(proposal, heard)
-      if (result?.status === 'applied' && 'settings' in result) return undoSettings(proposal, heard)
+      if (result?.status === 'applied' && 'timer' in result) return tools.undo.timer(proposal)
+      if (result?.status === 'applied' && 'settings' in result) return tools.undo.settings(proposal)
       return write(async (tx): Promise<ProposalAnswer> => {
         const state = await stateOf(tx, proposal, heard)
         if (state.result?.status !== 'applied' || !('tasks' in state.result)) return { state }

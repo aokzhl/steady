@@ -54,6 +54,7 @@ const asked = z.strictObject({
 const functionCall = z.strictObject({
   ...{ message: id, call: callId, name: z.string(), input: z.unknown() },
   output: z.unknown().optional(),
+  isAskedHere: z.boolean().exactOptional(),
 } satisfies Record<keyof FunctionCall, z.ZodType>)
 // The space checks the values themselves: here is only that they are of their types.
 const repeat: z.ZodType<Repeat> = z.discriminatedUnion('kind', [

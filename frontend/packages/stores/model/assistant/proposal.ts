@@ -7,7 +7,7 @@ import type {
   ProposedChange,
   ProposedTask,
 } from '@steady/task-sync'
-import { proposalStatus, type ProposalStatus as DecisionStatus } from '@steady/task-sync/proposal'
+import { proposalStatus, type ProposalStatus } from '@steady/task-sync/proposal'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import type { CallResult, FunctionCall, OpenedProposal, ProposalDecision } from './assistant-api.ts'
 
@@ -15,7 +15,7 @@ import type { CallResult, FunctionCall, OpenedProposal, ProposalDecision } from 
  * How a card stands. A `stale` one waits too, but shows what is not so any more: nothing can be applied until it is
  * read anew.
  */
-export type ProposalStatus = DecisionStatus | 'stale'
+export type CardStatus = ProposalStatus | 'stale'
 
 type ProposalProps = {
   call: FunctionCall
@@ -97,13 +97,14 @@ export class Proposal {
       ...{ change: observableRef, staleness: observable },
       ...{ closing: observableRef, reopen: action },
       ...{ status: computed, chosen: computed, canApply: computed },
+      ...{ isUndecided: computed, isDeciding: computed },
     })
   }
 
   private get decision(): ProposalResult | null {
     return this.closing ?? this.state.result
   }
-  get status(): ProposalStatus {
+  get status(): CardStatus {
     const status = proposalStatus({ result: this.decision })
     return status === 'pending' && this.staleness !== null ? 'stale' : status
   }

@@ -91,6 +91,8 @@ export class AssistantChat {
   /** The functions the last reply has called are carried out, or the open cards are closed. */
   private isSettling = false
   private readonly calls: OpenedCalls
+  /** The message with the last reply that this device has asked for and heard to its end. */
+  private heardAnswer: string | null = null
   /** The reply that is written now. */
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
@@ -340,7 +342,10 @@ export class AssistantChat {
     const { messages } = this.messages
     const openIn = (message: UIMessage | undefined) =>
       message?.role === 'assistant' && !this.isReplying && !this.hasEnding
-        ? callsOf(message).open
+        ? callsOf(message).open.map((call) => ({
+            ...call,
+            isAskedHere: message.id === this.heardAnswer,
+          }))
         : []
     const unopened = [
       ...messages.flatMap((message) =>
@@ -429,7 +434,10 @@ export class AssistantChat {
       return this.stopInService(feed.reply)
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
-    if (!isError) return void this.settle()
+    if (!isError) {
+      this.heardAnswer = feed.isAskedHere ? (this.messages.messages.at(-1)?.id ?? null) : null
+      return void this.settle()
+    }
     if (error instanceof ReplyLimited) {
       this.keepLimit(error.limit)
       return void this.read(feed.isOfMessage ? asked : undefined)

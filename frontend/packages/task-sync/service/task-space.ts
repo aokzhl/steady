@@ -1032,12 +1032,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     startSession: ({ owner: of, ...start }, command) =>
       timeTools.startWithin({ ...start, occurrence: of?.occurrence ?? null }, async (tx, begin) =>
         command(tx, async () => {
-          if (of) {
-            const [shown] = await shownOwner(tx, of)
-            if (!shown) throw new Error(taskDeletedProblem)
-            if (shown.completed || shown.skipped) throw new Error(taskDoneProblem)
-          }
+          const [shown] = of ? await shownOwner(tx, of) : []
+          if (of && !shown) throw new Error(taskDeletedProblem)
+          if (shown) assertTakesTime(shown)
           await begin()
+          return {
+            title: shown ? pathLabel(shown) : null,
+            project: shown?.project?.id ?? null,
+          }
         }),
       ),
     changeSession: timeTools.changeWithin,
@@ -1849,21 +1851,24 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     const shown =
       occurrence &&
       detailsOf(occurrence, await readOccurrence(tx, occurrence, { children: false }), catalog)
-    if (!shown) return { problem: `Задачи ${name} нет. Возьми id из результата функции.` }
-    const problem =
-      shown.completed || shown.skipped
-        ? taskDoneProblem
-        : isDeleted(shown)
-          ? taskDeletedProblem
-          : isArchived(shown)
-            ? projectArchivedProblem
-            : null
-    if (problem) return { problem }
+    // A day the rule does not give is no occurrence, though its id can be made.
+    if (!shown || !isShown(shown))
+      return { problem: `Задачи ${name} нет. Возьми id из результата функции.` }
+    try {
+      assertTakesTime(shown)
+    } catch (error) {
+      return { problem: (error as Error).message }
+    }
     const { plan } = await readPomodoroSettings(tx)
     return {
       ...{ title: pathLabel(shown), project: shown.project?.id ?? null },
       ...{ owner: sessionOwner(shown), plan: effectivePlan(shown, plan) },
     }
+  }
+  /** Refuses a time tool for an occurrence that needs no more time. */
+  function assertTakesTime(shown: TaskOccurrence) {
+    assertTakesChanges(shown)
+    if (shown.completed || shown.skipped) throw new Error(taskDoneProblem)
   }
   /** The id of an occurrence by its name for the model; of a repeating task without a day the current one. */
   async function namedOccurrence(tx: Transaction, name: string) {

@@ -1,6 +1,7 @@
 import { isCalendarDay } from './calendar-day.ts'
 import type { SeriesSource } from './derived-id.ts'
 import { isPlan, planNumberProblem, type PlanNumber, type PomodoroPlan } from './pomodoro.ts'
+import { mondayOf } from './recurrence.ts'
 import { normalProfileName, profileNameProblem } from './profile.ts'
 import {
   sessionActionLabels,
@@ -16,7 +17,7 @@ import {
 export const timerActions = ['start', 'pause', 'resume', 'stop'] as const
 export type TimerAction = (typeof timerActions)[number]
 
-/** What the model asks of the time tools. Only a start names the tool, and the task if there is one. */
+/** What the model asks of the time tools. Only a start names the tool, a pomodoro by default, and the task. */
 export type AskedTimer = {
   kind: 'timer'
   action: TimerAction
@@ -55,10 +56,14 @@ export function readOccurrenceName(
   const [, task, week, on] = found
   if (on === undefined) return { task: task!, source: null }
   if (!isCalendarDay(on)) return null
-  return { task: task!, source: { period: week ? 'week' : 'day', on } }
+  return {
+    task: task!,
+    source: week ? { period: 'week', on: mondayOf(on) } : { period: 'day', on },
+  }
 }
 
-const themeNames = { light: 'Светлая', dark: 'Тёмная', system: 'Как в системе' } as const
+/** What the themes are called. */
+export const themeNames = { light: 'Светлая', dark: 'Тёмная', system: 'Как в системе' } as const
 export type Theme = keyof typeof themeNames
 export const themes = Object.keys(themeNames) as Theme[]
 
@@ -193,10 +198,16 @@ export function timerProblem(
   return now.running ? 'Сессия уже идёт' : null
 }
 
+/** What takes an action back; null for a start and a stop, which nothing does. */
+export function reverseOf(action: TimerAction): 'pause' | 'resume' | null {
+  if (action === 'pause') return 'resume'
+  return action === 'resume' ? 'pause' : null
+}
+
 /** Whether «Отменить» can take the action of an applied card back: only a pause and a resume, while they last. */
 export function canUndoTimer({ action, session }: ProposedTimer, now: SessionNow | null): boolean {
-  if (action !== 'pause' && action !== 'resume') return false
-  return timerProblem({ action: action === 'pause' ? 'resume' : 'pause', session }, now) === null
+  const back = reverseOf(action)
+  return back !== null && timerProblem({ action: back, session }, now) === null
 }
 
 const minutes = (value: unknown) => `${value} мин`

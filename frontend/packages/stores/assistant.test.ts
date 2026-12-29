@@ -595,6 +595,20 @@ test('a card that shows what is not so any more applies nothing until it is read
   ])
 })
 
+test('a function knows whether this device has asked for the reply that calls it', async () => {
+  const { service } = await withCard()
+  const asked = () => vi.mocked(service.api.openCalls).mock.lastCall![0]
+  expect(asked()).toMatchObject([{ call: 'call-1', isAskedHere: true }])
+  // The next start, or another device, only reads the chat.
+  const other = createService()
+  other.stores({ kind: 'read', chat: chatWithCard() })
+  await createChat(other, 'chat').store.open()
+  await settled()
+  expect(vi.mocked(other.api.openCalls).mock.lastCall![0]).toMatchObject([
+    { call: 'call-1', isAskedHere: false },
+  ])
+})
+
 test('the next message closes a card that is out of date too', async () => {
   const service = createService()
   const { store } = createChat(service)
