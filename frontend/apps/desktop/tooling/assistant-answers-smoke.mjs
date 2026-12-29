@@ -144,6 +144,9 @@ async function verifyReport() {
   await expect(report.getByRole('listitem')).toHaveText([
     ...[layout + '1 ч 15 мин', letter + '50 мин', answers + '15 мин'],
   ])
+  // The words that tell what it means go before it, though the model has written them after.
+  const [words, below] = [await replies().last().boundingBox(), await report.boundingBox()]
+  expect(words.y).toBeLessThan(below.y)
   const [{ output }] = lastAsked().tool_results
   // «Отчёт», which the Assistant opens, has the same numbers.
   await ask('Открой отчёт', 'screen')
