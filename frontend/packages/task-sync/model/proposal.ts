@@ -1,6 +1,14 @@
 import { addDays, isCalendarDay } from './calendar-day.ts'
 import { proposalId } from './derived-id.ts'
 import { chosenProjectProblem, type ProjectListItem } from './project.ts'
+import type {
+  AskedSettings,
+  AskedTimer,
+  PlanValues,
+  ProposedSettings,
+  ProposedTimer,
+  SettingsValues,
+} from './proposed-tools.ts'
 import {
   assertRepeat,
   givenDays,
@@ -21,6 +29,7 @@ import { normalTitle, titleProblem } from './task-title.ts'
 // database, no platform. `@steady/task-sync/proposal` exports it for every client.
 
 export { proposalId }
+export * from './proposed-tools.ts'
 
 /** The most tasks one Proposal has, as the service describes the function (`functions.py`). */
 export const mostProposed = 50
@@ -41,17 +50,25 @@ export type ProposedTask = {
   subtasks: readonly string[]
 }
 
+export type NewTasks = { kind: 'create'; tasks: readonly ProposedTask[] }
+
 /** What a function of the model proposes to change. */
-export type ProposedChange = { kind: 'create'; tasks: readonly ProposedTask[] }
+export type AskedChange = NewTasks | AskedTimer | AskedSettings
+
+/** The same with what this device knows of it, as its card shows it. */
+export type ProposedChange = NewTasks | ProposedTimer | ProposedSettings
 
 /**
- * What the user applies of it: the tasks they left chosen, as they corrected them. `index` is the place of a
- * task among all the proposed ones: another device that applies the same Proposal makes the same rows.
+ * The tasks the user left chosen, as they corrected them. `index` is the place of a task among all the proposed
+ * ones: another device that applies the same Proposal makes the same rows.
  */
-export type AcceptedChange = {
+export type AcceptedTasks = {
   kind: 'create'
   tasks: readonly (ProposedTask & { index: number })[]
 }
+
+/** What the user applies of it. The others have nothing to correct: they are applied as the card showed them. */
+export type AcceptedChange = AcceptedTasks | { kind: 'timer' } | { kind: 'settings' }
 
 /** A task that a Proposal has created. */
 export type CreatedTask = Omit<ProposedTask, 'subtasks'> & {
@@ -59,9 +76,16 @@ export type CreatedTask = Omit<ProposedTask, 'subtasks'> & {
   subtasks: readonly { id: string; title: string }[]
 }
 
+/** What was done with a time tool. */
+export type AppliedTimer = Pick<ProposedTimer, 'action' | 'tool' | 'task' | 'title' | 'project'> & {
+  plan: PlanValues | null
+}
+
 /** What the model is told of the decision. */
 export type ProposalResult =
   | { status: 'applied'; tasks: readonly CreatedTask[] }
+  | { status: 'applied'; timer: AppliedTimer }
+  | { status: 'applied'; settings: SettingsValues }
   /** Nothing was changed. The user has declined it, or written the next message instead of deciding. */
   | { status: 'cancelled'; closed_by_message: boolean }
 
@@ -81,8 +105,11 @@ export type ProposalStatus = 'pending' | ProposalResult['status']
 export const proposalStatus = ({ result }: Pick<ProposalState, 'result'>): ProposalStatus =>
   result?.status ?? 'pending'
 
-/** The answer of a command: what the Proposal is now, or why nothing was changed, for the user. */
-export type ProposalAnswer = { state: ProposalState } | { problem: string }
+/**
+ * The answer of a command: what the Proposal is now, or why nothing was changed, for the user. `stale` is when what
+ * the card shows has changed since: it has to be read anew before it can be applied.
+ */
+export type ProposalAnswer = { state: ProposalState } | { problem: string } | { stale: string }
 
 /** Why «Отменить» does not take away tasks the user has worked with since. */
 export const proposalChangedProblem = 'Эти задачи уже изменили. Ненужные удалите в списке.'
@@ -122,8 +149,8 @@ function repeatProblem(repeat: Repeat): string | null {
   }
 }
 
-/** What is wrong in a proposed change, for the model to correct; empty for a valid one. */
-export const changeProblems = ({ tasks }: ProposedChange, catalog: ProposalCatalog): string[] =>
+/** What is wrong in the proposed tasks, for the model to correct; empty for a valid one. */
+export const changeProblems = ({ tasks }: NewTasks, catalog: ProposalCatalog): string[] =>
   tasks.flatMap((task, index) =>
     taskProblems(task, catalog).map((problem) => `tasks[${index}].${problem}`),
   )
@@ -134,8 +161,8 @@ function firstDay({ day, repeat }: Pick<ProposedTask, 'day' | 'repeat'>) {
   return nextGiven(newRule(day, repeat, null), 'day', day) ?? day
 }
 
-/** A valid change as its card shows it and as it will be applied. */
-export const readChange = ({ kind, tasks }: ProposedChange): ProposedChange => ({
+/** Valid tasks as their card shows them and as they will be created. */
+export const readChange = ({ kind, tasks }: NewTasks): NewTasks => ({
   kind,
   tasks: tasks.map((task) => ({
     ...task,

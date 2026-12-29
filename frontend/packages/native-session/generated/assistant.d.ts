@@ -308,6 +308,59 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    propose_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Settings
+         * @description Предложить другую тему, имя профиля или общие параметры помодоро.
+         *
+         *     Указывай только то, о чём попросил человек. «Помодоро по 50 минут» – это work = 50 без остального.
+         *     Нынешних значений ты не знаешь: для «на пять минут длиннее» спроси, сколько минут поставить. Если число за
+         *     границами, функцию не вызывай и ближайшее не предлагай: назови границы и спроси. Человек увидит «было → стало» и решит сам, до этого ничего не изменится.
+         */
+        post: operations["proposeSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    propose_timer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Timer
+         * @description Предложить начать, поставить на паузу, продолжить или остановить помодоро или секундомер на этом Mac.
+         *
+         *     Человек видит карточку и нажимает кнопку сам, до этого ничего не происходит, поэтому не пиши «Запускаю».
+         *     Когда результат скажет applied, действие уже сделано: «Помодоро запущено.», «На паузе.», «Остановлено.»
+         *     Идущую сессию знает приложение: для pause, resume и stop вызывай сразу, ничего не уточняя. Если ничего не
+         *     запущено, вернётся ошибка – скажи об этом.
+         *     start вызывай и тогда, когда сессия уже идёт: вторую приложение не начнёт, а карточка назовёт текущую и даст
+         *     перейти к ней.
+         *     Помодоро идёт по параметрам задачи или по общим. Изменить их только на один запуск ты не можешь: скажи, что это
+         *     делается в меню задачи «Настроить помодоро…».
+         */
+        post: operations["proposeTimer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     show_tasks: {
         parameters: {
             query?: never;
@@ -772,10 +825,49 @@ export interface components {
              */
             chats: components["schemas"]["PastChat"][];
         };
+        /**
+         * PlanValues
+         * @description The settings of a pomodoro, the lengths in minutes.
+         */
+        PlanValues: {
+            /** Auto Break */
+            auto_break: boolean;
+            /** Auto Next */
+            auto_next: boolean;
+            /** Intervals */
+            intervals: number;
+            /** Long Break */
+            long_break: number;
+            /** Long Break After */
+            long_break_after: number;
+            /** Short Break */
+            short_break: number;
+            /** Work */
+            work: number;
+        };
         /** ProposeCreate */
         ProposeCreate: {
             /** Tasks */
             tasks: components["schemas"]["NewTask"][];
+        };
+        /** ProposeTimer */
+        ProposeTimer: {
+            /**
+             * Action
+             * @description start – начать новую сессию, pause – поставить на паузу, resume – продолжить после паузы, stop – остановить
+             * @enum {string}
+             */
+            action: "start" | "pause" | "resume" | "stop";
+            /**
+             * Task
+             * @description Только для start: id задачи. Название вместо id – сначала найди её find_tasks. null – без задачи
+             */
+            task?: string | null;
+            /**
+             * Tool
+             * @description Только для start: pomodoro – помодоро, stopwatch – секундомер. Инструмент не назван – pomodoro. Таймера на произвольное время в Steady нет
+             */
+            tool?: ("pomodoro" | "stopwatch") | null;
         };
         /** ReadSubtask */
         ReadSubtask: {
@@ -911,6 +1003,66 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** SettingsApplied */
+        SettingsApplied: {
+            settings: components["schemas"]["SettingsValues"];
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+        };
+        /**
+         * SettingsValues
+         * @description What is not named stays as it is.
+         */
+        SettingsValues: {
+            /**
+             * Auto Break
+             * @description Отдых начинается сам
+             */
+            auto_break?: boolean | null;
+            /**
+             * Auto Next
+             * @description Следующий интервал начинается сам
+             */
+            auto_next?: boolean | null;
+            /**
+             * Intervals
+             * @description Сколько интервалов в сессии
+             */
+            intervals?: number | null;
+            /**
+             * Long Break
+             * @description Длинный отдых, минуты
+             */
+            long_break?: number | null;
+            /**
+             * Long Break After
+             * @description После скольких интервалов длинный отдых
+             */
+            long_break_after?: number | null;
+            /**
+             * Profile Name
+             * @description Как зовут человека. Пустая строка убирает имя
+             */
+            profile_name?: string | null;
+            /**
+             * Short Break
+             * @description Короткий отдых, минуты
+             */
+            short_break?: number | null;
+            /**
+             * Theme
+             * @description light – светлая, dark – тёмная, system – как в системе
+             */
+            theme?: ("light" | "dark" | "system") | null;
+            /**
+             * Work
+             * @description Рабочий интервал, минуты
+             */
+            work?: number | null;
+        };
         /** ShowTasks */
         ShowTasks: {
             /** Tasks */
@@ -1002,6 +1154,36 @@ export interface components {
              * @description How many there are, also the ones not in `tasks`
              */
             total: number;
+        };
+        /** TimerApplied */
+        TimerApplied: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+            timer: components["schemas"]["TimerUsed"];
+        };
+        /** TimerUsed */
+        TimerUsed: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "start" | "pause" | "resume" | "stop";
+            /** @description What a pomodoro was started with */
+            plan: components["schemas"]["PlanValues"] | null;
+            /** Project */
+            project: string | null;
+            /** Task */
+            task: string | null;
+            /** Title */
+            title: string | null;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "pomodoro" | "stopwatch";
         };
         /**
          * ToolResult
@@ -1893,6 +2075,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TasksCreated"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposeSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsValues"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsApplied"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposeTimer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeTimer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimerApplied"] | components["schemas"]["Cancelled"];
                 };
             };
             /** @description Validation Error */

@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { FunctionCall } from '@steady/stores/assistant-api'
-import type { AcceptedChange, ProposalResult, ProposedChange } from '@steady/task-sync'
-import { proposalId } from '@steady/task-sync/proposal'
-import { expect, test, vi } from 'vitest'
+import type {
+  AcceptedChange,
+  AskedChange,
+  ProposalResult,
+  ProposalState,
+  ProposedChange,
+} from '@steady/task-sync'
+import { proposalId, readChange } from '@steady/task-sync/proposal'
+import { describe, expect, test, vi } from 'vitest'
 import { decide, openCall, type FunctionSpace } from './functions'
 
 const message = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
@@ -22,7 +28,14 @@ function createSpace(problems: string[] = []) {
   return {
     ...{ readAssignable: vi.fn(), readCatalog: vi.fn(), findTasks: vi.fn(), readTasks: vi.fn() },
     ...{ readReport: vi.fn(), watchTasks: vi.fn() },
-    checkChange: vi.fn(async (_proposal: string, _change: ProposedChange) => problems),
+    checkChange: vi.fn(async (_proposal: string, _change: AskedChange) => problems),
+    showChange: vi.fn(
+      async (
+        _proposal: string,
+        change: AskedChange,
+        _state: ProposalState,
+      ): Promise<ProposedChange | null> => (change.kind === 'create' ? readChange(change) : null),
+    ),
     readProposal: vi.fn(async (_proposal: string, heard: ProposalResult | null) => ({
       ...{ ...waiting, result: heard },
     })),
@@ -133,4 +146,79 @@ test('what a function throws by itself is no answer for the model', async () => 
   const space = createSpace()
   space.readProposal.mockRejectedValue(new Error('disk'))
   await expect(openCall(space, call({ tasks: [doctor] }))).rejects.toThrow('disk')
+})
+
+describe('the time tools and the settings', () => {
+  const tool = (name: string, input: unknown, more: Partial<FunctionCall> = {}) =>
+    call(input, { name, ...more })
+  /** What the space is asked to propose. */
+  async function asked(name: string, input: unknown) {
+    const space = createSpace()
+    await openCall(space, tool(name, input))
+    return space.checkChange.mock.calls[0]?.[1]
+  }
+
+  test('what the model leaves out or writes as null is not asked for', async () => {
+    expect(await asked('propose_timer', { action: 'pause' })).toEqual({
+      ...{ kind: 'timer', action: 'pause', tool: null, task: null },
+    })
+    const some = { theme: 'dark', work: 50, profile_name: null, intervals: null, auto_next: false }
+    expect(await asked('propose_settings', some)).toEqual({
+      ...{ kind: 'settings', values: { theme: 'dark', work: 50, auto_next: false } },
+    })
+    // The name is taken away.
+    expect(await asked('propose_settings', { profile_name: '' })).toMatchObject({
+      values: { profile_name: '' },
+    })
+  })
+
+  test.each([
+    ['propose_timer', { action: 'restart' }, /action/],
+    ['propose_timer', { action: 'start', tool: 'timer' }, /tool/],
+    ['propose_settings', { theme: 'blue' }, /theme/],
+    ['propose_settings', { password: 'new' }, /password/],
+    ['propose_settings', { work: 'долго' }, /work/],
+  ])('%s with %j has no card, and the model is told', async (name, input, told) => {
+    const opened = await openCall(createSpace(), tool(name, input))
+    expect(opened).toMatchObject({ result: { error: expect.stringMatching(told) } })
+  })
+
+  test('what this Mac does not have answers no card that may wait on another one', async () => {
+    const none = createSpace(['Сейчас ничего не запущено.'])
+    const pause = (more: Partial<FunctionCall>) =>
+      openCall(none, tool('propose_timer', { action: 'pause' }, more))
+    expect(await pause({ isAskedHere: true })).toMatchObject({
+      result: { error: 'Сейчас ничего не запущено.' },
+    })
+    expect(await pause({ isAskedHere: false })).toEqual({ kind: 'answered', result: null })
+    // Wrong arguments are wrong everywhere.
+    const wrong = await openCall(none, tool('propose_timer', { action: 'restart' }))
+    expect(wrong).toMatchObject({ result: { error: expect.any(String) } })
+  })
+
+  test('what was applied is read back, also by another device', async () => {
+    const timer = {
+      ...{ action: 'start', tool: 'pomodoro', task: null, title: null, project: null },
+      plan: {
+        ...{ work: 25, short_break: 5, long_break: 15, intervals: 4, long_break_after: 4 },
+        ...{ auto_break: false, auto_next: true },
+      },
+    }
+    for (const [name, input, output] of [
+      ['propose_timer', { action: 'start' }, { status: 'applied', timer }],
+      ['propose_settings', { theme: 'dark' }, { status: 'applied', settings: { theme: 'dark' } }],
+      [
+        'propose_settings',
+        { profile_name: '' },
+        { status: 'applied', settings: { profile_name: null } },
+      ],
+    ] as const) {
+      const space = createSpace()
+      // Without anything to show there is no card, and the model is not answered twice.
+      expect(await openCall(space, tool(name, input, { output }))).toEqual({
+        ...{ kind: 'answered', result: null },
+      })
+      expect(space.showChange.mock.calls[0]?.[2].result).toEqual(output)
+    }
+  })
 })

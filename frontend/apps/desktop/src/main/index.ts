@@ -316,7 +316,7 @@ function startApplication() {
   const profile = app.getPath('userData')
   removeDemoTask(profile)
   const theme = createThemeSetting(profile, nativeTheme)
-  const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
+  const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account, theme })
   const endReplies = handleAssistantChannels(ipcMain, {
     assistant: createAssistant({
       ...{ origin: assistantOrigin, session: account, space: spaces.ofAssistant },

@@ -42,6 +42,8 @@ export class ReplyFeed {
   readonly reply: string
   /** Whether its request may carry a message: not one with the results of functions alone. */
   readonly isOfMessage: boolean
+  /** Whether this device has asked for it, not another one or an earlier run. */
+  readonly isAskedHere: boolean
   /** Whether it waits for a connection. */
   isLost = false
   /** Whether the service has accepted the request, though the reply may not have begun. */
@@ -58,6 +60,7 @@ export class ReplyFeed {
   constructor(props: ReplyFeedProps) {
     this.props = props
     this.isOfMessage = props.asked === null || props.asked.message !== undefined
+    this.isAskedHere = props.asked !== null
     this.reply = props.reply
     this.hasBegun = props.asked === null
     this.isTaken = this.hasBegun

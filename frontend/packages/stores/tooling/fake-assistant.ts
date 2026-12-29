@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { vi } from 'vitest'
-import type { ProposalResult, ProposalState, ProposedTask } from '@steady/task-sync'
+import type { ProposalResult, ProposalState, ProposedTask, SettingsValues } from '@steady/task-sync'
 import type {
   Access,
   Answered,
@@ -46,6 +46,9 @@ function createFunctions() {
   const readings = new Map<string, (call: FunctionCall) => OpenedCall>()
   const heard: string[] = []
   let isBroken = false
+  /** The working interval of the settings, and whether it is another one than the card shows. */
+  let work = 25
+  let isStale = false
   let writing = Promise.resolve()
   const waiting = { result: null, version: 0, isTold: true }
   const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
@@ -55,6 +58,12 @@ function createFunctions() {
         const reading = readings.get(name)
         if (reading) return reading(each)
         const { tasks } = input as { tasks?: (Partial<ProposedTask> & Named)[] }
+        if (name === 'propose_settings') {
+          const values = input as SettingsValues
+          const kept = decisions.get(call)
+          const change = { kind: 'settings' as const, values, before: { work } }
+          return { kind: 'proposed', change, state: kept ?? { ...waiting } }
+        }
         if (name !== 'propose_create' || !tasks)
           return {
             kind: 'answered',
@@ -76,17 +85,23 @@ function createFunctions() {
       await writing
       if (isBroken) throw new Error('disk')
       const { version } = decisions.get(call) ?? waiting
+      if (decision.kind === 'apply' && decision.change.kind === 'settings' && isStale) {
+        isStale = false
+        return { stale: 'Настройки уже изменились' }
+      }
       const result: ProposalResult | null =
         decision.kind === 'undo'
           ? null
           : decision.kind === 'decline'
             ? { status: 'cancelled', closed_by_message: decision.byMessage }
-            : {
-                status: 'applied',
-                tasks: decision.change.tasks.map(({ index, ...task }) => ({
-                  ...{ ...task, id: 'task-' + index, subtasks: [] },
-                })),
-              }
+            : decision.change.kind === 'create'
+              ? {
+                  status: 'applied',
+                  tasks: decision.change.tasks.map(({ index, ...task }) => ({
+                    ...{ ...task, id: 'task-' + index, subtasks: [] },
+                  })),
+                }
+              : { status: 'applied', settings: {} }
       const state = { id: call, result, version: version + 1, isTold: false }
       decisions.set(call, state)
       return { state }
@@ -99,6 +114,10 @@ function createFunctions() {
   }
   return {
     ...{ api, heard, decisions, readings },
+    changesWork(to: number) {
+      work = to
+      isStale = true
+    },
     breaks: (broken: boolean) => void (isBroken = broken),
     /** Holds the decisions back until the returned function. */
     holds() {

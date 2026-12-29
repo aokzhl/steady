@@ -9,6 +9,8 @@ const words: Record<string, string> = {
   ask_choice: 'Готовлю вопрос…',
   open_screen: 'Открываю…',
   propose_create: 'Готовлю задачи…',
+  propose_timer: 'Смотрю сессию…',
+  propose_settings: 'Смотрю настройки…',
 }
 const lists: Record<string, string> = {
   overdue: 'Ищу просроченные…',

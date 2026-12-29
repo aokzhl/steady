@@ -19,6 +19,8 @@ const slides = moving({
 type AssistantPanelProps = {
   /** Opens the sign-in of an account whose session is over. */
   onSignIn: () => void
+  /** Opens the task of the session of a time tool. */
+  onOpenSession: () => void
   /** Takes the focus when what had it before the panel is gone. */
   focusBack: () => void
 }
@@ -48,6 +50,7 @@ const OpenPanel = observer(function OpenPanel({
   assistant,
   panel,
   onSignIn,
+  onOpenSession,
   focusBack,
 }: AssistantPanelProps & { assistant: Assistant; panel: SidePanel }) {
   const { chat, isListShown, asksConsent } = assistant
@@ -143,7 +146,7 @@ const OpenPanel = observer(function OpenPanel({
         <Consent assistant={assistant} onLater={panel.closeAssistant} onSignIn={onSignIn} />
       ) : (
         <>
-          <Talk chat={chat} />
+          <Talk chat={chat} onOpenSession={onOpenSession} />
           {chat.isReadOnly ? (
             <ReadOnlyBar chat={chat} onTurnOn={() => assistant.askConsent()} onSignIn={onSignIn} />
           ) : (

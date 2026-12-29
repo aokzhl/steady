@@ -27,6 +27,7 @@ def test_the_model_gets_the_functions_of_the_client(serve):
     assert {each.name for each in script.functions} == {
         *("find_tasks", "get_task", "get_report", "show_tasks"),
         *("ask_choice", "open_screen", "propose_create"),
+        *("propose_timer", "propose_settings"),
     }
     [create] = [each for each in script.functions if each.name == "propose_create"]
     assert "ничего не создано" in (create.description or "")
@@ -34,6 +35,29 @@ def test_the_model_gets_the_functions_of_the_client(serve):
     assert set(task) == {
         *("title", "day", "time", "project", "labels", "repeat", "subtasks")
     }
+
+
+def test_the_settings_are_offered_within_the_bounds_of_steady(serve):
+    script = Script(["Ответ"])
+    serve(model=script.model).chat().say("Привет")
+    functions = {each.name: each for each in script.functions}
+    settings = functions["propose_settings"].parameters_json_schema["properties"]
+    bounds = {
+        name: (number["minimum"], number["maximum"])
+        for name, value in settings.items()
+        for number in value["anyOf"]
+        if number["type"] == "integer"
+    }
+    # The same as `planLimits` of the client.
+    assert bounds == {
+        "work": (1, 180),
+        "short_break": (1, 60),
+        "long_break": (1, 120),
+        "intervals": (1, 99),
+        "long_break_after": (1, 12),
+    }
+    timer = functions["propose_timer"].parameters_json_schema
+    assert timer["required"] == ["action"]
 
 
 def app_data(script: Script, request: int = -1) -> list[dict[str, Any]]:

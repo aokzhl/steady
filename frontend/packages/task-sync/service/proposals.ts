@@ -9,6 +9,8 @@ import {
   proposalChangedProblem,
   readChange,
   type AcceptedChange,
+  type AcceptedTasks,
+  type AskedChange,
   type CreatedTask,
   type ProposalAnswer,
   type ProposalResult,
@@ -16,16 +18,30 @@ import {
   type ProposedChange,
 } from '../model/proposal.ts'
 import type { TaskDraft } from '../model/task-draft.ts'
+import type { ThemePort } from '../model/proposed-tools.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import type { AssignableCatalog } from './assistant-reads.ts'
+import { openProposedTools, type ToolChanges, type ToolPorts } from './proposed-tools.ts'
+import { openThemeChange } from './theme-change.ts'
 
 /** The Proposals of the Assistant (ADR-0016), each by the id `proposalId` gives it. */
 export type ProposalCommands = {
   /**
    * What is wrong in the change of a Proposal, in words for the model; empty for a valid one. One found valid stays
-   * so: what happens to its project while the card waits is for the user to correct, not for the model.
+   * so: what happens to its project while the card waits is for the user to correct, not for the model. A pause, a
+   * resume and a stop are for the session of this moment from then on, also after a restart.
    */
-  checkChange(proposal: string, change: ProposedChange): Promise<string[]>
+  checkChange(proposal: string, change: AskedChange): Promise<string[]>
+  /**
+   * The change as its card shows it, `state` being what `readProposal` has told. Settings that wait are read anew
+   * each time: what the card shows then is what `applyProposal` goes by. Null for a time tool of another device
+   * that nothing was done with.
+   */
+  showChange(
+    proposal: string,
+    change: AskedChange,
+    state: ProposalState,
+  ): Promise<ProposedChange | null>
   /**
    * What is known of a Proposal here. `heard` is the result the service of the Assistant has, null while it
    * waits for one: a decision made here that it has not heard of goes before it, and any other one after. One that
@@ -35,7 +51,8 @@ export type ProposalCommands = {
   /**
    * Applies a Proposal: everything the user left in it with the decision, in one transaction. One that is
    * decided already stays as it is, so a second press changes nothing. A task that is there already, for
-   * another device has applied the same Proposal, is not made again.
+   * another device has applied the same Proposal, is not made again. A session is only of this device, so it gets
+   * a new id. Settings that are not as the card shows them are `stale`.
    */
   applyProposal(proposal: string, change: AcceptedChange): Promise<ProposalAnswer>
   /** «Не надо», or `byMessage` the next message instead of a decision: nothing is changed. */
@@ -43,7 +60,9 @@ export type ProposalCommands = {
   /**
    * «Отменить»: takes away what the Proposal has created for good, as `undoCreation`, and it waits for the user
    * again. Refused as a whole if they have worked with any of it since: that would be lost. One they have deleted
-   * is no reason to refuse. `heard` is as in `readProposal`: another device may have applied it.
+   * is no reason to refuse. `heard` is as in `readProposal`: another device may have applied it. A pause and a
+   * resume are taken back while the session is as they left it, a start and a stop never, and the settings on the
+   * device that has changed them.
    */
   undoProposal(proposal: string, heard: ProposalResult | null): Promise<ProposalAnswer>
   /** Keeps that the service of the Assistant has heard of the decision `version`, unless there is a later one. */
@@ -52,7 +71,8 @@ export type ProposalCommands = {
 
 type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
 
-type ProposalPorts = {
+type ProposalPorts = Omit<ToolPorts, 'theme'> & {
+  theme: ThemePort | null
   /** Refuses the commands of a closed space, and waits until it is open. */
   opened(): Promise<void>
   read: Pick<CommonPowerSyncDatabase, 'readTransaction'>['readTransaction']
@@ -81,7 +101,12 @@ type ProposalPorts = {
 const proposedRows = (proposal: string) =>
   Array.from({ length: mostProposed }, (_, index) => proposedTaskIds(proposal, index).task)
 
-type StoredProposal = { result: string | null; version: number; told: number }
+type StoredProposal = {
+  result: string | null
+  version: number
+  told: number
+  shown: string | null
+}
 
 const sameTask = (a: CreatedTask, b: CreatedTask) => {
   const values = ({ id, title, day, time, project, labels, repeat, subtasks }: CreatedTask) => [
@@ -93,7 +118,7 @@ const sameTask = (a: CreatedTask, b: CreatedTask) => {
 }
 
 /** The tasks to create; a label deleted since the card came is left out, as in `createTask`. */
-const acceptedTasks = (change: AcceptedChange, { labels }: AssignableCatalog) =>
+const acceptedTasks = (change: AcceptedTasks, { labels }: AssignableCatalog) =>
   readChange(change).tasks.map((task, at) => ({
     ...{ ...task, index: change.tasks[at]!.index },
     labels: task.labels.filter((label) => hasLabel(labels, label)),
@@ -111,11 +136,14 @@ export function openProposals({
   readCreated,
   isInSession,
   removeTask,
-}: ProposalPorts): ProposalCommands {
+  theme: themePort,
+  ...toolPorts
+}: ProposalPorts): ProposalCommands & { recover: () => Promise<void> } {
+  const theme = openThemeChange(themePort, write)
+  const rowOf = (tx: Pick<Transaction, 'getOptional'>, proposal: string) =>
+    tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [proposal])
   async function stored(tx: Pick<Transaction, 'getOptional'>, proposal: string) {
-    const row = await tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [
-      proposal,
-    ])
+    const row = await rowOf(tx, proposal)
     if (!row) return null
     const { result, version, told } = row
     const state: ProposalState = {
@@ -155,14 +183,32 @@ export function openProposals({
   }
   async function decide(tx: Transaction, proposal: string, result: ProposalResult | null) {
     const version = ((await stored(tx, proposal))?.version ?? 0) + 1
-    await tx.execute('DELETE FROM proposals WHERE id = ?', [proposal])
-    await tx.execute('INSERT INTO proposals (id, result, version, told) VALUES (?, ?, ?, 0)', [
-      ...[proposal, result && JSON.stringify(result), version],
+    const kept = result && JSON.stringify(result)
+    if (version === 1) await keepRow(tx, proposal, null)
+    await tx.execute('UPDATE proposals SET result = ?, version = ? WHERE id = ?', [
+      ...[kept, version, proposal],
     ])
     return { result, version, isTold: false } satisfies ProposalState
   }
 
-  async function create(tx: Transaction, proposal: string, { tasks }: AcceptedChange) {
+  /** Makes the row of a Proposal, if it has none, with what its card shows. */
+  async function keepRow(tx: Transaction, proposal: string, shown: ProposedChange | null) {
+    if (await stored(tx, proposal)) return
+    await tx.execute('INSERT INTO proposals (id, version, told, shown) VALUES (?, 0, 0, ?)', [
+      ...[proposal, shown && JSON.stringify(shown)],
+    ])
+  }
+  /** What the card of a tool or of the settings shows here; null without it. */
+  async function shownOf<Kind extends keyof ToolChanges>(
+    tx: Pick<Transaction, 'getOptional'>,
+    proposal: string,
+    kind: Kind,
+  ) {
+    const shown = JSON.parse((await rowOf(tx, proposal))?.shown ?? 'null') as ProposedChange | null
+    return shown?.kind === kind ? (shown as ToolChanges[Kind]) : null
+  }
+
+  async function create(tx: Transaction, proposal: string, { tasks }: AcceptedTasks) {
     const created: CreatedTask[] = []
     let at = now().getTime()
     for (const { index, ...task } of tasks) {
@@ -176,16 +222,30 @@ export function openProposals({
     return created
   }
 
+  const tools = openProposedTools(
+    { read, stored, shownOf, decide, keepRow },
+    { ...toolPorts, theme },
+  )
+
   return {
+    /** Ends what a crash has left half done; the space does it as it opens. */
+    recover: () => theme.recover((sql) => read((tx) => tx.getAll(sql))),
     async checkChange(proposal, change) {
       await opened()
       return write(async (tx) => {
         if (await stored(tx, proposal)) return []
-        const problems = changeProblems(change, await readChoices(tx))
-        if (problems.length === 0)
-          await tx.execute('INSERT INTO proposals (id, version, told) VALUES (?, 0, 0)', [proposal])
-        return problems
+        const checked =
+          change.kind === 'create'
+            ? { shown: null, problems: changeProblems(change, await readChoices(tx)) }
+            : await tools.check(tx, change)
+        if (checked.problems.length === 0) await keepRow(tx, proposal, checked.shown)
+        return checked.problems
       })
+    },
+    async showChange(proposal, change, { result }) {
+      if (change.kind === 'create') return readChange(change)
+      await opened()
+      return write((tx) => tools.show(tx, proposal, change, result))
     },
     async readProposal(proposal, heard) {
       await opened()
@@ -193,6 +253,7 @@ export function openProposals({
     },
     async applyProposal(proposal, change) {
       await opened()
+      if (change.kind !== 'create') return tools.apply[change.kind](proposal)
       return write(async (tx): Promise<ProposalAnswer> => {
         const own = await stored(tx, proposal)
         if (own?.result) return { state: own }
@@ -215,9 +276,12 @@ export function openProposals({
     },
     async undoProposal(proposal, heard) {
       await opened()
+      const { result } = await read((tx) => stateOf(tx, proposal, heard))
+      if (result?.status === 'applied' && 'timer' in result) return tools.undo.timer(proposal)
+      if (result?.status === 'applied' && 'settings' in result) return tools.undo.settings(proposal)
       return write(async (tx): Promise<ProposalAnswer> => {
         const state = await stateOf(tx, proposal, heard)
-        if (state.result?.status !== 'applied') return { state }
+        if (state.result?.status !== 'applied' || !('tasks' in state.result)) return { state }
         const ours = proposedRows(proposal)
         const tasks = state.result.tasks.filter(({ id }) => ours.includes(id))
         const rows = tasks.flatMap(({ id, subtasks }) => [id, ...subtasks.map((each) => each.id)])

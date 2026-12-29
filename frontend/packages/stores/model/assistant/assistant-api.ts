@@ -96,6 +96,11 @@ export type FunctionCall = {
   input: unknown
   /** What the service has as the result; absent while it waits for one. */
   output?: unknown
+  /**
+   * Whether this device has asked for the reply that called it and heard it to its end. Any other call may be of a
+   * card that waits on another device: what is missing on this one is no answer to it.
+   */
+  isAskedHere?: boolean
 }
 
 /** A call that proposes a change, with what is known of the decision. */

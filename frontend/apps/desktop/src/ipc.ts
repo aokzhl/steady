@@ -36,6 +36,7 @@ import type {
   TaskPriority,
   TaskProject,
   TaskSchedule,
+  Theme,
   ReportRequest,
   ResultsQueue,
   TimeReport,
@@ -96,8 +97,8 @@ export type {
 } from '@steady/task-sync'
 
 /** What «Внешний вид» offers. */
-export const themes = ['light', 'dark', 'system'] as const
-export type Theme = (typeof themes)[number]
+export { themes } from '@steady/task-sync/proposal'
+export type { Theme }
 
 export const accountContextChannel = 'account:context'
 export const signInChannel = 'account:signIn'

@@ -130,7 +130,7 @@ export function openAssistantReads({
   readWhole,
   readReport,
   watch,
-}: ReadsPorts): AssistantReads {
+}: ReadsPorts): AssistantReads & { referred: typeof referred } {
   async function itemsOf(tx: Reading, query: TaskQuery, today: string) {
     const { list, project, words } = query
     const { projects } = await readChoices(tx)
@@ -213,6 +213,8 @@ export function openAssistantReads({
   }
 
   return {
+    /** `readTasks` in a transaction of the space. */
+    referred,
     async readAssignable() {
       await opened()
       const { projects, labels } = await read(readChoices)

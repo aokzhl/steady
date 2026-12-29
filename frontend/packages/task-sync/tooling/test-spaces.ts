@@ -12,6 +12,7 @@ import {
   taskSchema,
   type GuestTaskPorts,
   type TaskSpace,
+  type TaskSyncPorts,
 } from '../index.ts'
 import { testNow } from './test-clock.ts'
 
@@ -43,7 +44,10 @@ export function testSpaces() {
     closeAll,
     databaseOf: (tasks: TaskSpace) => databases.get(tasks)!,
     /** Opens the space of `guest` or of an account. */
-    open(owner: string, ports: Omit<GuestTaskPorts, 'database' | 'newId'> = {}) {
+    open(
+      owner: string,
+      ports: Omit<GuestTaskPorts, 'database' | 'newId'> & Pick<TaskSyncPorts, 'theme'> = {},
+    ) {
       const database = new PowerSyncDatabase({
         schema: owner === 'guest' ? guestTaskSchema : taskSchema,
         database: {

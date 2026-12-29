@@ -732,6 +732,7 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     readReport: noAssistant,
     watchTasks: () => () => {},
     checkChange: noAssistant,
+    showChange: noAssistant,
     readProposal: noAssistant,
     applyProposal: noAssistant,
     declineProposal: noAssistant,

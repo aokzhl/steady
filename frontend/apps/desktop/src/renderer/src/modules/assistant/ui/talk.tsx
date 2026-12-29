@@ -29,8 +29,14 @@ const examples = [
 /** How far from the end, in px, the user still counts as reading it. */
 const nearEnd = 48
 
+type TalkProps = {
+  chat: AssistantChat
+  /** Opens the task of the session of a time tool. */
+  onOpenSession: () => void
+}
+
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
-export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
+export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
   const { turns, activity, isEmpty, blocked, isReadOnly } = chat
   const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
@@ -71,6 +77,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           {...turn}
           chat={chat}
           isLast={index === turns.length - 1}
+          onOpenSession={onOpenSession}
           onRetry={index === turns.length - 1 && !isReadOnly ? chat.retry : null}
         />
       ))}
@@ -99,12 +106,13 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
   </div>
 )
 
-type TurnViewProps = Turn & {
-  chat: AssistantChat
-  isLast: boolean
-  /** Null for any turn but the last one. */
-  onRetry: (() => void) | null
-}
+type TurnViewProps = Turn &
+  Pick<TalkProps, 'onOpenSession'> & {
+    chat: AssistantChat
+    isLast: boolean
+    /** Null for any turn but the last one. */
+    onRetry: (() => void) | null
+  }
 
 const wordsBefore = ({ parts }: NonNullable<Turn['answer']>, index: number) =>
   parts
@@ -112,10 +120,12 @@ const wordsBefore = ({ parts }: NonNullable<Turn['answer']>, index: number) =>
     .map((part) => (part.type === 'text' ? part.text : ''))
     .join('')
 
-type AnswerProps = Pick<TurnViewProps, 'chat' | 'isLast'> & { answer: NonNullable<Turn['answer']> }
+type AnswerProps = Pick<TurnViewProps, 'chat' | 'isLast' | 'onOpenSession'> & {
+  answer: NonNullable<Turn['answer']>
+}
 
 /** The words of an answer with its cards and questions. */
-const Answer = observer(function Answer({ answer, chat, isLast }: AnswerProps) {
+const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }: AnswerProps) {
   const { isReadOnly } = chat
   const { parts } = answer
   const shownIn = (part: (typeof parts)[number]) =>
@@ -130,7 +140,15 @@ const Answer = observer(function Answer({ answer, chat, isLast }: AnswerProps) {
     if (part.type === 'text') return part.text !== '' && <ReplyText key={index} text={part.text} />
     if (!('toolCallId' in part)) return null
     const proposal = chat.proposal(answer.id, part.toolCallId)
-    if (proposal) return <ProposalCard key={index} proposal={proposal} isReadOnly={isReadOnly} />
+    if (proposal)
+      return (
+        <ProposalCard
+          key={index}
+          proposal={proposal}
+          isReadOnly={isReadOnly}
+          onOpenSession={onOpenSession}
+        />
+      )
     const shown = shownIn(part)
     if (shown?.kind === 'tasks')
       return <ShownTasks key={index} shown={shown} watchTasks={chat.watchTasks} />
@@ -157,6 +175,7 @@ const TurnView = observer(function TurnView({
   isApplied,
   chat,
   isLast,
+  onOpenSession,
   onRetry,
 }: TurnViewProps) {
   // Only the last turn waits for anything: the others are not drawn again as the chat goes on.
@@ -166,7 +185,9 @@ const TurnView = observer(function TurnView({
       <div className="assistant-asked">
         {asked.parts.map((part) => (part.type === 'text' ? part.text : ''))}
       </div>
-      {answer && <Answer answer={answer} chat={chat} isLast={isLast} />}
+      {answer && (
+        <Answer answer={answer} chat={chat} isLast={isLast} onOpenSession={onOpenSession} />
+      )}
       {ending === 'stopped' && (
         <p className="assistant-muted">
           Остановлено

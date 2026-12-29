@@ -109,6 +109,8 @@ export class AssistantChat {
   private heard: string | null = null
   /** What was open as the last message was sent: the reply to it goes on with the same. */
   private seen: Seen | null | undefined
+  /** The same if this device has asked for it, not another one or an earlier run. */
+  private askedHere: string | null = null
   /** The reply that is written now. */
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
@@ -392,7 +394,10 @@ export class AssistantChat {
     const { messages } = this.messages
     const openIn = (message: UIMessage | undefined) =>
       message?.role === 'assistant' && !this.isReplying && !this.hasEnding
-        ? callsOf(message).open
+        ? callsOf(message).open.map((call) => ({
+            ...call,
+            isAskedHere: message.id === this.askedHere,
+          }))
         : []
     const unopened = [
       ...messages.flatMap((message) =>
@@ -493,6 +498,7 @@ export class AssistantChat {
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
     if (!isError) {
       this.heard = this.messages.messages.at(-1)?.id ?? null
+      this.askedHere = feed.isAskedHere ? this.heard : null
       return void this.settle()
     }
     if (error instanceof ReplyLimited) {

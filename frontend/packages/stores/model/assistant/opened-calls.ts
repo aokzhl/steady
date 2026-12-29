@@ -67,7 +67,7 @@ export class OpenedCalls {
   /** What the model gets for a call it has a result of: a decision that was taken back left nothing changed. */
   resultAgain({ call, result }: AnsweredCall): CallResult {
     const proposal = this.proposal(call.message, call.call)
-    if (proposal?.status === 'pending')
+    if (proposal?.isUndecided)
       return { call: call.call, output: { status: 'cancelled', closed_by_message: false } }
     return this.resultOf(call) ?? result
   }
@@ -92,6 +92,10 @@ export class OpenedCalls {
           answer.kind === 'proposed'
             ? new Proposal({
                 ...{ call, opened: answer, onDecided },
+                reread: async () => {
+                  const [again] = await api.openCalls([call])
+                  return again?.kind === 'proposed' ? again : null
+                },
                 decide: (decision) => api.decide(call, decision),
                 keepTold: (version) => api.keepTold(call, version),
               })
@@ -113,7 +117,7 @@ export class OpenedCalls {
     const kept = new Set(open.map(keyOf))
     for (const [key, opened] of this.opened) {
       if (opened instanceof Proposal) opened.reopen()
-      if (!kept.has(key) || !(opened instanceof Proposal) || opened.status !== 'pending')
+      if (!kept.has(key) || !(opened instanceof Proposal) || !opened.isUndecided)
         this.opened.delete(key)
     }
   }

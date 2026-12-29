@@ -39,6 +39,8 @@ export type {
 } from './model/space-snapshot.ts'
 export type {
   AcceptedChange,
+  AcceptedTasks,
+  AskedChange,
   CreatedTask,
   ProposalAnswer,
   ProposalResult,
@@ -46,6 +48,14 @@ export type {
   ProposedChange,
   ProposedTask,
 } from './model/proposal.ts'
+export type {
+  ProposedSettings,
+  ProposedTimer,
+  SettingsValues,
+  Theme,
+  ThemePort,
+  TimerAction,
+} from './model/proposed-tools.ts'
 export type { ProposalCommands } from './service/proposals.ts'
 export type { AssignableCatalog, AssistantReads, ReferredTask } from './service/assistant-reads.ts'
 export type {

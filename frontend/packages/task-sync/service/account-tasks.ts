@@ -267,6 +267,7 @@ export function openAccountTasks(ports: TaskSyncPorts): TaskSpace {
     after: ports.after,
     writer: accountWriter(newId),
     timeZone: ports.timeZone,
+    theme: ports.theme,
     listing: {
       query: listQuery,
       subtasks: subtasksQuery,

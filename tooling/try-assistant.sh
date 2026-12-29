@@ -5,6 +5,7 @@ set -euo pipefail
 # It starts the services of this checkout with sign-in working and opens Steady against them. Closing Steady or
 # ⌃C stops them; the account, the tasks and the chats stay for the next time. The argument `reset` deletes them,
 # `expenses` prints what the model has cost, and options such as --remote-debugging-port=9222 go to Steady.
+# STEADY_TRY_NAME gives another set of all of this beside the first one, with a STEADY_TRY_PORT of its own.
 email=try@steady.test
 password=steady-try
 # The temporary model, until #342 chooses one: calls functions by a schema, writes good Russian, costs little
@@ -12,11 +13,13 @@ password=steady-try
 model=anthropic/claude-haiku-5.5
 
 cd "$(dirname "$0")/.."
-state="$HOME/Library/Application Support/Steady try"
+name=${STEADY_TRY_NAME:-}
+[[ $name =~ ^[a-z0-9-]*$ ]] || { echo 'STEADY_TRY_NAME: только a–z, цифры и дефис.' >&2; exit 2; }
+state="$HOME/Library/Application Support/Steady try${name:+ $name}"
 export STEADY_TRY_STATE="$state" STEADY_TRY_PORT="${STEADY_TRY_PORT:-8443}"
 # Only the gateway is called from outside; the other ports are whatever is free.
 export STEADY_SSO_PORT=0 STEADY_FOCUS_PORT=0 STEADY_SYNC_PORT=0 STEADY_ASSISTANT_PORT=0 STEADY_MAIL_PORT=0
-compose() { docker compose -p steady-try -f infra/compose.yaml -f infra/try/compose.yaml "$@"; }
+compose() { docker compose -p "steady-try${name:+-$name}" -f infra/compose.yaml -f infra/try/compose.yaml "$@"; }
 
 umask 077
 mkdir -p "$state"

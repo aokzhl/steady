@@ -142,6 +142,7 @@ const PlacedAssistant = observer(function PlacedAssistant() {
   return (
     <AssistantPanel
       onSignIn={() => currentAccount.askSignIn(true)}
+      onOpenSession={() => void space?.tools.openSession()}
       focusBack={() => space?.focusList()}
     />
   )
