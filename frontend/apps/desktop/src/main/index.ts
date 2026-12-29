@@ -17,6 +17,7 @@ import {
 } from 'electron'
 import { productionOrigins } from '@steady/native-session'
 
+import { outliveOutput } from './closed-output'
 import { createDesktopSession } from './modules/account'
 import { createAssistant, handleAssistantChannels } from './modules/assistant'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
@@ -165,6 +166,10 @@ const syncOrigin = process.env.STEADY_SYNC_ORIGIN ?? known.sync
 // the focus, switch screens or show up in the Dock.
 const background = process.env.STEADY_BACKGROUND === '1'
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
+// A check that was killed leaves its app behind, and nobody would ever close it.
+outliveOutput([process.stdout, process.stderr], () => {
+  if (background) app.exit()
+})
 // A window behind other apps' windows keeps rendering at full speed for the checks.
 if (background) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 // The interface is Russian only: native controls such as the time field follow it, in 24 hours.
