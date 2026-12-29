@@ -4,10 +4,10 @@ import { addDays, format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { plural } from "./account-dialog";
 import type { Item, Proposal, Step } from "./assistant-engine";
-import { sameLabel } from "./catalog";
+import { sameLabel, type CatalogActions } from "./catalog";
 import { toolName, type Focus, type Tool } from "./focus-state";
 import { dateLabel, dateOf, keyOf, projectPalette, today, todayKey, type PomodoroPlan, type Project, type Schedule, type Task } from "./model";
-import { openCount, scopedTasks } from "./workspace";
+import { openCount, scopedTasks, type ListFilter } from "./workspace";
 import { themeOptions, type Theme } from "./settings-dialog";
 
 type Update<T> = (change: (value: T) => T) => void;
@@ -16,6 +16,9 @@ export type World = {
   tasks: Task[]; setTasks: Update<Task[]>;
   projects: Project[]; setProjects: Update<Project[]>;
   labels: string[]; setLabels: Update<string[]>;
+  catalog: CatalogActions;
+  // The list on the screen: a renamed or deleted label may be in it.
+  view: { filter: ListFilter; scope: string }; setView: (view: World["view"]) => void;
   focus: Focus;
   profileName: string; setProfileName: (name: string) => void;
   theme: Theme; setTheme: (theme: Theme) => void;
@@ -99,8 +102,10 @@ export const changeScenarios = [
   ["label-delete", "Удали метку «чтение»", "Метка: удалить"],
   ["catalog-many", "Создай проект «Ремонт» и метку «срочно», «Обучение» убери в архив", "Проекты и метки сразу"],
   ["repeat", "Прогулки теперь только по вторникам и четвергам", "Повтор: новое правило"],
+  ["repeat-new", "Список покупок составляю каждое воскресенье", "Повтор: сделать серией"],
   ["repeat-end", "С понедельника больше не гуляю", "Повтор: конец серии"],
   ["timer-start", "Запусти помодоро на лендинг", "Инструмент: начать"],
+  ["timer-free", "Запусти секундомер", "Инструмент: без задачи"],
   ["timer-other", "Запусти секундомер на выводы из интервью", "Инструмент: начать другой"],
   ["timer-pause", "Поставь на паузу", "Инструмент: пауза"],
   ["timer-resume", "Продолжай", "Инструмент: продолжить"],
@@ -135,25 +140,20 @@ export function answerChange(text: string, world: World): Step[] | undefined {
   if (id === "label-delete") return labels.includes("чтение") ? catalog("Метка исчезнет, сами задачи останутся.", label("чтение", "label-delete")) : missing("чтение");
   if (id === "catalog-many") return catalog("Получилось три изменения. Лишнее снимите.", renovation, catalogItem("new-label", "label-create", "срочно"), project("learning", "project-archive"));
 
-  if (id === "repeat" || id === "repeat-end") {
-    const end = id === "repeat-end";
-    const from = end ? keyOf(addDays(today, 3)) : todayKey;
-    const repeat: Partial<Schedule> = end
-      ? { repeat: "custom", customMode: "interval", unit: "weeks", step: 1, weekdays: [1, 2, 3, 4, 5], ending: "date", until: keyOf(addDays(today, 2)) }
-      : { repeat: "days", weekdays: [2, 4] };
-    return [{ status: "Ищу серию", ms: 700 }, { say: end ? "Прогулки закончатся на этой неделе." : "Поменяю дни у прогулок." },
-      card("repeat", { task: "walk", repeat, changes: [
-        { label: "Повтор", before: "По будням", after: end ? "Не повторяется" : "По вторникам и четвергам" },
-        { label: "С какого дня", after: fromDay(from) },
-      ] })];
-  }
+  const series = (task: string, say: string, repeat: Partial<Schedule>, before: string, after: string, from: string): Step[] =>
+    [{ status: "Ищу задачу", ms: 700 }, { say }, card("repeat", { task, repeat, changes: [{ label: "Повтор", before, after }, { label: "С какого дня", after: fromDay(from) }] })];
+  if (id === "repeat") return series("walk", "Поменяю дни у прогулок.", { repeat: "days", weekdays: [2, 4] }, "По будням", "По вторникам и четвергам", todayKey);
+  if (id === "repeat-new") return series("shopping", "Сделаю эту задачу повторяющейся.", { repeat: "days", weekdays: [0] }, "Не повторяется", "По воскресеньям", keyOf(addDays(today, 2)));
+  if (id === "repeat-end") return series("walk", "Прогулки закончатся на этой неделе.",
+    { repeat: "custom", customMode: "interval", unit: "weeks", step: 1, weekdays: [1, 2, 3, 4, 5], ending: "date", until: keyOf(addDays(today, 2)) },
+    "По будням", "Не повторяется", keyOf(addDays(today, 3)));
 
   if (id.startsWith("timer-")) {
     const session = focus.session;
-    if (id === "timer-start" || id === "timer-other") {
-      const task = tasks.find(entry => entry.id === (id === "timer-start" ? "landing" : "interviews"))!;
-      return [{ status: "Ищу задачу", ms: 500 }, { say: session ? "Сейчас занято другой сессией." : "Всё готово к запуску." },
-        card("timer", { timer: { action: "start", tool: id === "timer-start" ? "pomodoro" : "stopwatch", task: task.id, title: task.title } })];
+    if (id === "timer-start" || id === "timer-other" || id === "timer-free") {
+      const task = tasks.find(entry => entry.id === { "timer-start": "landing", "timer-other": "interviews", "timer-free": "" }[id]);
+      return [{ status: task ? "Ищу задачу" : "Готовлю запуск", ms: 500 }, { say: session ? "Сейчас занято другой сессией." : "Всё готово к запуску." },
+        card("timer", { timer: { action: "start", tool: id === "timer-start" ? "pomodoro" : "stopwatch", task: task?.id, title: task?.title ?? "Без задачи" } })];
     }
     if (!session) return [{ status: "Смотрю сессию", ms: 400 }, { say: "Сейчас ничего не запущено." }];
     const action = id.slice(6) as TimerProposal["action"];
@@ -186,11 +186,11 @@ export function applyChange(value: Proposal, world: World): Proposal["saved"] {
     const { focus } = world;
     if (action !== "start") {
       if (action === "stop") focus.stop(); else focus.toggle();
-      return action === "stop" ? undefined : { previous: [], created: [] };
+      return action === "stop" ? undefined : { previous: [], created: [], session: value.timer.session };
     }
     const task = world.tasks.find(entry => entry.id === id);
-    focus.start(tool, task ? { id: task.id, date: task.schedule.date } : null, title, task?.pomodoro ?? focus.plan);
-    return { previous: [], created: [] };
+    const session = focus.start(tool, task ? { id: task.id, date: task.schedule.date } : null, title, task?.pomodoro ?? focus.plan);
+    return { previous: [], created: [], session };
   }
   if (value.settings) {
     const { name, theme, plan } = value.settings;
@@ -205,22 +205,19 @@ export function applyChange(value: Proposal, world: World): Proposal["saved"] {
   }
   const chosen = chosenItems(value, world.labels);
   const touched = chosen.flatMap(entry => entry.op === "label-rename" || entry.op === "label-delete" ? entry.target! : []);
-  const saved = { previous: world.tasks.filter(task => touched.some(label => hasLabel(task, label))), created: [], projects: world.projects, labels: world.labels };
-  for (const entry of chosen) {
-    const name = entry.title.trim();
-    const patch = (change: Partial<Project>) => world.setProjects(all => all.map(project => project.id === entry.target ? { ...project, ...change } : project));
-    if (entry.op === "project-create") world.setProjects(all => [...all, { id: crypto.randomUUID(), name, color: entry.color ?? null }]);
-    if (entry.op === "project-rename") patch({ name });
-    if (entry.op === "project-color") patch({ color: entry.color ?? null });
-    if (entry.op === "project-archive") patch({ archived: true });
-    if (entry.op === "project-restore") patch({ archived: false });
-    if (entry.op === "label-create") world.setLabels(all => [...all, name]);
-    if (entry.op === "label-rename" || entry.op === "label-delete") {
-      const swap = (own: string[]) => own.flatMap(label => label !== entry.target ? label : entry.op === "label-rename" ? name : []);
-      world.setLabels(swap);
-      world.setTasks(all => all.map(task => ({ ...task, tags: swap(task.tags), subtasks: task.subtasks.map(child => child.tags ? { ...child, tags: swap(child.tags) } : child) })));
-    }
-  }
+  const saved = { previous: world.tasks.filter(task => touched.some(label => hasLabel(task, label))), created: [], projects: world.projects, labels: world.labels, view: world.view };
+  const { catalog } = world;
+  const run: Record<CatalogOp, (target: string, name: string, color: string | null) => void> = {
+    "project-create": (_, name, color) => catalog.createProject(name, color),
+    "project-rename": catalog.renameProject,
+    "project-color": (target, _, color) => catalog.setProjectColor(target, color),
+    "project-archive": target => catalog.archiveProject(target, true),
+    "project-restore": target => catalog.archiveProject(target, false),
+    "label-create": (_, name) => catalog.createLabel(name),
+    "label-rename": catalog.renameLabel,
+    "label-delete": catalog.deleteLabel,
+  };
+  for (const entry of chosen) run[entry.op!](entry.target ?? "", entry.title.trim(), entry.color ?? null);
   return saved;
 }
 
@@ -238,6 +235,7 @@ export function undoChange(value: Proposal, world: World) {
   if (saved.settings) setSettings(saved.settings, world);
   if (saved.projects) world.setProjects(() => saved.projects!);
   if (saved.labels) world.setLabels(() => saved.labels!);
+  if (saved.view) world.setView(saved.view);
   if (saved.previous.length) world.setTasks(all => all.map(task => saved.previous.find(old => old.id === task.id) ?? task));
 }
 
@@ -245,7 +243,6 @@ export function undoChange(value: Proposal, world: World) {
 export function canUndo(value: Proposal, session: Focus["session"]) {
   const timer = value.timer;
   if (!timer) return !!value.saved;
-  if (!value.saved || !session) return false;
-  if (timer.action === "start") return session.tool === timer.tool && session.owner?.id === timer.task;
-  return session.id === timer.session && (session.since === null) === (timer.action === "pause");
+  if (!session || session.id !== value.saved?.session) return false;
+  return timer.action === "start" || (session.since === null) === (timer.action === "pause");
 }

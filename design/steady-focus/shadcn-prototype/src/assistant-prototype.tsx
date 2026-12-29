@@ -7,13 +7,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { cn } from "@/lib/utils";
 import { dayOptions, scenarios, states, variants, type Assistant, type AssistantState, type Item, type Part, type Proposal, type Turn, type Variant } from "./assistant-engine";
 import { canUndo, cardNames, chosenItems, isChange, timerView } from "./assistant-changes";
-import { AssistantSettings, ChangeBody, ChatHistory, Pick } from "./assistant-cards";
+import { ChangeBody, ChatHistory, IconButton, Pick } from "./assistant-cards";
 import { activeProjects, dateLabel, projects, type Task } from "./model";
 import { isPhonePreview } from "./preview-platform";
 import { ProjectDot } from "./task-panels";
 import "./assistant-prototype.css";
-
-export { AssistantSettings };
 
 type Shared = { a: Assistant; tasks: Task[]; openTask: (id: string) => void };
 type Context = { label: string; clear: () => void } | null;
@@ -169,8 +167,8 @@ export function AssistantPanel({ variant, context, close, header, stage, docked,
   return <aside className={cn("as-panel", isPhonePreview && "as-phone")} data-variant={variant} data-docked={docked || undefined} aria-label="Ассистент">
     <header className="as-head">{header ?? <><Button size="icon" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}>{variant === "C" ? <ChevronDown /> : <ChevronLeft />}</Button><h2>Ассистент</h2></>}
       <span className="as-head-actions">{listed ? <>
-        <Button size="icon-sm" variant="ghost" aria-label="Прошлые чаты" aria-pressed={history} onClick={() => setHistory(!history)}><History /></Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Новый чат" onClick={() => { a.openChat(null); setHistory(false); }}><Plus /></Button></> : <ChatMenu a={a} />}{!isPhonePreview && <Button size="icon-sm" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}><X /></Button>}</span></header>
+        <IconButton label="Прошлые чаты" aria-pressed={history} onClick={() => setHistory(!history)}><History /></IconButton>
+        <IconButton label="Новый чат" onClick={() => { a.openChat(null); setHistory(false); }}><Plus /></IconButton></> : <ChatMenu a={a} />}{!isPhonePreview && <Button size="icon-sm" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}><X /></Button>}</span></header>
     {listed && history ? <ChatHistory a={a} back={() => setHistory(false)} /> : a.state === "consent" ? <Consent a={a} close={close} /> : <><Talk {...shared} cards={isPhonePreview ? !decide : variant === "A"} stage={stage} />
       {decide ? <div className="as-decide"><ProposalCard turn={pending} value={value} {...shared} /></div> : <Composer a={a} context={context} autoFocus={!isPhonePreview} />}</>}
   </aside>;

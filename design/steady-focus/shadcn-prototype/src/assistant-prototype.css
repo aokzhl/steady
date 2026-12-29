@@ -91,7 +91,7 @@
 .as-history h2 { font-size: 14px; font-weight: 640; }
 .as-history ul { border-top: 1px solid var(--border); }
 .as-history li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
-.as-history li > [data-slot="button"] { color: var(--muted-foreground); }
+.as-history li > button:last-child { color: var(--muted-foreground); }
 .as-chat { display: grid; gap: 2px; flex: 1; min-width: 0; padding: 10px 2px; text-align: left; font-size: 13px; }
 .as-chat > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-chat:hover > span { color: var(--primary); }

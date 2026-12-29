@@ -25,7 +25,8 @@ import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./ta
 import { scopeName, DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
 import { assistantPreview, emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
 import { assistantTasks, useAssistant, variants, type AssistantState, type Variant } from "./assistant-engine";
-import { AssistantBar, AssistantPanel, AssistantSettings, AssistantStage, PrototypeSwitcher, hasStage } from "./assistant-prototype";
+import { AssistantSettings } from "./assistant-cards";
+import { AssistantBar, AssistantPanel, AssistantStage, PrototypeSwitcher, hasStage } from "./assistant-prototype";
 import "./index.css";
 import "./phone-preview.css";
 import "./android-preview.css";
@@ -176,7 +177,11 @@ function App() {
     return asked in variants ? asked as Variant : "A";
   });
   const a = useAssistant({
-    world: { tasks, setTasks, projects: catalogProjects, setProjects, labels, setLabels, focus, profileName, setProfileName, theme, setTheme },
+    world: () => ({
+      tasks, setTasks, projects: catalogProjects, setProjects, labels, setLabels, focus, profileName, setProfileName, theme, setTheme,
+      // The card has its own «Отменить», so the notice of the menu is left out.
+      catalog: { ...catalog, deleteLabel: dropLabel }, view: { filter, scope }, setView: view => { setFilter(view.filter); setScope(view.scope); },
+    }),
     closes: variant === "A",
   });
   // A guest and an account outside the beta see «Ассистент» in the settings only.
@@ -364,8 +369,16 @@ function App() {
     } else updateTask(task.id, { subtasks: task.subtasks.map(item => item.id === child ? { ...item, ...patch } : item) });
   }
 
+  function dropLabel(name: string) {
+    const drop = (own: string[] = []) => own.filter(label => label !== name);
+    setLabels(items => drop(items));
+    setTasks(items => items.map(task => ({ ...task, tags: drop(task.tags), subtasks: task.subtasks.map(child => child.tags ? { ...child, tags: drop(child.tags) } : child) })));
+    setFilter(current => ({ ...current, labels: drop(current.labels) }));
+    if (scope === `tag:${name}`) selectScope("all");
+  }
+
   const catalog: CatalogActions = {
-    createProject: name => setProjects(items => [...items, { id: crypto.randomUUID(), name, color: null }]),
+    createProject: (name, color = null) => setProjects(items => [...items, { id: crypto.randomUUID(), name, color }]),
     renameProject: (id, name) => setProjects(items => items.map(item => item.id === id ? { ...item, name } : item)),
     setProjectColor: (id, color) => setProjects(items => items.map(item => item.id === id ? { ...item, color } : item)),
     archiveProject: (id, archived) => setProjects(items => items.map(item => item.id === id ? { ...item, archived } : item)),
@@ -382,11 +395,7 @@ function App() {
     },
     deleteLabel: name => {
       const before = { tasks, labels };
-      const drop = (own: string[] = []) => own.filter(label => label !== name);
-      setLabels(items => drop(items));
-      setTasks(items => items.map(task => ({ ...task, tags: drop(task.tags), subtasks: task.subtasks.map(child => child.tags ? { ...child, tags: drop(child.tags) } : child) })));
-      setFilter(current => ({ ...current, labels: drop(current.labels) }));
-      if (scope === `tag:${name}`) selectScope("all");
+      dropLabel(name);
       setNotice({ label: "Метка удалена", undo: () => { setLabels(before.labels); setTasks(before.tasks); } });
     },
     createLabel: name => {

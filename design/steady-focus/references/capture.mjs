@@ -1377,8 +1377,9 @@ const assistantShots = {
   'history-empty': {
     steps: async ({ page, press }) => {
       await press('Прошлые чаты')
-      for (let left = 3; left; left--) {
-        await page.getByRole('button', { name: /^Удалить чат/ }).first().click()
+      const remove = page.getByRole('button', { name: /^Удалить чат/ })
+      while (await remove.count()) {
+        await remove.first().click()
         await press('Удалить')
       }
     },
@@ -1396,9 +1397,11 @@ const assistantShots = {
   'catalog-many': { scenario: 'Проекты и метки сразу' },
   // The repeat of a series.
   repeat: { scenario: 'Повтор: новое правило' },
+  'repeat-new': { scenario: 'Повтор: сделать серией' },
   'repeat-end': { scenario: 'Повтор: конец серии' },
   // The time tools.
   'timer-start': { scenario: 'Инструмент: начать' },
+  'timer-free': { scenario: 'Инструмент: без задачи' },
   'timer-started': { clock: true, scenario: 'Инструмент: начать', press: 'Начать' },
   'timer-pause': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза'], between: 'Начать' },
   'timer-resume': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза', 'Инструмент: продолжить'], between: ['Начать', 'Поставить на паузу'] },

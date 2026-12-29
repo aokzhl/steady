@@ -34,7 +34,7 @@ export type Proposal = {
   // Closed by the next message instead of «Не надо».
   closed?: boolean;
   changes?: Change[]; task?: string; repeat?: Partial<Schedule>; timer?: TimerProposal; settings?: SettingsPatch;
-  saved?: { previous: Task[]; created: string[]; projects?: Project[]; labels?: string[]; settings?: SettingsPatch };
+  saved?: { previous: Task[]; created: string[]; projects?: Project[]; labels?: string[]; view?: World["view"]; settings?: SettingsPatch; session?: string };
 };
 export type Part =
   | { kind: "text"; text: string }
@@ -138,8 +138,8 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // `closes`: a new message closes the card that still waits for a decision (#329). The rejected
 // variants B and C keep it open.
-export function useAssistant({ world, closes }: { world: World; closes: boolean }) {
-  const { setTasks } = world;
+export function useAssistant({ world, closes }: { world: () => World; closes: boolean }) {
+  // Read when it is needed: App declares its catalog actions after this hook.
   const live = useRef(world);
   live.current = world;
   const run = useRef(0);
@@ -156,7 +156,7 @@ export function useAssistant({ world, closes }: { world: World; closes: boolean 
   async function play(id: string, text: string, broken: boolean) {
     const mine = ++run.current;
     const stopped = () => run.current !== mine;
-    for (const step of answerChange(text, live.current) ?? answer(text, live.current.tasks, live.current.focus.records)) {
+    for (const step of answerChange(text, live.current()) ?? answer(text, live.current().tasks, live.current().focus.records)) {
       if ("status" in step) {
         setStatus(step.status);
         await pause(step.ms);
@@ -215,19 +215,19 @@ export function useAssistant({ world, closes }: { world: World; closes: boolean 
       return;
     }
     if (isChange(value)) {
-      const done = applyChange(value, live.current);
+      const done = applyChange(value, live.current());
       editProposal(id, entry => ({ ...entry, status: "applied", saved: done }));
       return;
     }
     const chosen = value.items.filter(entry => entry.on && entry.title.trim());
     const ids = new Set(value.parent ? [value.parent] : chosen.flatMap(entry => entry.task ?? []));
-    const previous = live.current.tasks.filter(task => ids.has(task.id));
+    const previous = live.current().tasks.filter(task => ids.has(task.id));
     const created = value.verb !== "create" ? [] : chosen.map(entry => ({
       ...newTask(entry.title.trim()), project: entry.project,
       schedule: { ...emptySchedule(), date: entry.date, time: entry.time ?? "", ...(entry.repeat ? { repeat: "days" as const, weekdays: [1] } : {}) },
       subtasks: (entry.children ?? []).map(title => ({ id: crypto.randomUUID(), title, done: false })),
     }));
-    setTasks(all => [...all.map(task => {
+    live.current().setTasks(all => [...all.map(task => {
       if (!ids.has(task.id)) return task;
       if (value.verb === "subtasks") return { ...task, subtasks: [...task.subtasks, ...chosen.map(entry => ({ id: crypto.randomUUID(), title: entry.title.trim(), done: false }))] };
       if (value.verb === "delete") return { ...task, deleted: true, deletedAt: Date.now() };
@@ -240,8 +240,8 @@ export function useAssistant({ world, closes }: { world: World; closes: boolean 
     const value = turns.find(turn => turn.id === id)?.parts.find(part => part.kind === "proposal");
     const saved = value?.saved;
     if (!saved) return;
-    if (isChange(value)) undoChange(value, live.current);
-    else setTasks(all => all.filter(task => !saved.created.includes(task.id)).map(task => saved.previous.find(old => old.id === task.id) ?? task));
+    if (isChange(value)) undoChange(value, live.current());
+    else live.current().setTasks(all => all.filter(task => !saved.created.includes(task.id)).map(task => saved.previous.find(old => old.id === task.id) ?? task));
     editProposal(id, entry => ({ ...entry, status: "pending", saved: undefined }));
   }
   function reset() { run.current++; setStatus(null); setTurns([]); setChat(null); }
@@ -272,7 +272,7 @@ export function useAssistant({ world, closes }: { world: World; closes: boolean 
   }
 
   return {
-    world, chats, chat: turns.length ? chat ?? "now" : null, openChat, deleteChat, disable,
+    get world() { return live.current(); }, chats, chat: turns.length ? chat ?? "now" : null, openChat, deleteChat, disable,
     turns, status, state, setState, accept: () => setStateValue("ready"), send, stop, retry, apply, undo, reset, editItem,
     cancel: (id: string) => editProposal(id, entry => ({ ...entry, status: "cancelled" })),
     refresh: (id: string) => { setStateValue("ready"); editProposal(id, entry => ({ ...entry, status: "pending" })); },
