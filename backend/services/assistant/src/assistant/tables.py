@@ -1,10 +1,12 @@
-"""Chats, the replies in them, the events of each reply, the messages the model is shown and what they cost.
+"""Who may use the Assistant, the chats with their replies and events, the messages the model is shown and what
+they cost.
 
 A client names a chat and a reply itself, so their numbers are unique only within the account and
 the chat. Nobody learns from a refusal that somebody else has used the same number.
 """
 
 from sqlalchemy import (
+    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -40,7 +42,18 @@ chats = Table(
         nullable=False,
         server_default=func.now(),
     ),
+    # The beginning of the first message, and when the person last wrote.
+    Column("title", Text, nullable=False),
+    Column(
+        "last_message_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    # Nothing but the number is left of a deleted chat: nobody may begin another under it.
+    Column("deleted_at", DateTime(timezone=True)),
     UniqueConstraint("owner_id", "id", name="uq_chats_owner_id_id"),
+    Index("ix_chats_owner_id_last_message_at", "owner_id", "last_message_at"),
 )
 
 replies = Table(
@@ -121,6 +134,29 @@ messages = Table(
     Column("payload", Text, nullable=False),
     Index("ix_messages_chat_key_key", "chat_key", "key"),
     Index("ix_messages_reply_key", "reply_key"),
+)
+
+# The accounts of sso that may use the Assistant. `assistant.beta` changes the list.
+beta_accounts = Table(
+    "beta_accounts",
+    metadata,
+    Column("owner_id", Uuid, primary_key=True),
+    Column(
+        "added_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+)
+
+# The consent of an account that has not taken it back: to which version of the text, and whom it named.
+consents = Table(
+    "consents",
+    metadata,
+    Column("owner_id", Uuid, primary_key=True),
+    Column("version", Text, nullable=False),
+    Column("recipients", ARRAY(Text), nullable=False),
+    Column("given_at", DateTime(timezone=True), nullable=False),
 )
 
 # How many messages an account has sent on a day. Apart from the chats: deleting one gives no messages back.

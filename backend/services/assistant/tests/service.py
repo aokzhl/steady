@@ -11,9 +11,12 @@ from uuid import uuid4
 
 import httpx2
 import uvicorn
+from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import insert
 from tokens import headers
 
 from assistant.app import create_app
+from assistant.tables import beta_accounts
 
 Event = tuple[int, dict[str, Any] | str]
 
@@ -137,17 +140,70 @@ def results(**outputs: Any) -> dict[str, Any]:
 
 
 @dataclass
+class Account:
+    """What one account does with the service beside its chats."""
+
+    http: httpx2.Client
+    authorization: dict[str, str]
+    id: str
+
+    def request(self, method: str, path: str, **options: Any) -> httpx2.Response:
+        return self.http.request(method, path, headers=self.authorization, **options)
+
+    def chat(self, chat_id: str | None = None) -> Chat:
+        return Chat(self.http, self.authorization, chat_id or str(uuid4()))
+
+    def access(self) -> dict[str, Any]:
+        response = self.request("GET", "/access")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def agree(self, version: str | None = None) -> httpx2.Response:
+        """Consent to the text of now, or to the given version of it."""
+        version = version or self.access()["consent"]["version"]
+        return self.request("PUT", "/consent", json={"version": version})
+
+    def withdraw(self, delete_chats: bool = False) -> httpx2.Response:
+        return self.request("DELETE", "/consent", params={"delete_chats": delete_chats})
+
+    def chats(self) -> list[dict[str, Any]]:
+        response = self.request("GET", "/chats")
+        assert response.status_code == 200, response.text
+        return response.json()["chats"]
+
+
+def let_into_beta(database_url: str, account: str) -> None:
+    engine = create_engine(database_url)
+    with engine.begin() as db:
+        added = insert(beta_accounts).values(owner_id=account)
+        db.execute(added.on_conflict_do_nothing())
+    engine.dispose()
+
+
+@dataclass
 class Service:
     http: httpx2.Client
     key: Any
     shut_down: Callable[[], None]
+    database_url: str
 
-    def chat(self, account: str | None = None, chat_id: str | None = None) -> Chat:
-        return Chat(
-            self.http,
-            headers(self.key, sub=account or str(uuid4())),
-            chat_id or str(uuid4()),
-        )
+    def account(
+        self,
+        account_id: str | None = None,
+        in_beta: bool = True,
+        consents: bool = True,
+    ) -> Account:
+        account_id = account_id or str(uuid4())
+        account = Account(self.http, headers(self.key, sub=account_id), account_id)
+        if in_beta:
+            let_into_beta(self.database_url, account_id)
+        if consents:
+            assert account.agree().status_code == 200
+        return account
+
+    def chat(self, chat_id: str | None = None) -> Chat:
+        """A chat of a new account that may use the Assistant."""
+        return self.account().chat(chat_id)
 
 
 @contextmanager
@@ -177,6 +233,6 @@ def running(database_url: str, key: Any) -> Generator[Callable[..., Service]]:
 
             services.callback(shut_down)
             services.callback(http.close)
-            return Service(http, key, shut_down)
+            return Service(http, key, shut_down, database_url)
 
         yield start

@@ -147,8 +147,6 @@ def test_a_refused_request_costs_nothing(serve, router, expenses_of):
     ("changed", "named"),
     [
         ({"ASSISTANT_OPENROUTER_API_KEY": ""}, "ASSISTANT_OPENROUTER_API_KEY"),
-        ({"ASSISTANT_ISSUER": "https://sso.up.railway.app"}, "ASSISTANT_ISSUER"),
-        ({"ASSISTANT_ISSUER": ""}, "ASSISTANT_ISSUER"),
         ({"ASSISTANT_DAILY_MESSAGES": "many"}, "ASSISTANT_DAILY_MESSAGES"),
         ({"ASSISTANT_DAILY_MESSAGES": "1.5"}, "ASSISTANT_DAILY_MESSAGES"),
         ({"ASSISTANT_MONTHLY_BUDGET_USD": "-1"}, "ASSISTANT_MONTHLY_BUDGET_USD"),

@@ -191,6 +191,10 @@ STEADY_TEST_PASSWORD=$(openssl rand -hex 24)
 STEADY_TEST_PASSWORD_B=$(openssl rand -hex 24)
 STEADY_TEST_ACCOUNT_ID=$(create_account "$STEADY_TEST_EMAIL" "$STEADY_TEST_PASSWORD")
 STEADY_TEST_ACCOUNT_ID_B=$(create_account "$STEADY_TEST_EMAIL_B" "$STEADY_TEST_PASSWORD_B")
+# Both are in the beta of the Assistant, and each check gives its own consent.
+for account in "$STEADY_TEST_ACCOUNT_ID" "$STEADY_TEST_ACCOUNT_ID_B"; do
+  (cd "$root/backend/services/assistant" && PYTHONPATH=src .venv/bin/python -m assistant.beta add "$account")
+done
 export STEADY_POSTGRES_CONTAINER="$postgres"
 
 case $1 in

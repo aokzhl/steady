@@ -13,7 +13,9 @@ from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant.auth import ErrorDetail, Owner, verified_owner
+from assistant.consent import AccessDenied, ConsentText, Denial, require_access
 from assistant.history import shown_messages, stored_messages
+from assistant.past_chats import chats_of, delete_chats
 from assistant.replies import Replies, Status, Turn
 from assistant.spending import Limit, LimitReached, Spending
 from assistant.tables import chats, replies
@@ -33,13 +35,15 @@ def refusal(status: int, model: type[BaseModel], description: str) -> Responses:
     }
 
 
+UNAUTHORIZED = {
+    **refusal(401, ErrorDetail, "Missing or invalid access token"),
+    **refusal(503, ErrorDetail, "Identity provider unavailable"),
+}
+
 router = APIRouter(
     prefix="/chats",
     dependencies=[Depends(verified_owner)],
-    responses={
-        **refusal(401, ErrorDetail, "Missing or invalid access token"),
-        **refusal(503, ErrorDetail, "Identity provider unavailable"),
-    },
+    responses=UNAUTHORIZED,
 )
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -47,6 +51,10 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 class ConflictDetail(BaseModel):
     detail: Conflict
+
+
+class DenialDetail(BaseModel):
+    detail: Denial
 
 
 class LimitDetail(BaseModel):
@@ -83,6 +91,18 @@ class Chat(BaseModel):
     ]
 
 
+class PastChat(BaseModel):
+    id: UUID
+    title: Annotated[str, Field(description="The beginning of its first message")]
+    last_message_at: Annotated[
+        datetime, Field(description="When the person last wrote in it")
+    ]
+
+
+class PastChats(BaseModel):
+    chats: Annotated[list[PastChat], Field(description="The last used first")]
+
+
 def not_found() -> HTTPException:
     """The same for a number nobody has used and for one of another account."""
     return HTTPException(404, "Not found", headers=NO_STORE)
@@ -112,9 +132,14 @@ def spending_service(request: Request) -> Spending:
     return request.app.state.spending
 
 
+def shown_text(request: Request) -> ConsentText:
+    return request.app.state.consent
+
+
 Database = Annotated[AsyncEngine, Depends(database)]
 ReplyService = Annotated[Replies, Depends(reply_service)]
 SpendingService = Annotated[Spending, Depends(spending_service)]
+ShownText = Annotated[ConsentText, Depends(shown_text)]
 
 
 async def requested_reply(
@@ -150,10 +175,14 @@ async def accepted_reply(
     engine: Database,
     service: ReplyService,
     spending: SpendingService,
+    text: ShownText,
 ) -> int:
     try:
         async with engine.begin() as db:
+            await require_access(db, owner, text)
             accepted = await accept(db, spending, owner, chat_id, asked)
+    except AccessDenied as error:
+        raise HTTPException(403, error.denial, headers=NO_STORE) from error
     except DoesNotFit as error:
         raise HTTPException(409, error.conflict, headers=NO_STORE) from error
     if isinstance(accepted, Turn):
@@ -193,6 +222,7 @@ async def numbered(
     response_class=EventSourceResponse,
     dependencies=[Depends(stream_headers)],
     responses={
+        **refusal(403, DenialDetail, "The account may not use the model"),
         **refusal(409, ConflictDetail, "The request does not fit the chat"),
         **GONE,
         **refusal(
@@ -239,6 +269,32 @@ async def read_reply_events(
 async def stop_reply(reply: RequestedReply, service: ReplyService) -> None:
     """End a reply and keep what is written. A reply that is over stays as it is."""
     await service.stop(reply.key)
+
+
+@router.get("", operation_id="listChats")
+async def list_chats(owner: Owner, engine: Database, response: Response) -> PastChats:
+    response.headers.update(NO_STORE)
+    async with engine.connect() as db:
+        return PastChats(
+            chats=[
+                PastChat.model_validate(chat, from_attributes=True)
+                for chat in await chats_of(db, owner)
+            ]
+        )
+
+
+@router.delete(
+    "/{chat_id}", operation_id="deleteChat", status_code=204, responses=NOT_FOUND
+)
+async def delete_chat(
+    chat_id: UUID, owner: Owner, engine: Database, service: ReplyService
+) -> None:
+    """Delete a chat with everything in it. A reply that is being written ends."""
+    async with engine.begin() as db:
+        gone = await delete_chats(db, owner, chat_id)
+    if gone is None:
+        raise not_found()
+    service.drop(gone)
 
 
 @router.get("/{chat_id}", operation_id="getChat", responses=NOT_FOUND)

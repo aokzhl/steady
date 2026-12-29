@@ -1,6 +1,29 @@
 {
   "components": {
     "schemas": {
+      "Access": {
+        "properties": {
+          "consent": {
+            "$ref": "#/components/schemas/ShownConsent"
+          },
+          "consent_given": {
+            "description": "Whether the account has agreed to exactly this text",
+            "title": "Consent Given",
+            "type": "boolean"
+          },
+          "in_beta": {
+            "title": "In Beta",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "in_beta",
+          "consent_given",
+          "consent"
+        ],
+        "title": "Access",
+        "type": "object"
+      },
       "Chat": {
         "properties": {
           "id": {
@@ -30,6 +53,22 @@
           "last_reply"
         ],
         "title": "Chat",
+        "type": "object"
+      },
+      "GivenConsent": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version the person was shown",
+            "maxLength": 64,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "GivenConsent",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -103,6 +142,50 @@
         "title": "LastReply",
         "type": "object"
       },
+      "PastChat": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_message_at": {
+            "description": "When the person last wrote in it",
+            "format": "date-time",
+            "title": "Last Message At",
+            "type": "string"
+          },
+          "title": {
+            "description": "The beginning of its first message",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "last_message_at"
+        ],
+        "title": "PastChat",
+        "type": "object"
+      },
+      "PastChats": {
+        "properties": {
+          "chats": {
+            "description": "The last used first",
+            "items": {
+              "$ref": "#/components/schemas/PastChat"
+            },
+            "title": "Chats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chats"
+        ],
+        "title": "PastChats",
+        "type": "object"
+      },
       "ReadyStatus": {
         "properties": {
           "status": {
@@ -160,6 +243,54 @@
           "id"
         ],
         "title": "ReplyRequest",
+        "type": "object"
+      },
+      "ShownConsent": {
+        "description": "The text to agree to. A client shows these words and none of its own.",
+        "properties": {
+          "changes": {
+            "title": "Changes",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
+          "recipients_note": {
+            "title": "Recipients Note",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "string"
+          },
+          "summary": {
+            "description": "All of it in a line, for the settings",
+            "title": "Summary",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "recipients",
+          "purpose",
+          "sent",
+          "recipients_note",
+          "changes",
+          "summary"
+        ],
+        "title": "ShownConsent",
         "type": "object"
       },
       "ToolResult": {
@@ -251,7 +382,230 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/access": {
+      "get": {
+        "operationId": "getAccess",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Access"
+      }
+    },
+    "/chats": {
+      "get": {
+        "operationId": "listChats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastChats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Chats"
+      }
+    },
     "/chats/{chat_id}": {
+      "delete": {
+        "description": "Delete a chat with everything in it. A reply that is being written ends.",
+        "operationId": "deleteChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The account has none"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Chat"
+      },
       "get": {
         "operationId": "getChat",
         "parameters": [
@@ -428,6 +782,30 @@
             },
             "description": "Missing or invalid access token"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "enum": [
+                        "not_in_beta",
+                        "consent_required"
+                      ],
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "DenialDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The account may not use the model"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -438,7 +816,8 @@
                         "reply_id_reused",
                         "reply_in_progress",
                         "message_already_answered",
-                        "tool_results_not_requested"
+                        "tool_results_not_requested",
+                        "chat_deleted"
                       ],
                       "title": "Detail",
                       "type": "string"
@@ -815,6 +1194,211 @@
           }
         ],
         "summary": "Stop Reply"
+      }
+    },
+    "/consent": {
+      "delete": {
+        "description": "Stop sending anything at once, the replies that are being written as well.",
+        "operationId": "withdrawConsent",
+        "parameters": [
+          {
+            "description": "Delete all chats as well",
+            "in": "query",
+            "name": "delete_chats",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Delete all chats as well",
+              "title": "Delete Chats",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw Consent"
+      },
+      "put": {
+        "description": "Agree to the text of the given version. From then on the account may send messages.",
+        "operationId": "giveConsent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GivenConsent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "const": "not_in_beta",
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "NotInBeta",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The account is not in the beta"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "const": "consent_changed",
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ConsentChanged",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Another text is to be agreed to now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "title": "ErrorDetail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Identity provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Give Consent"
       }
     },
     "/health/ready": {

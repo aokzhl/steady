@@ -43,7 +43,7 @@ def killed_service(database_url, key_endpoint, keys):
         if (found := re.search(r"running on (http://[\d.:]+)", line))
     )
     with httpx2.Client(base_url=address, timeout=15) as http:
-        yield Service(http, keys[0], shut_down=process.kill)
+        yield Service(http, keys[0], process.kill, database_url)
     process.kill()
     process.wait()
 
