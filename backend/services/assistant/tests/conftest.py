@@ -18,7 +18,8 @@ from tokens import ISSUER, KeyEndpoint, public_key
 from assistant import auth, openrouter, spending
 
 ASSISTANT_ROOT = os.path.dirname(os.path.dirname(__file__))
-POSTGRES_IMAGE = "postgres:17.12-bookworm"
+# PostgreSQL with pgvector, as in production.
+POSTGRES = os.path.join(ASSISTANT_ROOT, "../../../infra/postgres")
 
 # No test may reach a real model.
 models.ALLOW_MODEL_REQUESTS = False
@@ -75,6 +76,12 @@ def database_url() -> Iterator[str]:
         migrate(configured)
         yield configured
         return
+    image = subprocess.run(
+        ["docker", "build", "--quiet", "--target", "server", POSTGRES],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout.strip()
     name = f"steady-assistant-test-{uuid4()}"
     password = uuid4().hex
     subprocess.run(
@@ -91,7 +98,7 @@ def database_url() -> Iterator[str]:
             "POSTGRES_DB=assistant",
             "-p",
             "127.0.0.1::5432",
-            POSTGRES_IMAGE,
+            image,
         ],
         check=True,
         capture_output=True,
