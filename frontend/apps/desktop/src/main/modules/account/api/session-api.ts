@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch'
 
-import { identity, syncToken, taskChangeOutcomes, tokenPair } from './session-schemas'
+import { exchangedToken, identity, taskChangeOutcomes, tokenPair } from './session-schemas'
 import { EmailNotConfirmed, type Credentials, type SessionApi } from '@steady/native-session'
 import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
@@ -39,7 +39,8 @@ function codeOutcome(response: Response): CodeOutcome {
   throw new Error('Не удалось проверить код.')
 }
 
-function httpsBase(value: string) {
+/** The address of a service that takes a token or a password. */
+export function httpsBase(value: string) {
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     throw new Error('Для входа нужен HTTPS-адрес сервисов Steady.')
@@ -143,7 +144,16 @@ export function createSessionApi(origins: { sso: string; focus: string }) {
       })
       if (response.status === 401) return null
       checkService(response)
-      return syncToken.parse(data)
+      return exchangedToken.parse(data)
+    },
+    async assistantToken(accessToken: string) {
+      const { data, response } = await sso().POST('/assistant-tokens', {
+        headers: { Authorization: 'Bearer ' + accessToken },
+        signal: AbortSignal.timeout(10000),
+      })
+      if (response.status === 401) return null
+      checkService(response)
+      return exchangedToken.parse(data)
     },
     async applyTaskChanges(accessToken: string, operations: TaskChangeOperation[]) {
       const { data, response } = await focus().POST('/task-changes', {

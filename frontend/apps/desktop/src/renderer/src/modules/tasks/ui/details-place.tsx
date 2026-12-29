@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { usePlaceMotion } from '@/modules/side-panel'
 import { isCalm, isMoving, motionOf, moving, startFrom } from '@/shared/lib/motion'
 
 /** The sheet goes to the right; one that comes meanwhile goes on from where it is. */
@@ -20,20 +21,9 @@ type DetailsPlaceProps = {
  * closed. Below 1080 px it is not there: what it holds takes the place of the list.
  */
 export const DetailsPlace = ({ content, children }: DetailsPlaceProps) => {
-  const place = useRef<HTMLDivElement>(null)
   const shown = useRef<string | null>(null)
   const open = content !== null
-  useLayoutEffect(() => {
-    const element = place.current
-    if (!element || !isMoving() || isCalm()) return
-    // Only now: a window that changes its size takes the list along at once.
-    element.dataset.moving = ''
-    const timer = setTimeout(
-      () => delete element.dataset.moving,
-      motionOf('--motion-sheet').duration,
-    )
-    return () => clearTimeout(timer)
-  }, [open])
+  const place = usePlaceMotion(open)
   useLayoutEffect(() => {
     const before = shown.current
     shown.current = content
@@ -44,7 +34,7 @@ export const DetailsPlace = ({ content, children }: DetailsPlaceProps) => {
         { opacity: [0, 1], ...(isCalm() ? {} : { translate: ['0 5px', '0 0'] }) },
         motionOf('--motion-appear'),
       )
-  }, [content])
+  }, [content, place])
   return (
     <div ref={place} className="inspector-place">
       {open && (

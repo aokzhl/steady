@@ -9,12 +9,15 @@
     },
     "./sso": {
       "types": "./generated/sso.d.ts"
+    },
+    "./assistant": {
+      "types": "./generated/assistant.d.ts"
     }
   },
   "scripts": {
     "test": "node --experimental-strip-types --test session.test.ts",
-    "generate:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts",
-    "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts --check"
+    "generate:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts && openapi-typescript ../../../contracts/assistant.openapi.json -o generated/assistant.d.ts",
+    "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts --check && openapi-typescript ../../../contracts/assistant.openapi.json -o generated/assistant.d.ts --check"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",

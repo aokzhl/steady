@@ -116,6 +116,14 @@ export const saveDraft: DesktopApi['saveDraft'] = (scope, draft) =>
 export const deleteDraft: DesktopApi['deleteDraft'] = (scope) => window.steady.deleteDraft(scope)
 export const createTaskFromDraft: DesktopApi['createTaskFromDraft'] = (scope) =>
   window.steady.createTaskFromDraft(scope)
+export const hasAssistant: DesktopApi['hasAssistant'] = () => window.steady.hasAssistant()
+export const readChat: DesktopApi['readChat'] = (scope, chat) => window.steady.readChat(scope, chat)
+export const startReply: DesktopApi['startReply'] = (scope, chat, asked, listener) =>
+  window.steady.startReply(scope, chat, asked, listener)
+export const followReply: DesktopApi['followReply'] = (scope, chat, reply, after, listener) =>
+  window.steady.followReply(scope, chat, reply, after, listener)
+export const stopReply: DesktopApi['stopReply'] = (scope, chat, reply) =>
+  window.steady.stopReply(scope, chat, reply)
 export const setUnsavedInput: DesktopApi['setUnsavedInput'] = (unsaved) =>
   window.steady.setUnsavedInput(unsaved)
 export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>

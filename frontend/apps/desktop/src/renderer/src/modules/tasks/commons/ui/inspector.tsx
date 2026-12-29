@@ -1,5 +1,7 @@
 import type { ComponentProps, KeyboardEvent } from 'react'
 import { ArrowLeft, PanelRight, X } from 'lucide-react'
+import { observer } from 'mobx-react-lite'
+import { PanelTabs, useSidePanel } from '@/modules/side-panel'
 import { Button } from '@/shared/ui/button'
 
 type InspectorProps = {
@@ -15,15 +17,16 @@ type InspectorProps = {
   onLeave: () => void
 } & ComponentProps<'aside'>
 
-/** The details or the new task: beside the list in a wide window. */
-export const Inspector = ({
+/** The details or the new task: beside the list in a wide window. An open Assistant shares the panel with them. */
+export const Inspector = observer(function Inspector({
   label,
   caption,
   open = false,
   onLeave,
   children,
   ...props
-}: InspectorProps) => {
+}: InspectorProps) {
+  const panel = useSidePanel()
   const leaveOnEscape = (event: KeyboardEvent) => {
     // «Расписание», the menus and dialogs close themselves first: their Escape arrives handled.
     // An input method takes its own Escape.
@@ -41,6 +44,11 @@ export const Inspector = ({
       onKeyDown={leaveOnEscape}
       {...props}
     >
+      {panel?.isAssistantOpen && (
+        <header className="assistant-head">
+          <PanelTabs panel={panel} />
+        </header>
+      )}
       <div className="inspector-label">
         <Button
           className="inspector-back -ml-2"
@@ -68,4 +76,4 @@ export const Inspector = ({
       {children}
     </aside>
   )
-}
+})

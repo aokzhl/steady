@@ -42,7 +42,8 @@ jobs:
             code=true
           fi
           desktop=false
-          if printf '%s\n' "$files" | grep -E '^(frontend/|mise\.toml$|\.github/workflows/check\.yml$)' | grep -qvE '^frontend/apps/(mobile|web)/'; then
+          # The stub of the Assistant replays the recorded streams.
+          if printf '%s\n' "$files" | grep -E '^(frontend/|contracts/assistant-streams/|mise\.toml$|\.github/workflows/check\.yml$)' | grep -qvE '^frontend/apps/(mobile|web)/'; then
             desktop=true
           fi
           # The phone app is of everything in the frontend but the other clients.

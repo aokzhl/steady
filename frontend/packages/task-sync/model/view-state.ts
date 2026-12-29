@@ -74,6 +74,8 @@ export type ViewState = {
   /** The tool «Фокус» starts without a session. */
   focusTool: SessionTool
   report: ReportPlace
+  /** The open chat with the Assistant, whose messages the service keeps; null before the first one. */
+  chat: string | null
 }
 
 /** The place of the first run: Today with nothing selected. */
@@ -88,6 +90,7 @@ export const firstView: ViewState & { list: TaskList } = {
   calendar: { month: null, day: null, completed: false, folded: [] },
   focusTool: 'pomodoro',
   report: { period: 'week', day: null, view: 'summary', group: 'tasks', ...noReportFilter },
+  chat: null,
 }
 
 /** The row of `view_state`; see `task-schema.ts`. */
@@ -116,6 +119,7 @@ export type StoredView = {
   report_project: string | null
   report_labels: string | null
   report_match: string | null
+  chat: string | null
 }
 
 /**
@@ -140,6 +144,7 @@ export function readView(row: StoredView | null): ViewState {
     calendar: readCalendar(row),
     focusTool: sessionTools.find((known) => known === row.focus_tool) ?? firstView.focusTool,
     report: readReport(row),
+    chat: row.chat,
   }
 }
 
@@ -177,7 +182,7 @@ function readList({ list, project, label }: StoredView): ListContext {
 /** The columns a change of the view state writes: only of the parts it names. */
 export function storedView(change: Partial<ViewState>): Record<string, StoredValue> {
   const { module, list, filter, occurrence, sidebarHidden, expanded, calendar, focusTool } = change
-  const { report, detailsHidden } = change
+  const { report, detailsHidden, chat } = change
   if (module !== undefined && !viewModules.includes(module))
     throw new Error('Неизвестный раздел Steady.')
   if (focusTool !== undefined && !sessionTools.includes(focusTool))
@@ -240,5 +245,6 @@ export function storedView(change: Partial<ViewState>): Record<string, StoredVal
           report_match: report.match,
         }
       : {}),
+    ...(chat !== undefined ? { chat } : {}),
   }
 }

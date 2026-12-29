@@ -1,4 +1,5 @@
 import type { Account, Credentials } from '@steady/native-session'
+import type { AskedReply, ChatReading, ReplyUpdate } from '@steady/stores/assistant-api'
 import type {
   ActiveSession,
   BasedOn,
@@ -32,6 +33,7 @@ import type {
 } from '@steady/task-sync'
 
 export type { Account, Credentials } from '@steady/native-session'
+export type { AskedReply, ChatReading, ReplyUpdate } from '@steady/stores/assistant-api'
 export { newPasswordProblem } from '@steady/native-session'
 export type {
   ActiveSession,
@@ -159,6 +161,14 @@ export const watchReportChannel = 'focus:watchReport'
 export const watchResultsQueueChannel = 'focus:watchResultsQueue'
 export const sendNowChannel = 'focus:sendNow'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
+// The chat with the Assistant of the account of a scope. A guest has none.
+export const hasAssistantChannel = 'assistant:has'
+export const readChatChannel = 'assistant:readChat'
+export const startReplyChannel = 'assistant:startReply'
+export const followReplyChannel = 'assistant:followReply'
+export const stopReplyChannel = 'assistant:stopReply'
+export const replyUpdateChannel = 'assistant:replyUpdate'
+export const leaveReplyChannel = 'assistant:leaveReply'
 // Main tells the window that the Mac woke up, so the current day is looked at anew.
 export const systemResumedChannel = 'system:resumed'
 // The window tells main whether it holds input that is not saved. While it does, main asks it
@@ -413,6 +423,30 @@ export interface DesktopApi {
   deleteDraft(scope: string): Promise<void>
   /** Creates the task of the saved draft and removes the draft at once, or fails with neither. */
   createTaskFromDraft(scope: string): Promise<TaskOccurrence>
+  /** Whether this build knows where the Assistant is. */
+  hasAssistant(): Promise<boolean>
+  /** Reads a chat of the account of `scope` as the service keeps it. */
+  readChat(scope: string, chat: string): Promise<ChatReading>
+  /**
+   * Asks for a reply and listens to its events until the returned function, which leaves the reply going on.
+   * Main neither repeats a lost connection nor leaves out what came before: the store does.
+   */
+  startReply(
+    scope: string,
+    chat: string,
+    asked: AskedReply,
+    listener: (update: ReplyUpdate) => void,
+  ): () => void
+  /** Listens to the events of a reply after the number `after`, as `startReply`. */
+  followReply(
+    scope: string,
+    chat: string,
+    reply: string,
+    after: number,
+    listener: (update: ReplyUpdate) => void,
+  ): () => void
+  /** «Стоп»: ends a reply in the service; false if that did not get through. */
+  stopReply(scope: string, chat: string, reply: string): Promise<boolean>
   /** Tells whether the window holds input that quitting or closing it would lose. */
   setUnsavedInput(unsaved: boolean): Promise<void>
   /**

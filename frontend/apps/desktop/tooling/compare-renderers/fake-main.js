@@ -351,6 +351,7 @@
     ...{ occurrence: 'o-t0', sidebarHidden: false, detailsHidden: false, expanded: [] },
     calendar: { month: null, day: null, completed: false, folded: [] },
     focusTool: 'pomodoro',
+    chat: null,
     report: {
       ...{ period: 'week', day: null, view: 'summary', group: 'tasks', tool: null },
       ...{ project: null, labels: [], match: 'any' },

@@ -5,7 +5,8 @@ export const tokenPair = z.object({
   refresh_token: z.string().min(1),
 })
 export const identity = z.object({ id: z.uuid(), email: z.string().min(1) })
-export const syncToken = z.object({
+/** A token of the account for another service. */
+export const exchangedToken = z.object({
   token: z.string().min(1),
   expires_in: z.number().int().positive(),
 })

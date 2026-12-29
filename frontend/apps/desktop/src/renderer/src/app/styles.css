@@ -26,6 +26,10 @@
   background: var(--background);
   --inspector-width: max(310px, 27vw);
 }
+/* The details keep the width of the Assistant while both are open: the panel does not jump between them. */
+.today-window[data-assistant] {
+  --inspector-width: max(370px, 31vw);
+}
 :root:not([data-keys]) .today-window {
   transition: grid-template-columns var(--motion-sheet);
 }
@@ -85,7 +89,7 @@
   color: var(--primary-foreground);
 }
 
-.search-button kbd {
+.title-command kbd {
   display: inline-flex;
   align-items: center;
   height: 18px;
@@ -2098,10 +2102,11 @@
     translate: 100% 0;
   }
 }
-.today-window:has(.inspector-place > .inspector-sheet) .workspace {
+.today-window:has(.inspector-place > .inspector-sheet) .workspace,
+.today-window[data-assistant='shown'] .workspace {
   margin-right: var(--inspector-width);
 }
-.today-window:has(.inspector-place[data-moving]) .workspace {
+.today-window:has(:is(.inspector-place, .assistant-place)[data-moving]) .workspace {
   transition: margin-right var(--motion-sheet);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2111,6 +2116,10 @@
       opacity: 0;
     }
   }
+}
+/* Behind the Assistant they stay as they are, out of reach of the keyboard. */
+.today-window[data-assistant='shown'] .inspector-place {
+  visibility: hidden;
 }
 .today-inspector {
   flex: 1;
@@ -2688,6 +2697,294 @@
   border-top: 1px solid var(--border);
 }
 
+/* The Assistant (#333), at the right of every module: see `AssistantPanel`. */
+.assistant-place {
+  z-index: 4;
+  grid-area: workspace;
+  justify-self: end;
+  width: var(--inspector-width);
+  min-height: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.assistant-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-left: 1px solid var(--border);
+  background: var(--inspector);
+  pointer-events: auto;
+  transition:
+    translate var(--motion-sheet),
+    opacity var(--motion-appear);
+}
+.assistant-sheet[data-still] {
+  transition: none;
+}
+/* Behind the details it keeps what is typed and where it was read. */
+.assistant-sheet[data-behind] {
+  visibility: hidden;
+}
+@starting-style {
+  .assistant-sheet:not([data-still]) {
+    translate: 100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .assistant-sheet:not([data-still]) {
+      translate: none;
+      opacity: 0;
+    }
+  }
+}
+.assistant-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 55px;
+  padding: 11px 12px 11px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.panel-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--secondary);
+}
+.panel-tabs button {
+  padding: 4px 11px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 560;
+}
+.panel-tabs button[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--foreground);
+}
+.panel-tabs button:disabled {
+  opacity: 0.5;
+}
+.panel-tabs button:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+}
+.assistant-talk {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 16px 12px;
+  outline: none;
+  scrollbar-width: thin;
+}
+.assistant-talk article {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+.assistant-asked {
+  justify-self: end;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px;
+  background: var(--active);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.assistant-text {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 60ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.assistant-text :is(ul, ol) {
+  display: grid;
+  gap: 3px;
+  padding-left: 20px;
+}
+.assistant-text ul {
+  list-style: disc;
+}
+.assistant-text ol {
+  list-style: decimal;
+}
+.assistant-text b {
+  font-weight: 650;
+}
+.assistant-text mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--note-highlight);
+  color: inherit;
+}
+.assistant-link {
+  display: inline;
+  border-radius: 3px;
+  color: var(--primary);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.assistant-link:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+}
+.assistant-address {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+}
+.assistant-address p {
+  overflow: auto;
+  max-height: 40vh;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.assistant-muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.assistant-working {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  animation: assistant-breathe 1.4s ease-in-out infinite alternate;
+}
+.assistant-working svg {
+  width: 14px;
+  height: 14px;
+  color: var(--primary);
+}
+@keyframes assistant-breathe {
+  from {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-working {
+    animation: none;
+  }
+}
+.assistant-error {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--destructive) 13%, transparent);
+  font-size: 12.5px;
+}
+.assistant-error > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--destructive);
+}
+.assistant-error > span {
+  flex: 1;
+}
+.assistant-hello {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+}
+.assistant-hello h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.assistant-hello > p {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.assistant-hello ul {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.assistant-hello li {
+  border-bottom: 1px solid var(--border);
+}
+.assistant-hello li button {
+  width: 100%;
+  padding: 11px 2px;
+  font-size: 13px;
+  line-height: 1.42;
+  text-align: left;
+}
+.assistant-hello li button:hover:not(:disabled) {
+  color: var(--primary);
+}
+.assistant-hello li button:focus-visible {
+  outline: var(--focus-outline) solid var(--ring);
+}
+.assistant-hello li button:disabled {
+  opacity: 0.5;
+}
+.assistant-composer {
+  flex: none;
+  padding: 8px 12px 12px;
+}
+.assistant-composer form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px;
+  padding: 7px 7px 7px 12px;
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  background: var(--card);
+}
+.assistant-composer form:focus-within {
+  border-color: var(--ring);
+}
+.assistant-composer textarea {
+  field-sizing: content;
+  max-height: 130px;
+  padding: 5px 0;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  line-height: 1.4;
+  resize: none;
+}
+.assistant-composer textarea::placeholder {
+  color: var(--muted-foreground);
+}
+.assistant-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 4px 9px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.42;
+}
+.assistant-blocked > span {
+  flex: 1;
+}
+.assistant-blocked > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--priority-medium);
+}
+
 @media (width < 1080px) {
   .in-place-of-list {
     display: block;
@@ -2697,8 +2994,20 @@
   .inspector-sheet {
     display: contents;
   }
-  .today-window:has(.inspector-place > .inspector-sheet) .workspace {
+  .today-window:has(.inspector-place > .inspector-sheet) .workspace,
+  .today-window[data-assistant='shown'] .workspace {
     margin-right: 0;
+  }
+  /* The Assistant lies over the workspace, whatever is in it. */
+  .today-window[data-assistant='shown'] .inspector-place {
+    visibility: visible;
+  }
+  .assistant-place {
+    width: min(400px, 100%);
+  }
+  /* The notice goes over the field for the message, which reaches the middle of the window here. */
+  .today-window[data-assistant='shown'] .app-notice {
+    bottom: 76px;
   }
   /* The details take the place of the list while the user works in them. */
   .today-window:has([data-inspector][data-open]) [data-task-list],
@@ -2719,7 +3028,7 @@
 
 @media (width < 780px) {
   /* The name of the button stays for a screen reader. */
-  .search-button > :is(span, kbd) {
+  .title-command > :is(span, kbd) {
     display: none;
   }
   .today-window,
@@ -2779,6 +3088,16 @@
 }
 
 @media (width < 520px) {
+  /* The name of the app gives its room to the button of the Assistant. */
+  .titlebar:has(.assistant-button) .brand > :last-child {
+    display: none;
+  }
+  .titlebar:has(.assistant-button) ~ .rail {
+    margin-left: 122px;
+  }
+  .titlebar:has(.assistant-button) .top-actions {
+    gap: 2px;
+  }
   .task-row {
     gap: 8px;
   }

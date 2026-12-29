@@ -78,24 +78,48 @@ import {
   guestImportChannel,
   leaveGuestChannel,
   importGuestChannel,
+  hasAssistantChannel,
+  readChatChannel,
+  startReplyChannel,
+  followReplyChannel,
+  stopReplyChannel,
+  replyUpdateChannel,
+  leaveReplyChannel,
   type DesktopApi,
+  type ReplyUpdate,
 } from '../ipc'
 
+type Watch = {
+  /** Opens it in main, tells its changes and ends it. */
+  channels: { open: string; changed: string; end: string }
+  args: unknown[]
+}
+
 /**
- * Opens a watch in main on `channel` with `args` and calls `listener` with what it sends. The
+ * Opens a watch in main and calls `listener` with what it sends, null when it could not be opened. The
  * renderer names the watch so no change can arrive before its id is known.
  */
-function watch<T>(channel: string, args: unknown[], listener: (value: T | null) => void) {
+function listen<T>({ channels, args }: Watch, listener: (value: T | null) => void) {
   const id = crypto.randomUUID()
   const changed = (_event: unknown, watch: unknown, value: T | null) => {
     if (watch === id) listener(value)
   }
-  ipcRenderer.on(tasksChangedChannel, changed)
-  ipcRenderer.invoke(channel, ...args, id).catch(() => listener(null))
+  ipcRenderer.on(channels.changed, changed)
+  ipcRenderer.invoke(channels.open, ...args, id).catch(() => listener(null))
   return () => {
-    ipcRenderer.removeListener(tasksChangedChannel, changed)
-    ipcRenderer.invoke(unwatchTasksChannel, id).catch(() => {})
+    ipcRenderer.removeListener(channels.changed, changed)
+    ipcRenderer.invoke(channels.end, id).catch(() => {})
   }
+}
+
+function watch<T>(open: string, args: unknown[], listener: (value: T | null) => void) {
+  const channels = { open, changed: tasksChangedChannel, end: unwatchTasksChannel }
+  return listen({ channels, args }, listener)
+}
+
+function watchReply(open: string, args: unknown[], listener: (update: ReplyUpdate) => void) {
+  const channels = { open, changed: replyUpdateChannel, end: leaveReplyChannel }
+  return listen<ReplyUpdate>({ channels, args }, (update) => listener(update ?? { kind: 'lost' }))
 }
 
 /** Calls `listener` each time main signals on `channel`. */
@@ -156,6 +180,13 @@ const api: DesktopApi = {
   saveDraft: (scope, draft) => ipcRenderer.invoke(saveDraftChannel, scope, draft),
   deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),
   createTaskFromDraft: (scope) => ipcRenderer.invoke(createTaskFromDraftChannel, scope),
+  hasAssistant: () => ipcRenderer.invoke(hasAssistantChannel),
+  readChat: (scope, chat) => ipcRenderer.invoke(readChatChannel, scope, chat),
+  startReply: (scope, chat, asked, listener) =>
+    watchReply(startReplyChannel, [scope, chat, asked], listener),
+  followReply: (scope, chat, reply, after, listener) =>
+    watchReply(followReplyChannel, [scope, chat, reply, after], listener),
+  stopReply: (scope, chat, reply) => ipcRenderer.invoke(stopReplyChannel, scope, chat, reply),
   setUnsavedInput: (unsaved) => ipcRenderer.invoke(unsavedInputChannel, unsaved),
   onLeaveRequested: (listener) => onSignal(leaveRequestedChannel, listener),
   leaveAsked: () => ipcRenderer.invoke(leaveAskedChannel),
