@@ -238,6 +238,16 @@ async function verifyDeletionAfterNote(tasks) {
   expect(await deletedTitles()).toEqual([])
 }
 
+/** So does a search of the service, which the app has not carried out itself (#341). */
+async function verifyDeletionAfterSearch(tasks) {
+  await ask('Найди заметки с курса', 'delete-after-search')
+  const last = panel().getByRole('region', { name: 'Удаление' }).last()
+  await expect(last).toContainText(`Ассистент предложил это, прочитав заметку «${course}».`)
+  await expect(last.getByRole('checkbox')).toHaveCount(Object.keys(tasks).length)
+  for (const each of await last.getByRole('checkbox').all()) await expect(each).not.toBeChecked()
+  await expect(last.getByRole('button', { name: 'Удалить', exact: true })).toBeDisabled()
+}
+
 try {
   fixture = await startSessionFixture(scratch, { assistant: service })
   const { STEADY_TEST_EMAIL: email, STEADY_TEST_PASSWORD: password, ...known } = fixture.env
@@ -251,6 +261,7 @@ try {
   await verifySubtasks(tasks)
   await verifyDeletion(tasks)
   await verifyDeletionAfterNote(tasks)
+  await verifyDeletionAfterSearch(tasks)
   console.log(
     'Packaged fixture verified the Proposals for tasks that are there: a move, a card out of date, subtasks and deletions.',
   )
