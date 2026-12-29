@@ -52,9 +52,9 @@ export class OpenedCalls {
     const opened = this.opened.get(keyOf({ message, call }))
     return Boolean(opened && 'result' in opened && opened.result && 'error' in opened.result)
   }
-  /** The notes the model has read in the message `message`, each once. */
-  notesIn(message: string): ReadNote[] {
-    const notes = [...this.opened].flatMap(([key, opened]) =>
+  /** The notes the model has read in the message `message`, each once; `more` are calls that are opened now. */
+  notesIn(message: string, more: readonly (readonly [string, OpenedCall])[] = []): ReadNote[] {
+    const notes = [...this.opened, ...more].flatMap(([key, opened]) =>
       key.startsWith(message + '/') && 'note' in opened && opened.note ? [opened.note] : [],
     )
     return [...new Map(notes.map((note) => [note.task, note])).values()]
@@ -84,6 +84,7 @@ export class OpenedCalls {
   async open(calls: readonly FunctionCall[]) {
     const { api, onDecided } = this.props
     const answers = await api.openCalls(calls)
+    const opening = answers.map((answer, index) => [keyOf(calls[index]!), answer] as const)
     runInAction(() =>
       answers.forEach((answer, index) => {
         const call = calls[index]!
@@ -92,6 +93,7 @@ export class OpenedCalls {
           answer.kind === 'proposed'
             ? new Proposal({
                 ...{ call, opened: answer, onDecided },
+                notes: this.notesIn(call.message, opening),
                 reread: async () => {
                   const [again] = await api.openCalls([call])
                   return again?.kind === 'proposed' ? again : null

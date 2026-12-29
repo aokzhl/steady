@@ -56,6 +56,23 @@ export type {
   ThemePort,
   TimerAction,
 } from './model/proposed-tools.ts'
+export type {
+  AcceptedDeletion,
+  AcceptedEdits,
+  AcceptedSubtasks,
+  AskedDeletion,
+  AskedEdits,
+  AskedSubtasks,
+  CardTask,
+  ChangedTask,
+  EditedTask,
+  ProposedDeletion,
+  ProposedEdits,
+  ProposedSubtasks,
+  TaskEdit,
+  TaskMark,
+  TaskValues,
+} from './model/proposed-edits.ts'
 export type { ProposalCommands } from './service/proposals.ts'
 export type { AssignableCatalog, AssistantReads, ReferredTask } from './service/assistant-reads.ts'
 export type {

@@ -3043,8 +3043,19 @@
   font-weight: 640;
 }
 .assistant-card > header small {
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted-foreground);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Only a deletion has one. */
+.assistant-card > header svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--destructive);
 }
 .assistant-card > footer {
   display: flex;
@@ -3109,7 +3120,7 @@
   margin-top: 1px;
   color: var(--priority-medium);
 }
-/* «Было → стало» of the settings. */
+/* «Было → стало» of the settings, and of what changes in a task besides its day. */
 .assistant-changes {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -3137,6 +3148,43 @@
   width: 12px;
   height: 12px;
   color: var(--muted-foreground);
+}
+.assistant-row .assistant-changes {
+  gap: 3px 10px;
+  padding: 2px 0 0;
+  font-size: 12px;
+  /* A note keeps its lines. */
+  white-space: pre-line;
+}
+.assistant-row .assistant-changes s {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.assistant-row-title > s {
+  color: var(--muted-foreground);
+  font-weight: 450;
+}
+.assistant-row-title > svg {
+  display: inline;
+  width: 12px;
+  height: 12px;
+  margin: 0 6px;
+  color: var(--muted-foreground);
+}
+.assistant-row-problem {
+  display: flex;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.42;
+}
+.assistant-row-problem > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  color: var(--priority-medium);
 }
 .assistant-row {
   display: flex;

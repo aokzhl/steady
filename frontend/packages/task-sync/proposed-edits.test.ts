@@ -26,6 +26,7 @@ import {
   type ProposedDeletion,
   type ProposedEdits,
   type ProposedSubtasks,
+  type SubtasksAdded,
   type TaskEdit,
 } from '@steady/task-sync/proposal'
 import { projectArchivedProblem } from '@steady/task-sync/task-refusal'
@@ -620,7 +621,7 @@ describe('a Proposal of subtasks', () => {
     const { taskId } = await add(tasks, 'Прототип')
     await show(tasks, { kind: 'subtasks', task: taskId, titles })
     const answer = await tasks.applyProposal(proposal, accept({ index: 0, title: titles[0]! }))
-    const { added } = stateOf(answer).result as { added: { id: string }[] } & object
+    const { added } = stateOf(answer).result as SubtasksAdded
     const [child] = (await one(tasks, 'Прототип')).children
     if (part === 'title') await tasks.renameTask(added[0]!.id, 'Ссылки')
     if (part === 'note') await tasks.setNote(added[0]!.id, 'Все страницы')

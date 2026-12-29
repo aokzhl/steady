@@ -37,4 +37,10 @@ export {
 } from './model/assistant/assistant.ts'
 export { longestMessage } from './model/assistant/assistant-api.ts'
 export { SeenContext } from './model/assistant/seen-context.ts'
-export type { CardStatus, Proposal, ProposedItem } from './model/assistant/proposal.ts'
+export type {
+  CardStatus,
+  Proposal,
+  ProposedItem,
+  ProposedStep,
+  ProposedTaskItem,
+} from './model/assistant/proposal.ts'

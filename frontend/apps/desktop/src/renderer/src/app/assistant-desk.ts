@@ -1,3 +1,4 @@
+import { isSessionOf } from '@steady/task-sync/time-session'
 import { currentAccount } from '@/modules/account'
 import type { AssistantDesk } from '@/modules/assistant'
 import { settings } from '@/modules/settings'
@@ -10,6 +11,11 @@ import type { OpenSpace, WindowPlace } from '@/modules/tasks'
 export const assistantDesk = (space: OpenSpace, place: WindowPlace): AssistantDesk => ({
   seen: () => space.seen,
   openTask: space.openTask,
+  async stopsSession(tasks) {
+    const session = space.stores.focus.session?.data ?? null
+    const own = tasks.find(({ taskId }) => isSessionOf(session, taskId))
+    return own ? space.stopping.ask(session, own) : false
+  },
   openScreen(screen) {
     if (screen.kind === 'list') return place.showList(screen.list)
     if (screen.kind === 'project') return place.showList({ project: screen.id })

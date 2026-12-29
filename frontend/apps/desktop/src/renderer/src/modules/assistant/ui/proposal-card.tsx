@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, CircleAlert } from 'lucide-react'
+import { Check, CircleAlert, Trash2 } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { CardStatus, Proposal } from '@steady/stores/assistant'
+import type { CardStatus, Proposal, ReadNote } from '@steady/stores/assistant'
 import type { ProposedChange, TimerAction } from '@steady/task-sync'
-import { canUndoTimer, reverseOf, timerProblem } from '@steady/task-sync/proposal'
+import { canUndoTimer, isMove, reverseOf, timerProblem } from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { sessionTitle } from '@steady/task-sync/time-session'
 import { useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
+import { useAssistant } from '../model/assistant-context'
+import { ProposedSteps, ProposedTaskRows } from './proposed-edits'
 import { ProposedTasks } from './proposed-tasks'
 import { SettingsBody, TimerBody, type BusySession } from './proposed-tools'
 
@@ -22,7 +24,31 @@ const timerNames: Record<TimerAction, [verb: string, done: string]> = {
 function namesOf(change: ProposedChange): [title: string, verb: string, done: string] {
   if (change.kind === 'timer') return [timeToolName(change.tool), ...timerNames[change.action]]
   if (change.kind === 'settings') return ['Настройки', 'Изменить', 'Изменено']
+  if (change.kind === 'delete') return ['Удаление', 'Удалить', 'Удалено']
+  if (change.kind === 'subtasks') return ['Подзадачи', 'Добавить', 'Добавлено']
+  if (change.kind === 'edit')
+    return isMove(change)
+      ? ['Перенос', 'Перенести', 'Перенесено']
+      : ['Изменения', 'Изменить', 'Изменено']
   return ['Новые задачи', 'Добавить', 'Добавлено']
+}
+
+/** What is beside the title: what the card is of, or how many tasks it has. */
+function sizeOf({ change, items, tasks }: Proposal): string | number | null {
+  if (change.kind === 'subtasks') return `«${change.parent.title}»`
+  if (change.kind === 'timer' || change.kind === 'settings') return null
+  return items.length + tasks.length
+}
+
+/** The most names of notes the warning tells. */
+const mostNotes = 3
+/** «заметку «Курс»», «заметки «Курс» и «Дача»», «заметки «Курс», «Дача», «Врач» и ещё 2». */
+function notesLabel(notes: readonly ReadNote[]) {
+  const named = notes.slice(0, mostNotes).map(({ title }) => `«${title}»`)
+  const more = notes.length - named.length
+  if (notes.length === 1) return 'заметку ' + named[0]
+  const last = more > 0 ? `ещё ${more}` : named.pop()
+  return `заметки ${named.join(', ')} и ${last}`
 }
 
 type Standing = {
@@ -44,7 +70,12 @@ function useStanding({ change, status, staleness, isDeciding }: Proposal): Stand
   /** The session as it was when the last decision came; undefined before any. */
   const [decidedAt, setDecidedAt] = useState<typeof focus.session | undefined>(undefined)
   if (isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
-  const canUndo = change.kind !== 'settings' || change.before !== null
+  // Only the device that has changed them knows what was there.
+  const isKnown =
+    change.kind === 'edit'
+      ? change.tasks.every(({ before }) => before !== null)
+      : change.kind !== 'settings' || change.before !== null
+  const canUndo = isKnown
   const standing = { status, staleness, busy: null, canUndo }
   if (change.kind !== 'timer') return standing
   if (isDeciding || !focus.isKnown || decidedAt === focus.session)
@@ -75,18 +106,32 @@ export const ProposalCard = observer(function ProposalCard({
   isReadOnly,
   onOpenSession,
 }: ProposalCardProps) {
-  const { change, chosen, created, problem } = proposal
+  const { change, chosen, notes, problem } = proposal
+  const { desk } = useAssistant()
   const { staleness, busy, canUndo, ...now } = useStanding(proposal)
   // Nobody can decide about it now, so it changes nothing.
   const status = isReadOnly && proposal.isUndecided ? 'cancelled' : now.status
   const [title, verb, done] = namesOf(change)
-  const isOfTasks = change.kind === 'create'
+  const size = sizeOf(proposal)
+  const isDeletion = change.kind === 'delete'
   const card = useRef<HTMLElement>(null)
   const isPressed = useRef(false)
   /** The pressed button goes away with the decision, and the focus would go with it. */
   const keepingFocus = (decide: () => void) => () => {
     isPressed.current = true
     decide()
+  }
+  /** As in the details, the deletion of the task of the session asks whether to stop it. */
+  async function apply() {
+    const deleted = change.kind === 'delete' ? proposal.tasks.filter((item) => item.isChosen) : []
+    const stopSession = await desk?.stopsSession(
+      deleted.map(({ task: { task, parent } }) => ({
+        taskId: task,
+        parent: parent === null ? null : {},
+      })),
+    )
+    if (stopSession === null) return
+    keepingFocus(() => proposal.apply({ stopSession: stopSession ?? false }))()
   }
   useEffect(() => {
     if (isPressed.current) card.current?.focus({ preventScroll: true })
@@ -101,13 +146,33 @@ export const ProposalCard = observer(function ProposalCard({
       aria-label={title}
     >
       <header>
+        {isDeletion && <Trash2 aria-hidden />}
         <b>{title}</b>
-        {isOfTasks && <small>{proposal.items.length}</small>}
+        {size !== null && <small>{size}</small>}
       </header>
-      {isOfTasks && (
+      {status === 'pending' && notes.length > 0 && (
+        <p className="assistant-warning">
+          <CircleAlert aria-hidden />
+          <span>
+            Ассистент предложил это, прочитав {notesLabel(notes)}. Если вы об этом не просили,
+            нажмите «Не надо».
+          </span>
+        </p>
+      )}
+      {size !== null && (
         <ul>
-          <ProposedTasks proposal={proposal} status={status} />
+          {change.kind === 'create' && <ProposedTasks proposal={proposal} status={status} />}
+          {change.kind === 'subtasks' && <ProposedSteps proposal={proposal} status={status} />}
+          {(change.kind === 'edit' || isDeletion) && (
+            <ProposedTaskRows proposal={proposal} status={status} />
+          )}
         </ul>
+      )}
+      {change.kind === 'subtasks' && status === 'pending' && change.parent.problem && (
+        <p role="alert" className="assistant-card-problem">
+          <CircleAlert aria-hidden />
+          {change.parent.problem}
+        </p>
       )}
       {change.kind === 'timer' && (
         <TimerBody timer={change} busy={status === 'pending' ? busy : null} />
@@ -125,8 +190,9 @@ export const ProposalCard = observer(function ProposalCard({
             <Button
               type="button"
               size="sm"
+              variant={isDeletion ? 'destructive' : 'default'}
               disabled={!proposal.canApply}
-              onClick={keepingFocus(proposal.apply)}
+              onClick={isDeletion ? () => void apply() : keepingFocus(proposal.apply)}
             >
               {verb + (chosen.length > 1 ? ' ' + chosen.length : '')}
             </Button>
@@ -139,6 +205,7 @@ export const ProposalCard = observer(function ProposalCard({
           <Button type="button" size="sm" variant="ghost" onClick={keepingFocus(proposal.decline)}>
             Не надо
           </Button>
+          {isDeletion && <small>Можно вернуть из «Удалённых»</small>}
           {change.kind === 'timer' && change.action === 'stop' && (
             <small>Время сохранится в отчёте</small>
           )}
@@ -147,7 +214,7 @@ export const ProposalCard = observer(function ProposalCard({
       {status === 'applied' && (
         <footer className="assistant-card-done">
           <Check aria-hidden />
-          {isOfTasks ? `${done}: ${created.length}` : done}
+          {size === null ? done : `${done}: ${proposal.appliedCount}`}
           {!isReadOnly && canUndo && (
             <Button type="button" size="sm" variant="ghost" onClick={keepingFocus(proposal.undo)}>
               Отменить

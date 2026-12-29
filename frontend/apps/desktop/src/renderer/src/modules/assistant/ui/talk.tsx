@@ -9,7 +9,7 @@ import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
 import { ShownReport } from './shown-report'
-import { ShownTasks } from './shown-tasks'
+import { moveOverdue, ShownTasks } from './shown-tasks'
 
 /** While it writes, the words tell so themselves. */
 const activities: Record<Activity, string | null> = {
@@ -21,7 +21,7 @@ const activities: Record<Activity, string | null> = {
 
 const examples = [
   'Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал',
-  'Перенеси всё просроченное на понедельник',
+  moveOverdue,
   'Где я писал про страховку машины?',
   'Что я не успел на этой неделе?',
 ]
@@ -151,7 +151,15 @@ const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }:
       )
     const shown = shownIn(part)
     if (shown?.kind === 'tasks')
-      return <ShownTasks key={index} shown={shown} watchTasks={chat.watchTasks} />
+      return (
+        <ShownTasks
+          key={index}
+          shown={shown}
+          watchTasks={chat.watchTasks}
+          onAsk={isLast && !isReadOnly ? chat.send : null}
+          isReady={isLast && chat.isReady}
+        />
+      )
     if (shown?.kind === 'report') return <ShownReport key={index} report={shown.report} />
     return (
       shown && (

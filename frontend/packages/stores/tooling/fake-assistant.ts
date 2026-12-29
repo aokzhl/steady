@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { vi } from 'vitest'
-import type { ProposalResult, ProposalState, ProposedTask, SettingsValues } from '@steady/task-sync'
+import type {
+  AcceptedChange,
+  ProposalResult,
+  ProposalState,
+  ProposedTask,
+  SettingsValues,
+} from '@steady/task-sync'
 import type {
   Access,
   Answered,
@@ -10,6 +16,7 @@ import type {
   FunctionCall,
   OpenedCall,
   PastChat,
+  ProposalDecision,
   ReplyUpdate,
   StoredChat,
 } from '../assistant.ts'
@@ -39,6 +46,20 @@ type Decision = ProposalState & { id: string }
 /** What the recorded calls always have. */
 type Named = Pick<ProposedTask, 'title' | 'day' | 'project'>
 
+/** What a card of tasks that are there already tells once it is applied. */
+function appliedBy(change: Exclude<AcceptedChange, { kind: 'create' }>): ProposalResult {
+  const named = (id: string) => ({ id, title: id })
+  if (change.kind === 'edit')
+    return { status: 'applied', changed: change.tasks.map(({ task }) => named(task)) }
+  if (change.kind === 'delete') return { status: 'applied', deleted: change.tasks.map(named) }
+  if (change.kind === 'subtasks')
+    return {
+      ...{ status: 'applied', parent: named('parent') },
+      added: change.subtasks.map(({ index, title }) => ({ id: `step-${index}`, title })),
+    }
+  return { status: 'applied', settings: {} }
+}
+
 /** The functions of a device: it keeps what was decided, as the file of the account does, also over a restart. */
 function createFunctions() {
   const decisions = new Map<string, Decision>()
@@ -49,6 +70,8 @@ function createFunctions() {
   /** The working interval of the settings, and whether it is another one than the card shows. */
   let work = 25
   let isStale = false
+  /** What the cards have asked to carry out. */
+  const decided: ProposalDecision[] = []
   let writing = Promise.resolve()
   const waiting = { result: null, version: 0, isTold: true }
   const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
@@ -85,7 +108,8 @@ function createFunctions() {
       await writing
       if (isBroken) throw new Error('disk')
       const { version } = decisions.get(call) ?? waiting
-      if (decision.kind === 'apply' && decision.change.kind === 'settings' && isStale) {
+      decided.push(decision)
+      if (decision.kind === 'apply' && decision.change.kind !== 'create' && isStale) {
         isStale = false
         return { stale: 'Настройки уже изменились' }
       }
@@ -101,7 +125,7 @@ function createFunctions() {
                     ...{ ...task, id: 'task-' + index, subtasks: [] },
                   })),
                 }
-              : { status: 'applied', settings: {} }
+              : appliedBy(decision.change)
       const state = { id: call, result, version: version + 1, isTold: false }
       decisions.set(call, state)
       return { state }
@@ -113,7 +137,9 @@ function createFunctions() {
     },
   }
   return {
-    ...{ api, heard, decisions, readings },
+    ...{ api, heard, decisions, readings, decided },
+    /** The next card is out of date. */
+    goesStale: () => void (isStale = true),
     changesWork(to: number) {
       work = to
       isStale = true

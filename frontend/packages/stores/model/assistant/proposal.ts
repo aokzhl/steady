@@ -1,6 +1,8 @@
 import type {
   AcceptedChange,
+  CardTask,
   CreatedTask,
+  EditedTask,
   ProposalAnswer,
   ProposalResult,
   ProposalState,
@@ -9,7 +11,13 @@ import type {
 } from '@steady/task-sync'
 import { proposalStatus, type ProposalStatus } from '@steady/task-sync/proposal'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
-import type { CallResult, FunctionCall, OpenedProposal, ProposalDecision } from './assistant-api.ts'
+import type {
+  CallResult,
+  FunctionCall,
+  OpenedProposal,
+  ProposalDecision,
+  ReadNote,
+} from './assistant-api.ts'
 
 /**
  * How a card stands. A `stale` one waits too, but shows what is not so any more: nothing can be applied until it is
@@ -20,6 +28,8 @@ export type CardStatus = ProposalStatus | 'stale'
 type ProposalProps = {
   call: FunctionCall
   opened: OpenedProposal
+  /** The tasks whose notes the model has read for the same answer, see `Proposal.notes`. */
+  notes: readonly ReadNote[]
   /** Reads anew what the card shows; null when there is nothing to show any more. */
   reread: () => Promise<OpenedProposal | null>
   /** Carries the decision out; rejects when it cannot be kept. */
@@ -63,13 +73,63 @@ export class ProposedItem {
   }
 }
 
+/** A subtask in the card of a task that gets some. */
+export class ProposedStep {
+  isChosen = true
+  title: string
+
+  constructor(title: string) {
+    this.title = title
+    makeObservable(this, { isChosen: observable, title: observable, change: action })
+  }
+
+  readonly change = (change: Partial<Pick<ProposedStep, 'isChosen' | 'title'>>) => {
+    Object.assign(this, change)
+  }
+}
+
+/** A task that is there already, in the card of its change or of its deletion. */
+export class ProposedTaskItem {
+  isChosen: boolean
+  /** The day the person has chosen in place of the proposed one. */
+  day: string | null | undefined
+  readonly task: CardTask | EditedTask
+
+  constructor(
+    task: CardTask | EditedTask,
+    { isChosen, day }: Pick<ProposedTaskItem, 'isChosen' | 'day'>,
+  ) {
+    this.task = task
+    this.isChosen = isChosen
+    this.day = day
+    makeObservable(this, { isChosen: observable, day: observable, change: action })
+  }
+
+  /** Whether something can be done with it. */
+  get isOffered() {
+    return this.task.problem === null
+  }
+  readonly change = (change: Partial<Pick<ProposedTaskItem, 'isChosen' | 'day'>>) => {
+    Object.assign(this, change)
+  }
+}
+
 /** The card of a call that proposes a change: the person corrects it, applies or declines it, and takes that back. */
 export class Proposal {
   readonly call: FunctionCall
   /** What the card shows. */
   change: ProposedChange
-  /** The proposed tasks; none in a card of anything else. */
+  /** The proposed new tasks; none in a card of anything else. */
   readonly items: readonly ProposedItem[]
+  /** The proposed subtasks. */
+  steps: readonly ProposedStep[] = []
+  /** The tasks that a card changes or deletes. */
+  tasks: readonly ProposedTaskItem[] = []
+  /**
+   * The notes the model has read before it proposed a deletion: a stranger may have asked for that in them, so
+   * nothing is chosen. The code goes by the functions that were called, and not by what the model says.
+   */
+  readonly notes: readonly ReadNote[]
   /** Why the last decision was not carried out, for the person. */
   problem: string | null = null
   /** Why what the card shows is out of date; null while it is not known to be. */
@@ -85,16 +145,19 @@ export class Proposal {
   private readonly props: ProposalProps
 
   constructor(props: ProposalProps) {
-    const { call, opened } = props
+    const { call, opened, notes } = props
     this.props = props
     this.call = call
     const { change } = opened
     this.change = change
     this.items = change.kind === 'create' ? change.tasks.map((task) => new ProposedItem(task)) : []
     this.state = opened.state
+    this.notes = change.kind === 'delete' ? notes : []
+    this.take(change)
     makeObservable<this, 'deciding' | 'state' | 'closing'>(this, {
       ...{ problem: observable, deciding: observableRef, state: observableRef },
       ...{ change: observableRef, staleness: observable },
+      ...{ steps: observableRef, tasks: observableRef },
       ...{ closing: observableRef, reopen: action },
       ...{ status: computed, chosen: computed, canApply: computed },
       ...{ isUndecided: computed, isDeciding: computed },
@@ -112,12 +175,21 @@ export class Proposal {
   get isUndecided() {
     return this.decision === null
   }
-  /** The tasks «Добавить» creates: a chosen one without a title is not one yet. */
-  get chosen(): readonly ProposedItem[] {
-    return this.items.filter(({ isChosen, title }) => isChosen && title.trim() !== '')
+  /** What the button applies: a chosen task without a title is not one yet. */
+  get chosen(): readonly (ProposedItem | ProposedStep | ProposedTaskItem)[] {
+    const isNamed = ({ isChosen, title }: ProposedItem | ProposedStep) =>
+      isChosen && title.trim() !== ''
+    return [
+      ...this.items.filter(isNamed),
+      ...this.steps.filter(isNamed),
+      ...this.tasks.filter(({ isChosen, isOffered }) => isChosen && isOffered),
+    ]
   }
   get canApply() {
-    const isEmpty = this.change.kind === 'create' && this.chosen.length === 0
+    const { change } = this
+    const hasParts = change.kind !== 'timer' && change.kind !== 'settings'
+    const isLocked = change.kind === 'subtasks' && change.parent.problem !== null
+    const isEmpty = (hasParts && this.chosen.length === 0) || isLocked
     return this.status === 'pending' && !isEmpty && !this.deciding
   }
   /** Whether nothing is decided for sure: it waits for the person, or a decision is being kept. */
@@ -132,6 +204,19 @@ export class Proposal {
   get created(): readonly CreatedTask[] {
     const { decision } = this
     return decision?.status === 'applied' && 'tasks' in decision ? decision.tasks : []
+  }
+  /** The subtasks that were added; empty unless they are. */
+  get added(): readonly { id: string; title: string }[] {
+    const { decision } = this
+    return decision?.status === 'applied' && 'added' in decision ? decision.added : []
+  }
+  /** How many tasks were created, changed or deleted; 0 for anything else. */
+  get appliedCount(): number {
+    const { decision } = this
+    if (decision?.status !== 'applied') return 0
+    if ('changed' in decision) return decision.changed.length
+    if ('deleted' in decision) return decision.deleted.length
+    return this.created.length + this.added.length
   }
   /** Whether the next message took the place of a decision. */
   get isClosedByMessage() {
@@ -156,16 +241,35 @@ export class Proposal {
     return this.closing !== null || !this.state.isTold
   }
 
-  private get accepted(): AcceptedChange {
+  private accepted(stopSession: boolean): AcceptedChange {
     const { kind } = this.change
-    if (kind !== 'create') return { kind }
-    const tasks = this.items.flatMap((item, index) =>
-      this.chosen.includes(item) ? [{ ...item.value, index }] : [],
-    )
-    return { kind, tasks }
+    if (kind === 'timer' || kind === 'settings') return { kind }
+    const { chosen } = this
+    if (kind === 'create') {
+      const tasks = this.items.flatMap((item, index) =>
+        chosen.includes(item) ? [{ ...item.value, index }] : [],
+      )
+      return { kind, tasks }
+    }
+    if (kind === 'subtasks') {
+      const subtasks = this.steps.flatMap((step, index) =>
+        chosen.includes(step) ? [{ index, title: step.title }] : [],
+      )
+      return { kind, subtasks }
+    }
+    const tasks = this.tasks.filter((item) => chosen.includes(item))
+    if (kind === 'delete') return { kind, tasks: tasks.map(({ task }) => task.task), stopSession }
+    return {
+      kind,
+      tasks: tasks.map(({ task, day }) => ({
+        ...{ task: task.task },
+        ...(day !== undefined && { day }),
+      })),
+    }
   }
-  readonly apply = () => {
-    if (this.canApply) void this.decide({ kind: 'apply', change: this.accepted })
+  /** `stopSession` is whether the person has agreed to stop the session of a task that is deleted. */
+  readonly apply = ({ stopSession = false } = {}) => {
+    if (this.canApply) void this.decide({ kind: 'apply', change: this.accepted(stopSession) })
   }
   readonly decline = () => void this.decide({ kind: 'decline', byMessage: false })
   readonly undo = () => void this.decide({ kind: 'undo' })
@@ -219,10 +323,32 @@ export class Proposal {
     })
     return work
   }
+  /** Takes what the card shows from now on, with what the person has left out and corrected. */
+  private take(change: ProposedChange) {
+    const before = this.tasks
+    this.change = change
+    if (change.kind === 'subtasks' && this.steps.length < change.titles.length)
+      this.steps = change.titles.map((title) => new ProposedStep(title))
+    if (change.kind !== 'edit' && change.kind !== 'delete') return
+    this.tasks = change.tasks.map((task) => {
+      const known = before.find((item) => item.task.task === task.task)
+      // One that was not applied with the others is not chosen anew.
+      const isChosen = known ? known.isChosen : before.length === 0 && this.notes.length === 0
+      return new ProposedTaskItem(task, { isChosen, day: known?.day })
+    })
+  }
   private async carryOut(decision: ProposalDecision) {
     const answer = await this.props.decide(decision).catch(() => ({ problem: notKept }))
+    const { kind } = this.change
+    const isTakenBack = decision.kind === 'undo' && 'state' in answer && !answer.state.result
+    // The tasks are as they were, and the ones left out are in the card again.
+    const again =
+      isTakenBack && (kind === 'edit' || kind === 'delete' || kind === 'subtasks')
+        ? await this.props.reread().catch(() => null)
+        : null
     runInAction(() => {
       this.deciding = null
+      if (again) this.take(again.change)
       if ('problem' in answer) this.problem = answer.problem
       else if ('stale' in answer) this.staleness = answer.stale
       else this.state = answer.state
@@ -235,7 +361,7 @@ export class Proposal {
       this.deciding = null
       if (!opened) return void (this.problem = 'Не удалось обновить. Попробуйте ещё раз.')
       this.staleness = null
-      this.change = opened.change
+      this.take(opened.change)
       this.state = opened.state
     })
   }
