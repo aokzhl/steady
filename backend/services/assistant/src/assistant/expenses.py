@@ -1,4 +1,4 @@
-"""Prints what the models have cost, by months: python -m assistant.expenses"""
+"""Prints what the models have cost, by months: PYTHONPATH=src python -m assistant.expenses"""
 
 import os
 

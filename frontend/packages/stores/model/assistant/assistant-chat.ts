@@ -278,7 +278,8 @@ export class AssistantChat {
 
   /** Holds the limit until its end, in short waits: a timer stands while the Mac sleeps and cannot last a month. */
   private keepLimit(limit: Limit) {
-    this.limit = limit
+    // A new object: what is shown says «завтра», and that changes with the day.
+    this.limit = { ...limit }
     const left = Date.parse(limit.until) - Date.now()
     this.limitTimer = setTimeout(
       () => {

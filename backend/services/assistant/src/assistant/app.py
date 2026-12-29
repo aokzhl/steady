@@ -42,7 +42,7 @@ class UnavailableStatus(BaseModel):
 
 def create_app(
     database_url: str | None = None,
-    model: Model | ChatModel | None = None,
+    model: Model | None = None,
     tools: Sequence[ToolDefinition] = (),
     limits: Limits | None = None,
 ) -> FastAPI:
@@ -50,9 +50,7 @@ def create_app(
 
     The environment names the model and the limits that are not given.
     """
-    if isinstance(model, Model):
-        model = ChatModel(model)
-    chat_model = model or chat_model_from(os.environ)
+    chat_model = ChatModel(model) if model else chat_model_from(os.environ)
     limits = limits or limits_from(os.environ)
     agent = Agent(
         chat_model.model,

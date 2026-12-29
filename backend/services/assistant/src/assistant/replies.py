@@ -35,6 +35,9 @@ from pydantic_ai.ui.vercel_ai.response_types import (
     BaseChunk,
     DoneChunk,
     ErrorChunk,
+    TextDeltaChunk,
+    TextEndChunk,
+    TextStartChunk,
 )
 from sqlalchemy import (
     ColumnElement,
@@ -50,11 +53,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.history import (
     calls_since_message,
+    pending_calls,
     store_messages,
     without_calls,
     without_pending_calls,
 )
-from assistant.instructions import CALLS_USED_UP
+from assistant.instructions import CALLS_DROPPED, CALLS_USED_UP
 from assistant.spending import Spending
 from assistant.tables import replies, reply_events
 
@@ -377,6 +381,14 @@ class Replies:
                 else:
                     # What is left says only that the reply is over, and is stored together with that.
                     last_events.append(encoded(chunk))
+        if status == "completed" and calls.refused and not pending_calls(new_messages):
+            closing = str(turn.reply_id)
+            last_events[:0] = [
+                encoded(TextStartChunk(id=closing)),
+                encoded(TextDeltaChunk(id=closing, delta=CALLS_DROPPED)),
+                encoded(TextEndChunk(id=closing)),
+            ]
+            new_messages.append(ModelResponse(parts=[TextPart(content=CALLS_DROPPED)]))
         async with self._engine.begin() as db:
             await end_reply(
                 db,

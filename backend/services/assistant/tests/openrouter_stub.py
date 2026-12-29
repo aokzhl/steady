@@ -39,6 +39,9 @@ class OpenRouter:
     generations: dict[str, float] = field(default_factory=dict)
     """What the finished requests have cost, by their numbers."""
 
+    takes: Gate | None = None
+    """Closed, it answers no request at all."""
+
     def client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(transport=httpx2.MockTransport(self.handle))
 
@@ -50,6 +53,8 @@ class OpenRouter:
                 return httpx2.Response(404, json={"error": {"code": 404}})
             return httpx2.Response(200, json={"data": {"total_cost": cost}})
         self.asked.append(json.loads(request.content))
+        while self.takes and not self.takes.is_set():
+            await asyncio.sleep(0.01)
         generation = f"gen-{len(self.asked)}"
         answer = self.answers[len(self.asked) - 1]
         if answer.refused:

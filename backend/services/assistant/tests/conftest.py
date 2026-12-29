@@ -132,7 +132,7 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 def serve(database_url, key_endpoint, keys) -> Iterator[Callable[..., Service]]:
-    """Starts the service on a port of its own; `model` and `tools` go to `create_app`."""
+    """Starts the service on a port of its own; the options go to `create_app`."""
     with running(database_url, keys[0]) as start:
         yield start
 

@@ -13,9 +13,13 @@ class Bill(Protocol):
     generation: str | None
     """The number to ask the provider for the cost by, when the answer broke off before it came."""
 
-    def take(self, answer: StreamedResponse) -> None: ...
+    def take(self, answer: StreamedResponse) -> None:
+        """Read the answer as far as it has come."""
+        ...
 
-    def fail(self, error: Exception) -> None: ...
+    def fail(self, error: Exception | None) -> None:
+        """There is no answer: it was refused, or nobody waited for it any longer."""
+        ...
 
 
 class Billing(Protocol):

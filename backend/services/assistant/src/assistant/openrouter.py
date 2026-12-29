@@ -29,18 +29,10 @@ class OpenRouterBill:
         if "is_byok" in (answer.provider_details or {}):
             self.cost = answer.usage.cost
 
-    def fail(self, error: Exception) -> None:
-        refused = isinstance(error, ModelHTTPError)
-        if self.generation is None and (
-            refused or isinstance(_root(error), httpx2.ConnectError)
-        ):
+    def fail(self, error: Exception | None) -> None:
+        # OpenRouter bills what it has delivered: nothing of a refusal, and nothing before its first header.
+        if isinstance(error, ModelHTTPError) or self.generation is None:
             self.cost = Decimal(0)
-
-
-def _root(error: BaseException) -> BaseException:
-    while error.__cause__:
-        error = error.__cause__
-    return error
 
 
 _bill: ContextVar[OpenRouterBill | None] = ContextVar("bill", default=None)

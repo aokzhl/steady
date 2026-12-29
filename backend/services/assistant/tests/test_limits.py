@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from openrouter_stub import Answer, called, words
 from script import Gate, Script, call
-from service import message, read_events, read_until, results, text_of, types_of
+from service import message, read_events, read_until, results, text_of, types_of, until
 from sqlalchemy import create_engine, text
 from test_openrouter import FIND_TASKS
 
@@ -133,14 +133,16 @@ def test_requests_at_the_same_time_do_not_spend_the_same_money(serve, router):
     def ask(chat):
         with chat.asking(message("Раз")) as response:
             if response.status_code == 429:
+                response.read()
+                # Not the next month: the money is only held.
+                assert refused(response)[1] < datetime.now(ALMATY) + timedelta(hours=1)
                 return 429
             gate.wait(10)
             return response.status_code
 
     with ThreadPoolExecutor(12) as pool:
         asked = [pool.submit(ask, chat) for chat in chats]
-        while sum(one.done() for one in asked) + len(router.asked) < 12:
-            pass
+        until(lambda: sum(one.done() for one in asked) + len(router.asked) >= 12)
         answered = len(router.asked)
         gate.set()
         statuses = [one.result() for one in asked]
@@ -188,6 +190,26 @@ def test_calls_beyond_eight_in_one_answer_are_dropped(serve):
     assert [part["toolCallId"] for part in parts if "toolCallId" in part] == kept
     given = results(**{f"call_{n}": "одна" for n in range(1, 9)})
     assert text_of(list(read_events(chat.ask(given)))) == "Готово"
+
+
+def test_a_model_that_only_asks_for_more_does_not_end_the_reply_without_a_word(serve):
+    calls = [[call("find_tasks", "{}", f"call-{n}")] for n in range(1, 8)]
+    # The eighth names no function, and the model corrects itself with one more call.
+    script = Script(
+        *calls,
+        [call("no_such", "{}", "call-8")],
+        [call("find_tasks", "{}", "call-9")],
+        ["Продолжаю"],
+    )
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    for number in range(1, 7):
+        chat.ask(results(**{f"call_{number}": "одна"}))
+    last = list(read_events(chat.ask(results(call_7="одна"))))
+    assert "Напишите «продолжай»" in text_of(last)
+    assert types_of(last)[-2:] == ["finish", "[DONE]"]
+    assert "Напишите «продолжай»" in chat.texts()[-1][1]
+    assert text_of(chat.say("Продолжай")) == "Продолжаю"
 
 
 def test_a_long_chat_goes_on_with_its_last_messages(serve, monkeypatch):

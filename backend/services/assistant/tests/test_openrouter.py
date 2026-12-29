@@ -127,6 +127,16 @@ def test_a_silent_model_does_not_hold_the_reply_for_ever(
     until(lambda: "$0.0001" in expenses_of())
 
 
+def test_a_request_that_openrouter_never_took_holds_no_money(
+    serve, router, monkeypatch, expenses_of
+):
+    monkeypatch.setattr(replies, "FIRST_WORD_TIMEOUT", 0.2)
+    router.answers = [Answer([])]
+    router.takes = Gate()
+    serve().chat().say("Привет")
+    assert "запросов: 1  $0.0000\n" in expenses_of()
+
+
 def test_a_refused_request_costs_nothing(serve, router, expenses_of):
     router.answers = [Answer([], refused=(429, "Busy"))]
     serve().chat().say("Привет")

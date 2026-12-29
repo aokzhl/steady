@@ -1,14 +1,15 @@
 """Counts the messages of people and the money of the service, and refuses what goes over the limits.
 
-Both are taken in the transaction that accepts a request, so requests at the same time cannot pass a limit
-together. The price of a request is known only after it: until then the most it can cost is taken.
+Both are taken before the model is asked, for the first request of a reply in the transaction that accepts it,
+so requests at the same time cannot pass a limit together. The price of a request is known only after it: until
+then the most it can cost is taken.
 """
 
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -37,6 +38,8 @@ log = logging.getLogger(__name__)
 BUDGET_LOCK = 336
 """Whoever adds to the spending of the month takes its turn here."""
 LOOK_UP_EVERY = 10.0
+RUNNING = timedelta(minutes=3)
+"""After this long a request is over for sure, and its cost is known or lost."""
 UNSEEN = 30_000
 """Characters that every request has beside the messages: the instructions and the functions."""
 
@@ -68,7 +71,7 @@ class Spending:
         self._model = chat_model.model
         self._billing = chat_model.billing
         self._limits = limits
-        self._closing: set[asyncio.Task[None]] = set()
+        self._settling: set[asyncio.Task[None]] = set()
 
     async def count_message(self, db: AsyncConnection, owner: UUID) -> None:
         zone = self._limits.time_zone
@@ -92,23 +95,31 @@ class Spending:
             raise await self._reached(db, "daily_messages", "day")
 
     async def reserve(
-        self, db: AsyncConnection, owner: UUID, reply_key: int, messages: int
+        self, db: AsyncConnection, owner: UUID, reply_key: int, characters: int
     ) -> int | None:
         """Take the most that a request with so many characters of messages can cost; none for a free model."""
         if self._billing is None:
             return None
-        most = self._billing.most(messages + UNSEEN)
+        most = self._billing.most(characters + UNSEEN)
         await db.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK)))
         month = beginning_of("month", self._limits.time_zone)
-        spent = (
+        is_running = model_requests.c.cost.is_(None) & (
+            model_requests.c.created_at > func.now() - RUNNING
+        )
+        total = func.coalesce(func.sum(taken()), 0)
+        spent, running = (
             await db.execute(
-                select(func.coalesce(func.sum(taken()), 0)).where(
-                    model_requests.c.created_at >= month
-                )
+                select(
+                    total, func.coalesce(func.sum(taken()).filter(is_running), 0)
+                ).where(model_requests.c.created_at >= month)
             )
-        ).scalar_one()
+        ).one()
         if spent + most > self._limits.monthly_budget:
-            raise await self._reached(db, "monthly_budget", "month")
+            if spent - running + most > self._limits.monthly_budget:
+                raise await self._reached(db, "monthly_budget", "month")
+            # Most of what is taken for the requests that run now will be free again.
+            soon = (await db.execute(select(func.now() + RUNNING))).scalar_one()
+            raise LimitReached("monthly_budget", soon)
         return (
             await db.execute(
                 insert(model_requests)
@@ -134,17 +145,19 @@ class Spending:
             return self._model
         return _MeteredModel(self._model, self, self._billing, owner, reply_key, first)
 
-    async def reserve_another(self, owner: UUID, reply_key: int, messages: int) -> int:
+    async def reserve_another(
+        self, owner: UUID, reply_key: int, characters: int
+    ) -> int:
         async with self._engine.begin() as db:
-            key = await self.reserve(db, owner, reply_key, messages)
+            key = await self.reserve(db, owner, reply_key, characters)
         assert key is not None
         return key
 
-    async def close(self, request: int, bill: Bill) -> None:
+    async def settle(self, request: int, bill: Bill) -> None:
         """Write down what the bill of a request says, also when the reply is just being cancelled."""
         task = asyncio.create_task(self._store(request, bill.cost, bill.generation))
-        self._closing.add(task)
-        task.add_done_callback(self._closing.discard)
+        self._settling.add(task)
+        task.add_done_callback(self._settling.discard)
         await asyncio.shield(task)
 
     async def _store(
@@ -181,7 +194,8 @@ class Spending:
                         model_requests.c.created_at
                         > func.now() - cast("1 day", Interval),
                     )
-                    .order_by(model_requests.c.key)
+                    # Some may stay unknown, and must not hold up the others.
+                    .order_by(func.random())
                     .limit(20)
                 )
             ).all()
@@ -191,7 +205,7 @@ class Spending:
                 await self._store(request.key, cost, request.generation)
 
     async def shut_down(self) -> None:
-        await asyncio.gather(*self._closing, return_exceptions=True)
+        await asyncio.gather(*self._settling, return_exceptions=True)
         if self._billing:
             await self._billing.close()
 
@@ -230,16 +244,18 @@ class _MeteredModel(WrapperModel):
                 self._owner, self._reply_key, length_of(messages)
             )
         bill = self._billing.open()
-        answer = None
+        answer = failure = None
         try:
             async with self.wrapped.request_stream(
                 messages, model_settings, model_request_parameters, run_context
             ) as answer:
                 yield answer
         except Exception as error:
-            bill.fail(error)
+            failure = error
             raise
         finally:
             if answer:
                 bill.take(answer)
-            await self._spending.close(request, bill)
+            else:
+                bill.fail(failure)
+            await self._spending.settle(request, bill)
