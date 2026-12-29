@@ -45,26 +45,41 @@ async def stored_messages(
     return [(row, ModelMessagesTypeAdapter.validate_json(row.payload)) for row in rows]
 
 
-def pending_calls(history: Sequence[ModelMessage]) -> set[str]:
-    """The calls at the end of the history whose results the model is still waiting for."""
-    pending: set[str] = set()
+def pending_calls(history: Sequence[ModelMessage]) -> dict[str, ToolCallPart]:
+    """The calls at the end of the history whose results the model is still waiting for, by their ids."""
+    pending: dict[str, ToolCallPart] = {}
     for message in history:
         if isinstance(message, ModelResponse):
             pending = {
-                part.tool_call_id
+                part.tool_call_id: part
                 for part in message.parts
                 if isinstance(part, ToolCallPart)
             }
-        elif all(isinstance(part, ToolReturnPart) for part in message.parts):
-            pending -= {
-                part.tool_call_id
-                for part in message.parts
-                if isinstance(part, ToolReturnPart)
-            }
-        else:
-            # The person has written instead of answering the calls.
-            pending = set()
+            continue
+        for part in message.parts:
+            if isinstance(part, ToolReturnPart):
+                pending.pop(part.tool_call_id, None)
+            else:
+                # The person has written instead of answering the calls.
+                pending = {}
     return pending
+
+
+def without_pending_calls(added: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """What a stopped reply leaves: nobody carries out its last calls, and they may be half written."""
+    pending = pending_calls(added)
+    kept: list[ModelMessage] = []
+    for message in added:
+        if isinstance(message, ModelResponse):
+            parts = [
+                part
+                for part in message.parts
+                if not (isinstance(part, ToolCallPart) and part.tool_call_id in pending)
+            ]
+            message = replace(message, parts=parts)
+        if message.parts:
+            kept.append(message)
+    return kept
 
 
 def shown_messages(

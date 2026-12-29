@@ -12,15 +12,15 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
-from pydantic_ai import DeferredToolResults
+from pydantic_ai import ModelMessage, ModelRequest, ToolReturnPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import TextUIPart, UIMessage
-from sqlalchemy import Row, delete, exists, func, select
+from sqlalchemy import Row, delete, exists, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant.history import pending_calls, store_messages, stored_messages
-from assistant.replies import LEASE, Turn
+from assistant.replies import Turn, lease_end
 from assistant.tables import chats, messages, replies
 
 ShortId = Annotated[
@@ -64,7 +64,7 @@ class ReplyRequest(BaseModel):
     id: Annotated[
         UUID,
         Field(
-            description="The number of the reply, made up by the client. "
+            description="The id of the reply, made up by the client. "
             "A repeated request with it gets the same reply."
         ),
     ]
@@ -72,7 +72,7 @@ class ReplyRequest(BaseModel):
         HumanMessage | None,
         Field(
             description="To retry a reply that was stopped or interrupted, "
-            "send its message again under a new number of the reply."
+            "send its message again under a new id of the reply."
         ),
     ] = None
     tool_results: Annotated[
@@ -136,17 +136,21 @@ async def accept(
     if last and last.status == "running":
         raise DoesNotFit("reply_in_progress")
 
-    replaced = last if last and await _replaces(db, last, asked) else None
-    if replaced:
-        await db.execute(delete(messages).where(messages.c.reply_key == replaced.key))
+    if last and _tries_again(last, asked):
+        # The new reply takes the place of the one that broke off.
+        await db.execute(delete(messages).where(messages.c.reply_key == last.key))
+    elif asked.message and await _has_message(db, chat_key, asked.message.id):
+        raise DoesNotFit("message_already_answered")
     history = [
         message for _, added in await stored_messages(db, chat_key) for message in added
     ]
     answer_id = asked.id
-    if asked.tool_results:
-        called = [result.tool_call_id for result in asked.tool_results]
-        if last is None or sorted(called) != sorted(pending_calls(history)):
-            raise DoesNotFit("tool_results_not_requested")
+    message = asked.message.for_model() if asked.message else None
+    if message:
+        added = VercelAIAdapter.load_messages([message])
+    else:
+        added = [requested_results(history, asked.tool_results or [])]
+        assert last
         answer_id = last.answer_id
     reply_key = (
         await db.execute(
@@ -157,47 +161,57 @@ async def accept(
                 request_digest=asked.digest(),
                 message_id=asked.message.id if asked.message else None,
                 answer_id=answer_id,
-                alive_until=func.now() + LEASE,
+                alive_until=lease_end(),
             )
             .returning(replies.c.key)
         )
     ).scalar_one()
-    message = asked.message.for_model() if asked.message else None
-    if message:
-        # Before the reply, so that the message stays whatever happens to the reply.
-        await store_messages(
-            db, chat_key, reply_key, VercelAIAdapter.load_messages([message])
-        )
+    # Before the reply, so that they stay whatever happens to the reply.
+    await store_messages(db, chat_key, reply_key, added)
     return Turn(
         chat_id=chat_id,
         reply_id=asked.id,
         reply_key=reply_key,
         answer_id=answer_id,
-        history=history,
+        # The model goes on from the results as from any history, while the adapter adds the message.
+        history=history if message else [*history, *added],
         message=message,
-        tool_results=DeferredToolResults(
-            calls={result.tool_call_id: result.output for result in asked.tool_results}
-        )
-        if asked.tool_results
-        else None,
     )
 
 
-async def _replaces(db: AsyncConnection, last: Row, asked: ReplyRequest) -> bool:
-    """Whether the request tries again what the last reply has not finished."""
-    unfinished = last.status != "completed"
-    if asked.message is None:
-        return unfinished and last.message_id is None
-    if unfinished and last.message_id == asked.message.id:
-        return True
-    answered = await db.scalar(
-        select(
-            exists().where(
-                replies.c.chat_key == last.chat_key,
-                replies.c.message_id == asked.message.id,
+def requested_results(
+    history: list[ModelMessage], given: list[ToolResult]
+) -> ModelMessage:
+    """The results as the model is shown them: of the calls it has made, and under their names."""
+    pending = pending_calls(history)
+    if sorted(result.tool_call_id for result in given) != sorted(pending):
+        raise DoesNotFit("tool_results_not_requested")
+    return ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name=pending[result.tool_call_id].tool_name,
+                content=result.output,
+                tool_call_id=result.tool_call_id,
+            )
+            for result in given
+        ]
+    )
+
+
+def _tries_again(last: Row, asked: ReplyRequest) -> bool:
+    """Whether the request repeats what the last reply has not finished answering."""
+    if last.status == "completed":
+        return False
+    return last.message_id == (asked.message.id if asked.message else None)
+
+
+async def _has_message(db: AsyncConnection, chat_key: int, message_id: str) -> bool:
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    replies.c.chat_key == chat_key, replies.c.message_id == message_id
+                )
             )
         )
     )
-    if answered:
-        raise DoesNotFit("message_already_answered")
-    return False

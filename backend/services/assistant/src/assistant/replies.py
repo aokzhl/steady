@@ -6,11 +6,12 @@ of its reply and only then sent, so a client that lost the connection goes on fr
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal, cast
 from uuid import UUID
 
@@ -18,8 +19,9 @@ from pydantic_ai import (
     Agent,
     CancellationToken,
     DeferredToolRequests,
-    DeferredToolResults,
     ModelMessage,
+    ModelResponse,
+    TextPart,
 )
 from pydantic_ai.exceptions import RunCancelled
 from pydantic_ai.run import AgentRunResult
@@ -32,14 +34,19 @@ from pydantic_ai.ui.vercel_ai.response_types import (
     DoneChunk,
     ErrorChunk,
 )
-from sqlalchemy import any_, delete, func, insert, literal, select, update
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import (
+    ColumnElement,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-from sqlalchemy.types import BigInteger
 
-from assistant.history import store_messages
+from assistant.history import store_messages, without_pending_calls
 from assistant.tables import replies, reply_events
 
 log = logging.getLogger(__name__)
@@ -57,8 +64,8 @@ STOP_PATIENCE = 5.0
 # may hold the request to the model.
 INTERRUPTED = "interrupted"
 
-Status = Literal["running", "completed", "stopped", "interrupted"]
 Ending = Literal["completed", "stopped", "interrupted"]
+Status = Literal["running"] | Ending
 ReplyAgent = Agent[None, str | DeferredToolRequests]
 
 
@@ -76,7 +83,6 @@ class Turn:
     answer_id: UUID
     history: list[ModelMessage]
     message: UIMessage | None
-    tool_results: DeferredToolResults | None
 
 
 @dataclass
@@ -92,6 +98,10 @@ class _Run:
 
 def encoded(chunk: BaseChunk) -> str:
     return chunk.encode(SDK_VERSION)
+
+
+def lease_end() -> ColumnElement[datetime]:
+    return func.now() + LEASE
 
 
 ENDINGS: dict[Ending, list[str]] = {
@@ -141,6 +151,29 @@ async def end_reply(
     return True
 
 
+async def store_written_text(db: AsyncConnection, reply_key: int) -> None:
+    chunks = [
+        json.loads(data)
+        for data in await db.scalars(
+            select(reply_events.c.data)
+            .where(
+                reply_events.c.reply_key == reply_key,
+                reply_events.c.data != encoded(DoneChunk()),
+            )
+            .order_by(reply_events.c.number)
+        )
+    ]
+    text = "".join(chunk["delta"] for chunk in chunks if chunk["type"] == "text-delta")
+    if text:
+        chat_key = (
+            await db.execute(
+                select(replies.c.chat_key).where(replies.c.key == reply_key)
+            )
+        ).scalar_one()
+        written = ModelResponse(parts=[TextPart(content=text)], state="interrupted")
+        await store_messages(db, chat_key, reply_key, [written])
+
+
 class Replies:
     """The replies that this process writes, and the events of all replies."""
 
@@ -161,8 +194,11 @@ class Replies:
         if run and run.task:
             run.token.cancel()
             await asyncio.wait({run.task}, timeout=STOP_PATIENCE)
-        # Another process writes the reply, or the model does not let go of it.
-        await self._close(reply_key, "stopped")
+        # Another process writes the reply, or the model does not let go of it: the writer finds the
+        # reply closed and drops what it has, so the written text comes from the events.
+        async with self._engine.begin() as db:
+            if await end_reply(db, reply_key, "stopped", ENDINGS["stopped"]):
+                await store_written_text(db, reply_key)
 
     async def follow(
         self, reply_key: int, after: int
@@ -243,7 +279,8 @@ class Replies:
 
         def stopped(cancelled: RunCancelled) -> None:
             nonlocal status, new_messages
-            status, new_messages = "stopped", cancelled.new_messages()
+            status = "stopped"
+            new_messages = without_pending_calls(cancelled.new_messages())
 
         adapter = VercelAIAdapter(
             agent=self._agent,
@@ -258,7 +295,6 @@ class Replies:
             self._logged(
                 adapter.run_stream_native(
                     message_history=turn.history,
-                    deferred_tool_results=turn.tool_results,
                     cancellation_token=run.token,
                 ),
                 turn,
@@ -320,17 +356,21 @@ class Replies:
             await end_reply(db, reply_key, status, ENDINGS[status])
 
     async def _renew_leases(self) -> None:
-        if not self._runs:
+        runs = dict(self._runs)
+        if not runs:
             return
         async with self._engine.begin() as db:
-            await db.execute(
-                update(replies)
-                .where(
-                    replies.c.key == any_(literal(list(self._runs), ARRAY(BigInteger))),
-                    replies.c.status == "running",
+            renewed = set(
+                await db.scalars(
+                    update(replies)
+                    .where(replies.c.key.in_(runs), replies.c.status == "running")
+                    .values(alive_until=lease_end())
+                    .returning(replies.c.key)
                 )
-                .values(alive_until=func.now() + LEASE)
             )
+        for reply_key in runs.keys() - renewed:
+            # Closed by another process: a silent model would not notice it for long.
+            runs[reply_key].token.cancel()
 
     async def _close_abandoned(self) -> None:
         async with self._engine.connect() as db:

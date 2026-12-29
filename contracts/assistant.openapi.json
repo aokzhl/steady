@@ -13,7 +13,7 @@
             "description": "The text of a running reply comes only with its events"
           },
           "messages": {
-            "description": "UIMessage[] of the AI SDK 7",
+            "description": "UIMessage[] of the AI SDK 7. A call that waits for its result is `input-available`.",
             "items": {
               "additionalProperties": {
                 "$ref": "#/components/schemas/JsonValue"
@@ -79,14 +79,21 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "running",
-              "completed",
-              "stopped",
-              "interrupted"
+            "anyOf": [
+              {
+                "const": "running",
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "completed",
+                  "stopped",
+                  "interrupted"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Status",
-            "type": "string"
+            "title": "Status"
           }
         },
         "required": [
@@ -115,7 +122,7 @@
         "description": "Either a message of the person or the results of the functions that the last reply has asked for.\n\nThere is no place for a history here: the service keeps it.",
         "properties": {
           "id": {
-            "description": "The number of the reply, made up by the client. A repeated request with it gets the same reply.",
+            "description": "The id of the reply, made up by the client. A repeated request with it gets the same reply.",
             "format": "uuid",
             "title": "Id",
             "type": "string"
@@ -129,7 +136,7 @@
                 "type": "null"
               }
             ],
-            "description": "To retry a reply that was stopped or interrupted, send its message again under a new number of the reply."
+            "description": "To retry a reply that was stopped or interrupted, send its message again under a new id of the reply."
           },
           "tool_results": {
             "anyOf": [
@@ -351,7 +358,7 @@
     },
     "/chats/{chat_id}/replies": {
       "post": {
-        "description": "Ask for a reply and read its events: chunks of the AI SDK 7, numbered in `id` from 1.\n\nA chat begins with its first message; its number is made up by the client.",
+        "description": "Ask for a reply and read its events: chunks of the AI SDK 7, numbered in `id` from 1.\n\nA chat begins with its first message; the client makes up its id.",
         "operationId": "startReply",
         "parameters": [
           {

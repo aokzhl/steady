@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant.auth import ErrorDetail, Owner
+from assistant.auth import ErrorDetail, Owner, verified_owner
 from assistant.history import shown_messages, stored_messages
 from assistant.replies import Replies, Status, Turn
 from assistant.tables import chats, replies
@@ -32,6 +32,7 @@ def refusal(status: int, model: type[BaseModel], description: str) -> Responses:
 
 router = APIRouter(
     prefix="/chats",
+    dependencies=[Depends(verified_owner)],
     responses={
         **refusal(401, ErrorDetail, "Missing or invalid access token"),
         **refusal(503, ErrorDetail, "Identity provider unavailable"),
@@ -53,7 +54,10 @@ class LastReply(BaseModel):
 class Chat(BaseModel):
     id: UUID
     messages: Annotated[
-        list[dict[str, JsonValue]], Field(description="UIMessage[] of the AI SDK 7")
+        list[dict[str, JsonValue]],
+        Field(
+            description="UIMessage[] of the AI SDK 7. A call that waits for its result is `input-available`."
+        ),
     ]
     last_reply: Annotated[
         LastReply,
@@ -82,12 +86,12 @@ def database(request: Request) -> AsyncEngine:
     return request.app.state.database
 
 
-def all_replies(request: Request) -> Replies:
+def reply_service(request: Request) -> Replies:
     return request.app.state.replies
 
 
 Database = Annotated[AsyncEngine, Depends(database)]
-AllReplies = Annotated[Replies, Depends(all_replies)]
+ReplyService = Annotated[Replies, Depends(reply_service)]
 
 
 async def requested_reply(
@@ -121,7 +125,7 @@ async def accepted_reply(
     asked: ReplyRequest,
     owner: Owner,
     engine: Database,
-    written: AllReplies,
+    service: ReplyService,
 ) -> int:
     try:
         async with engine.begin() as db:
@@ -129,17 +133,23 @@ async def accepted_reply(
     except DoesNotFit as error:
         raise HTTPException(409, error.conflict, headers=NO_STORE) from error
     if isinstance(accepted, Turn):
-        written.start(accepted)
+        service.start(accepted)
         return accepted.reply_key
     if accepted.events_deleted:
         raise events_deleted()
     return accepted.key
 
 
+AcceptedReply = Annotated[int, Depends(accepted_reply)]
+
+
 def readable_reply(reply: RequestedReply) -> int:
     if reply.events_deleted:
         raise events_deleted()
     return reply.key
+
+
+ReadableReply = Annotated[int, Depends(readable_reply)]
 
 
 def stream_headers(response: Response) -> None:
@@ -164,13 +174,13 @@ async def numbered(
     },
 )
 async def start_reply(
-    reply_key: Annotated[int, Depends(accepted_reply)], written: AllReplies
+    reply_key: AcceptedReply, service: ReplyService
 ) -> AsyncIterator[ServerSentEvent]:
     """Ask for a reply and read its events: chunks of the AI SDK 7, numbered in `id` from 1.
 
-    A chat begins with its first message; its number is made up by the client.
+    A chat begins with its first message; the client makes up its id.
     """
-    async for event in numbered(written.follow(reply_key, 0)):
+    async for event in numbered(service.follow(reply_key, 0)):
         yield event
 
 
@@ -182,14 +192,14 @@ async def start_reply(
     responses={**NOT_FOUND, **GONE},
 )
 async def read_reply_events(
-    reply_key: Annotated[int, Depends(readable_reply)],
-    written: AllReplies,
+    reply_key: ReadableReply,
+    service: ReplyService,
     after: Annotated[
         int, Query(ge=0, description="The number of the last event the client has")
     ] = 0,
 ) -> AsyncIterator[ServerSentEvent]:
     """Go on reading a reply after a lost connection."""
-    async for event in numbered(written.follow(reply_key, after)):
+    async for event in numbered(service.follow(reply_key, after)):
         yield event
 
 
@@ -199,9 +209,9 @@ async def read_reply_events(
     status_code=204,
     responses=NOT_FOUND,
 )
-async def stop_reply(reply: RequestedReply, written: AllReplies) -> None:
+async def stop_reply(reply: RequestedReply, service: ReplyService) -> None:
     """End a reply and keep what is written. A reply that is over stays as it is."""
-    await written.stop(reply.key)
+    await service.stop(reply.key)
 
 
 @router.get("/{chat_id}", operation_id="getChat", responses=NOT_FOUND)

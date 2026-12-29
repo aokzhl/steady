@@ -13,14 +13,17 @@ SYNC_AUDIENCE = "steady-sync"
 ASSISTANT_AUDIENCE = "steady-assistant"
 
 
-class SyncToken(BaseModel):
+class ExchangedToken(BaseModel):
     token: str
     expires_in: int
 
 
-class AssistantToken(BaseModel):
-    token: str
-    expires_in: int
+class SyncToken(ExchangedToken):
+    pass
+
+
+class AssistantToken(ExchangedToken):
+    pass
 
 
 def verified_access(request: Request, authorization: str | None) -> dict:

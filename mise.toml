@@ -106,7 +106,7 @@ description = "Проверить собранный Steady.app с локаль�
 run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop smoke"
 
 [tasks."auth:smoke"]
-description = "Проверить сессии sso и Focus по HTTPS на стенде"
+description = "Проверить сессии sso и Focus и ответ Ассистента по HTTPS на стенде"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth"
 
 [tasks."sync:smoke"]

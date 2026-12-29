@@ -2,8 +2,8 @@
 
 import pytest
 from pydantic_ai import ToolDefinition
-from script import Script, call
-from service import message, read_events, results, text_of
+from script import Gate, Script, call
+from service import message, read_events, results, text_of, types_of
 
 FIND_TASKS = ToolDefinition(
     name="find_tasks", parameters_json_schema={"type": "object"}
@@ -48,6 +48,7 @@ def test_a_reply_ends_on_a_call_and_goes_on_after_its_result(serve):
     script = Script(
         ["Смотрю. ", call("find_tasks", '{"day": "2026-12-30"}', "call-1")],
         ["Нашёл одну."],
+        ["Пожалуйста"],
     )
     chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
     first = message("Что завтра?")
@@ -79,6 +80,10 @@ def test_a_reply_ends_on_a_call_and_goes_on_after_its_result(serve):
         "done",
         "output-available",
         "done",
+    ]
+    chat.say("Спасибо")
+    assert [kind for kind, _ in script.shown()] == [
+        *("user", "assistant", "assistant", "result", "assistant", "user")
     ]
 
 
@@ -137,3 +142,38 @@ def test_a_broken_off_reply_to_results_can_be_tried_again(serve):
         ("result", "одна")
     ]
     assert len(chat.read()["messages"]) == 2
+
+
+def test_a_result_stays_when_the_reply_to_it_breaks_off(serve):
+    """The tasks may already be created: the model must not think that the call came to nothing."""
+    script = Script(
+        [call("find_tasks", "{}", "call-1")], ["Начало", ValueError()], ["Ответ"]
+    )
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    chat.ask(results(call_1="одна"))
+    assert chat.read()["last_reply"]["status"] == "interrupted"
+    assert chat.read()["messages"][-1]["parts"][-1]["output"] == "одна"
+
+    assert text_of(chat.say("И что?")) == "Ответ"
+    assert script.shown()[-2:] == [("result", "одна"), ("user", "И что?")]
+
+
+@pytest.mark.parametrize("arguments", ['{"day": ', '{"day": 1}'])
+def test_a_call_in_a_stopped_reply_waits_for_nothing(serve, arguments):
+    script = Script(
+        ["Смотрю. ", call("find_tasks", arguments, "call-1"), Gate()], ["Ответ"]
+    )
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    asked = message("Найди", "m1")
+    with chat.asking(asked) as response:
+        events = read_events(response)
+        while types_of([next(events)]) != ["tool-input-delta"]:
+            pass
+        chat.stop(asked["id"])
+        list(events)
+    assert [part["type"] for part in chat.read()["messages"][-1]["parts"]] == ["text"]
+    late = chat.ask(results(call_1="поздно"))
+    assert late.json() == {"detail": "tool_results_not_requested"}
+    again = chat.ask(message("Найди", "m1"))
+    assert text_of(list(read_events(again))) == "Ответ"

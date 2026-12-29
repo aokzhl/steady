@@ -17,8 +17,7 @@ TESTS = Path(__file__).parent
 
 @pytest.fixture
 def short_lease(monkeypatch):
-    for module in ("replies", "turns"):
-        monkeypatch.setattr(f"assistant.{module}.LEASE", timedelta(seconds=1))
+    monkeypatch.setattr("assistant.replies.LEASE", timedelta(seconds=1))
 
 
 @pytest.fixture
@@ -111,3 +110,4 @@ def test_two_processes_share_the_replies_during_a_deployment(serve):
         assert "abort" in types_of(chat.events(asked["id"]))
         assert "abort" in types_of(list(events))
     assert chat.read()["last_reply"]["status"] == "stopped"
+    assert chat.texts() == [("user", "Расскажи"), ("assistant", "Первое. ")]

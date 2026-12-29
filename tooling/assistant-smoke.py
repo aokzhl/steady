@@ -43,23 +43,23 @@ def tokens(suffix=""):
     )
 
 
-access, sync, a = tokens()
-b = tokens("_B")[-1]
+access, sync, token_a = tokens()
+token_b = tokens("_B")[-1]
 chat = f"{assistant}/chats/{uuid4()}"
 
 for foreign in (access, sync):
     call("GET", chat, token=foreign, status=401)
-call("GET", focus + "/account", token=a, status=401)
+call("GET", focus + "/account", token=token_a, status=401)
 
 asked = {"id": str(uuid4()), "message": {"id": "m1", "text": "Проверка стенда"}}
-stream = call("POST", chat + "/replies", token=a, body=asked)
+stream = call("POST", chat + "/replies", token=token_a, body=asked)
 assert stream.rstrip().split("\n\n")[-1].startswith("data: [DONE]"), stream
 events = f"{chat}/replies/{asked['id']}/events"
-assert call("GET", events, token=a) == stream
+assert call("GET", events, token=token_a) == stream
 
-shown = json.loads(call("GET", chat, token=a))
+shown = json.loads(call("GET", chat, token=token_a))
 assert shown["last_reply"]["status"] == "completed", shown
 assert "Проверка стенда" in shown["messages"][-1]["parts"][-1]["text"], shown
 for hidden in (chat, events):
-    call("GET", hidden, token=b, status=404)
+    call("GET", hidden, token=token_b, status=404)
 print("The Assistant answered on the stand, for its own token and account only.")
