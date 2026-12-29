@@ -1,4 +1,4 @@
-import { addDays, deviceDay, isCalendarDay } from './calendar-day.ts'
+import { addDays, deviceDay, deviceDayAndTime, isCalendarDay } from './calendar-day.ts'
 import type { SeriesSource } from './derived-id.ts'
 import type { LabelMatch } from './list-filter.ts'
 import { mondayOf } from './recurrence.ts'
@@ -139,6 +139,12 @@ export function taskState(item: TaskListItem, today: string): TaskState {
   if (item.skipped) return 'skipped'
   if (isOverdue(item, today)) return 'overdue'
   return item.series && until(item) < today ? 'missed' : 'open'
+}
+
+/** When an occurrence was marked, by the clock of the device: «2026-12-28 14:05»; null for an open one. */
+export function markedAt({ completed, completedAt }: TaskListItem): string | null {
+  const at = completed && completedAt ? deviceDayAndTime(completedAt) : null
+  return at && `${at.day} ${at.time}`
 }
 
 /** One occurrence by the task and the day or week of its series; without one, a one-off task or the current one. */

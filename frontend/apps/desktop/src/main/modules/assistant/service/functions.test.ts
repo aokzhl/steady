@@ -20,7 +20,8 @@ const whole = {
 /** The tasks of the account, whose rules the tests of the package check. */
 function createSpace(problems: string[] = []) {
   return {
-    readAssignable: vi.fn(),
+    ...{ readAssignable: vi.fn(), readCatalog: vi.fn(), findTasks: vi.fn(), readTasks: vi.fn() },
+    ...{ readReport: vi.fn(), watchTasks: vi.fn() },
     checkChange: vi.fn(async (_proposal: string, _change: ProposedChange) => problems),
     readProposal: vi.fn(async (_proposal: string, heard: ProposalResult | null) => ({
       ...{ ...waiting, result: heard },

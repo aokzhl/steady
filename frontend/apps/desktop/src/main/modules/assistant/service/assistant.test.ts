@@ -56,6 +56,7 @@ const context = {
   ...{ today: '2026-12-30', time: '01:30', time_zone: 'Asia/Almaty' },
   projects: [{ id: 'project', name: 'Личное' }],
   labels: [{ id: 'label', name: 'важное' }],
+  seen: null,
 }
 /** The tasks of the account: only what a request tells of them. */
 const space = (): FunctionSpace =>
@@ -264,6 +265,19 @@ test('without an address there is no Assistant', async () => {
   const assistant = createAssistant({ origin: null, session: createAccount().session, space })
   expect(assistant.isThere).toBe(false)
   await expect(assistant.readChat('scope', chat)).rejects.toThrow()
+})
+
+test('what is open goes with a request only as long as the person lets it', async () => {
+  const [first, second] = [createStream(), createStream()]
+  const requests = createNetwork([{ body: first }, { body: second }])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  const seen = { kind: 'task', id: reply, name: 'Макет' } as const
+  assistant.startReply('scope', chat, { ...asked, seen }, listener)
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  expect(requests.map(({ body }) => (body as { context: typeof context }).context.seen)).toEqual([
+    ...[seen, null],
+  ])
 })
 
 test('the results of functions go to the service under its names', async () => {

@@ -1,15 +1,18 @@
 import { readFileSync } from 'node:fs'
-import { when } from 'mobx'
+import { observable, when } from 'mobx'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ProposalResult, ProposalState, ProposedTask } from '@steady/task-sync'
 import {
   AssistantChat,
+  SeenContext,
   type AskedReply,
+  type AskedScreen,
   type AssistantApi,
   type ChatReading,
   type FunctionCall,
   type OpenedCall,
   type ReplyUpdate,
+  type Seen,
   type StoredChat,
 } from './assistant.ts'
 
@@ -41,13 +44,18 @@ type Named = Pick<ProposedTask, 'title' | 'day' | 'project'>
 /** The functions of a device: it keeps what was decided, as the file of the account does, also over a restart. */
 function createFunctions() {
   const decisions = new Map<string, Decision>()
+  /** What the functions that read and ask give, by their names. */
+  const readings = new Map<string, (call: FunctionCall) => OpenedCall>()
   const heard: string[] = []
   let isBroken = false
   let writing = Promise.resolve()
   const waiting = { result: null, version: 0, isTold: true }
   const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
     openCalls: vi.fn(async (calls: readonly FunctionCall[]) =>
-      calls.map(({ call, name, input, output }): OpenedCall => {
+      calls.map((each): OpenedCall => {
+        const { call, name, input, output } = each
+        const reading = readings.get(name)
+        if (reading) return reading(each)
         const { tasks } = input as { tasks?: (Partial<ProposedTask> & Named)[] }
         if (name !== 'propose_create' || !tasks)
           return {
@@ -92,7 +100,7 @@ function createFunctions() {
     },
   }
   return {
-    ...{ api, heard, decisions },
+    ...{ api, heard, decisions, readings },
     breaks: (broken: boolean) => void (isBroken = broken),
     /** Holds the decisions back until the returned function. */
     holds() {
@@ -134,6 +142,7 @@ function createService() {
       stopped.push(reply)
       return canStop
     },
+    watchTasks: () => () => {},
     watchOnline(listener) {
       tellOnline = listener
       listener(true)
@@ -161,12 +170,16 @@ function createService() {
 function createChat(service: ReturnType<typeof createService>, chat: string | null = null) {
   let ids = 0
   const remembered: string[] = []
+  const screens: AskedScreen[] = []
+  const place = observable({ seen: null as Seen | null })
   const store = new AssistantChat({
     ...{ api: service.api, chat, newId: () => `id-${++ids}` },
+    context: new SeenContext(() => place.seen),
+    openScreen: (screen) => void screens.push(screen),
     remember: (id) => void remembered.push(id),
   })
   const stop = store.start()
-  return { store, stop, remembered }
+  return { store, stop, remembered, screens, place }
 }
 
 const said = ({ store }: { store: AssistantChat }) =>
@@ -1028,4 +1041,163 @@ test('a message over a limit leaves the card open, with what was corrected in it
   shown.apply()
   await settled()
   expect([shown.status, service.connections.length]).toEqual(['applied', 2])
+})
+
+/** The functions that read, as a client carries them out. */
+function readsTasks({ functions }: ReturnType<typeof createService>) {
+  const { readings } = functions
+  const note = { task: 'task', title: 'Конспект' }
+  const answered =
+    (output: unknown, more = {}) =>
+    (call: FunctionCall) => ({
+      ...{ kind: 'answered' as const, ...more },
+      result: call.output === undefined ? { call: call.call, output } : null,
+    })
+  readings.set('find_tasks', answered({ tasks: [], total: 0, all_shown: true }, { note }))
+  readings.set('get_report', answered({ seconds: 0 }))
+  const shows = { kind: 'tasks', title: 'Не закрыто', tasks: ['task'] }
+  readings.set('show_tasks', answered({ status: 'shown' }, { shows, isLast: true }))
+  const opens = { kind: 'module', module: 'report' }
+  readings.set('open_screen', answered({ status: 'opened' }, { opens, isLast: true }))
+  readings.set('ask_choice', () => ({
+    ...{ kind: 'asked', question: 'На какой день?', options: ['Сегодня', 'Завтра'] },
+  }))
+}
+
+test('what a question needs is read at once, and the card ends the answer', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store } = createChat(service)
+  await store.open()
+  store.send(question)
+  service.play('search', 1, 3)
+  await settled()
+  // It says what it does while it has no words yet.
+  expect(store.calling).toEqual({ name: 'find_tasks', input: undefined })
+  service.play('search', 4)
+  await settled()
+  const { answer } = store.turns[0]!
+  expect(service.last().asked).toMatchObject({
+    results: [{ call: 'call-1', output: { tasks: [] } }],
+  })
+  expect([store.activity, store.calling]).toEqual([
+    ...['thinking', { name: 'find_tasks', input: { where: 'overdue' } }],
+  ])
+  service.play('found', 1, 5, answer!.id)
+  await settled()
+  expect([store.activity, store.calling]).toEqual(['writing', null])
+  service.play('found', 6, Infinity, answer!.id)
+  await settled()
+  const [turn] = store.turns
+  expect(store.shown(turn!.answer!.id, 'call-2')).toMatchObject({ title: 'Не закрыто' })
+  expect(turn!.readNotes).toEqual([{ task: 'task', title: 'Конспект' }])
+  // Nothing more is asked of the model: it hears of the card with the next message.
+  expect([service.connections.length, store.isReplying, store.isReady]).toEqual([2, false, true])
+  store.send('Спасибо')
+  expect(service.last().asked).toMatchObject({
+    message: { text: 'Спасибо' },
+    results: [{ call: 'call-2', output: { status: 'shown' } }],
+  })
+})
+
+test('a card without a word before it goes on, and so does one that failed', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store } = createChat(service)
+  await store.open()
+  const play = async (events: unknown[]) => {
+    events.forEach((event, index) =>
+      service.last().send({ kind: 'event', number: index + 1, data: JSON.stringify(event) }),
+    )
+    service.last().send({ kind: 'event', number: events.length + 1, data: '[DONE]' })
+    await settled()
+  }
+  const begun = [{ type: 'start', messageId: 'answer' }, { type: 'start-step' }]
+  const words = [
+    { type: 'text-start', id: 'text' },
+    { type: 'text-delta', id: 'text', delta: 'Вот они:' },
+    { type: 'text-end', id: 'text' },
+  ]
+  const card = (call: string) => [
+    { type: 'tool-input-available', toolCallId: call, toolName: 'show_tasks', input: {} },
+    { type: 'finish-step' },
+    { type: 'finish' },
+  ]
+  store.send('Покажи')
+  await play([...begun, ...card('call-1')])
+  expect(service.connections).toHaveLength(2)
+  service.functions.readings.set('show_tasks', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, error: 'Задачи нет.' } },
+  }))
+  await play([...begun, ...words, ...card('call-2')])
+  expect(service.connections).toHaveLength(3)
+  expect(service.last().asked!.results).toEqual([{ call: 'call-2', error: 'Задачи нет.' }])
+})
+
+test('a question with choices waits for the next message, whatever it is', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store } = createChat(service)
+  await store.open()
+  store.send('Запиши созвон с Аней')
+  service.play('choice', 1)
+  await settled()
+  const { answer } = store.turns[0]!
+  expect(store.shown(answer!.id, 'call-1')).toMatchObject({ options: ['Сегодня', 'Завтра'] })
+  expect([service.connections.length, store.isReady, store.activity]).toEqual([1, true, null])
+  store.send('Завтра')
+  // The service knows that the message is the answer.
+  expect(service.last().asked).toEqual({
+    ...{ id: expect.any(String), message: { id: expect.any(String), text: 'Завтра' } },
+  })
+})
+
+test('a screen opens once, as it is asked for, and not after a restart', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store, screens } = createChat(service)
+  await store.open()
+  store.send('Открой отчёт')
+  service.play('screen', 1)
+  await settled()
+  expect(screens).toEqual([{ kind: 'module', module: 'report' }])
+  expect(service.connections).toHaveLength(1)
+
+  const kept = recording('screen', 'reply', 'message', 'reply').chat
+  const chat = { messages: kept.messages, lastReply: kept.last_reply }
+  service.stores({ kind: 'read', chat })
+  const next = createChat(service, 'chat')
+  await next.store.open()
+  await settled()
+  expect(next.screens).toEqual([])
+  expect(service.connections).toHaveLength(1)
+})
+
+test('what is open goes with a message until the person hides it, and shows again with the next one', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store, place } = createChat(service)
+  await store.open()
+  const layout: Seen = { kind: 'task', id: 'layout', name: 'Макет' }
+  place.seen = layout
+  expect(store.context.shown).toEqual(layout)
+  store.send(question)
+  expect(service.last().asked!.seen).toEqual(layout)
+  // The reply goes on with what the message was sent from.
+  place.seen = { kind: 'list', id: 'today', name: 'Сегодня' }
+  service.play('search', 1)
+  await settled()
+  expect(service.last().asked!.seen).toEqual(layout)
+  service.play('found', 1, Infinity, store.turns[0]!.answer!.id)
+  await settled()
+
+  store.context.hide()
+  expect(store.context.shown).toBeNull()
+  store.send('А здесь?')
+  expect(service.last().asked).not.toHaveProperty('seen')
+  place.seen = layout
+  expect(store.context.shown).toEqual(layout)
+  // The one that was hidden stays so.
+  place.seen = { kind: 'list', id: 'today', name: 'Сегодня · важное' }
+  expect(store.context.shown).toBeNull()
 })

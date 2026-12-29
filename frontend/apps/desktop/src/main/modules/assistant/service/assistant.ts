@@ -159,7 +159,13 @@ export function createAssistant({ origin, session, space }: AssistantProps) {
     ) {
       const http = assertAccount(scope)
       const start = async (token: string, signal: AbortSignal) =>
-        http.startReply(token, chat, asked, await replyContext(spaceOf(scope)), signal)
+        http.startReply(
+          token,
+          chat,
+          asked,
+          await replyContext(spaceOf(scope), asked.seen ?? null),
+          signal,
+        )
       return listen(scope, start, listener)
     },
     openCalls(scope: unknown, calls: readonly FunctionCall[]) {
