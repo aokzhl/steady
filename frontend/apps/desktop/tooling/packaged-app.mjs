@@ -63,10 +63,16 @@ function freshBundle() {
 const scenario = basename(process.argv[1], '.mjs').replace(/-?smoke$/, '') || 'base'
 const results = join(desktop, 'test-results/smoke', scenario)
 rmSync(results, { recursive: true, force: true })
+/** The apps that still run: a check that ends in any way takes them along. */
+const running = new Set()
 process.on('exit', (code) => {
+  for (const app of running) app.kill('SIGKILL')
   if (code === 0) rmSync(results, { recursive: true, force: true })
   else if (existsSync(results)) console.error('Снимки и логи: ' + results)
 })
+// A signal alone would end the check without its `exit`.
+for (const [signal, number] of Object.entries({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 }))
+  process.once(signal, () => process.exit(128 + number))
 // An app that quits by itself, as after «Повторить» over an unsaved note, takes the files of its trace
 // with it while Playwright may still write to them. Nothing of the check depends on that write.
 process.on('unhandledRejection', (error) => {
@@ -140,6 +146,8 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   )
+  running.add(electronApp)
+  electronApp.once('exit', () => running.delete(electronApp))
   electronApp.stdout.on('data', (chunk) => {
     process.stdout.write(chunk)
     record('app.log', chunk)
