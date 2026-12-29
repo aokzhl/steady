@@ -6,6 +6,9 @@ import { focusSql, today } from './sync-stand.mjs'
 const phrase =
   'Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал'
 const panel = (page) => page.getByRole('complementary', { name: 'Ассистент' })
+/** The button waits for the account; ⌘J would do nothing before it is open. */
+const openAssistant = (page) =>
+  page.getByRole('button', { name: 'Ассистент', exact: true }).first().click()
 const card = (page) => panel(page).getByRole('region', { name: 'Новые задачи' })
 
 const dayAfter = (count) =>
@@ -19,7 +22,7 @@ const eventually = (read) => expect.poll(read, { timeout: 30_000 })
 /** `openToday('online')` opens the app signed in to A after closing the one before. */
 export async function checkAssistant({ openToday, accountA }) {
   let page = await openToday('online')
-  await page.keyboard.press('Meta+j')
+  await openAssistant(page)
   // The first example of the empty chat.
   await panel(page).getByRole('button', { name: phrase }).click()
   await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled()
@@ -36,7 +39,7 @@ export async function checkAssistant({ openToday, accountA }) {
 
   // The chat and the decision are there after a restart, and so is «Отменить», also for Focus.
   page = await openToday('online')
-  await page.keyboard.press('Meta+j')
+  await openAssistant(page)
   await expect(card(page)).toContainText('Добавлено: 3')
   await card(page).getByRole('button', { name: 'Отменить' }).click()
   await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled()

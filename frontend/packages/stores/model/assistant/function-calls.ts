@@ -9,11 +9,14 @@ type CallPart = Extract<Part, { toolCallId: string }>
 const isAnswered = (part: Part): part is CallPart =>
   isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
 
+/** A call with what the model has been given for it. */
+export type AnsweredCall = { call: FunctionCall; result: CallResult }
+
 export type CallsOfMessage = {
   /** The ones that wait for a result. */
   open: FunctionCall[]
   /** The ones the model has a result of. */
-  answered: (FunctionCall & { result: CallResult })[]
+  answered: AnsweredCall[]
 }
 
 export function callsOf({ id, parts }: UIMessage): CallsOfMessage {
@@ -23,12 +26,12 @@ export function callsOf({ id, parts }: UIMessage): CallsOfMessage {
     const { toolCallId: call, input } = part
     const known = { message: id, call, name: getToolName(part), input }
     if (part.state === 'input-available') calls.open.push(known)
-    if (part.state === 'output-available')
-      calls.answered.push({
-        ...{ ...known, output: part.output, result: { call, output: part.output } },
-      })
+    if (part.state === 'output-available') {
+      const { output } = part
+      calls.answered.push({ call: { ...known, output }, result: { call, output } })
+    }
     if (part.state === 'output-error')
-      calls.answered.push({ ...known, result: { call, error: part.errorText } })
+      calls.answered.push({ call: known, result: { call, error: part.errorText } })
   }
   return calls
 }

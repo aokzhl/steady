@@ -1,5 +1,6 @@
 import { observable, runInAction } from 'mobx'
 import type { AssistantApi, CallResult, FunctionCall } from './assistant-api.ts'
+import type { AnsweredCall } from './function-calls.ts'
 import { Proposal } from './proposal.ts'
 
 type OpenedCallsProps = {
@@ -32,11 +33,11 @@ export class OpenedCalls {
   }
   /** What the model gets for a call; null while there is nothing to tell. */
   /** What the model gets for a call it has a result of: a decision that was taken back left nothing changed. */
-  resultAgain(call: FunctionCall & { result: CallResult }): CallResult {
+  resultAgain({ call, result }: AnsweredCall): CallResult {
     const proposal = this.proposal(call.message, call.call)
     if (proposal?.status === 'pending')
       return { call: call.call, output: { status: 'cancelled', closed_by_message: false } }
-    return this.resultOf(call) ?? call.result
+    return this.resultOf(call) ?? result
   }
   resultOf(call: FunctionCall): CallResult | null {
     const opened = this.opened.get(keyOf(call)) ?? null

@@ -737,6 +737,12 @@ test('the next start goes on with a reply after results and keeps what was befor
   await settled()
   expect(said(opened)).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
   expect(opened.store.proposal('answer', 'call-1')!.status).toBe('cancelled')
+  // Main takes a call with these fields alone.
+  const [[given]] = vi.mocked(service.api.openCalls).mock.lastCall!
+  expect(given).toEqual({
+    ...{ message: 'answer', call: 'call-1', name: 'propose_create', output: cancelled },
+    input: { tasks: expect.any(Array) },
+  })
   expect(service.connections).toHaveLength(1)
 })
 

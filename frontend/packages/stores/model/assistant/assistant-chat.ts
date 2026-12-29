@@ -249,7 +249,7 @@ export class AssistantChat {
     const answer = last.answer && upToResults(last.answer)
     if (answer) {
       this.replaceLast(answer)
-      return this.goOn(callsOf(answer).answered.map((call) => this.calls.resultAgain(call)))
+      return this.goOn(callsOf(answer).answered.map((answered) => this.calls.resultAgain(answered)))
     }
     const { id } = last.asked
     this.expect({ message: { id, text: textOf(last.asked) }, ...this.unheardResults() })
@@ -304,7 +304,7 @@ export class AssistantChat {
         : []
     const unopened = [
       ...messages.flatMap((message) =>
-        callsOf(message).answered.filter((call) => 'output' in call),
+        callsOf(message).answered.flatMap(({ call }) => ('output' in call ? [call] : [])),
       ),
       ...openIn(messages.at(-1)),
     ].filter(this.calls.isNew)

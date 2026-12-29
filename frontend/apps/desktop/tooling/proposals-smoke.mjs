@@ -47,6 +47,10 @@ async function signIn({ email, password }) {
   await expect(form).toBeHidden()
 }
 
+/** The button waits for the account; ⌘J would do nothing before it is open. */
+const openAssistant = () =>
+  page.getByRole('button', { name: 'Ассистент', exact: true }).first().click()
+
 /** The open tasks of the account in its file, by their titles. */
 async function stored() {
   const items = await storedItems(page, 'all', today)
@@ -166,7 +170,7 @@ async function verifyRestart(env) {
   service.setReachable(true)
   service.answersWith('decided')
   await open(env)
-  await page.keyboard.press('Meta+j')
+  await openAssistant()
   await expect(card()).toContainText('Добавлено: 3')
   await expectTold('applied')
   expect([...(await stored()).keys()].sort()).toEqual([
@@ -192,7 +196,7 @@ try {
     await window.steady.createLabel(scope, 'важное')
     return (await window.steady.createProject(scope, 'Личное')).id
   })
-  await page.getByRole('button', { name: 'Ассистент', exact: true }).first().click()
+  await openAssistant()
   await verifyCreation(project, 'важное')
   await verifyUndo()
   await verifyDecline()
