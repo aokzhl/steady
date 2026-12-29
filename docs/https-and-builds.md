@@ -20,9 +20,10 @@
 | --- | --- |
 | sso | `SSO_ISSUER=https://steady.example/sso`, `SSO_SIGNING_KEY_FILE` — путь к закрытому RSA-ключу в PEM (2048 бит или больше). Если секреты передаются только переменными, как на Railway, задайте сам PEM в `SSO_SIGNING_KEY` вместо файла |
 | Focus | `FOCUS_ISSUER` совпадает с `SSO_ISSUER`, `FOCUS_JWKS_URL=https://steady.example/sso/.well-known/jwks.json` |
+| Ассистент | `ASSISTANT_ISSUER` совпадает с `SSO_ISSUER`, `ASSISTANT_JWKS_URL` – с `FOCUS_JWKS_URL` |
 | Steady.app | `STEADY_SSO_ORIGIN=https://steady.example/sso`, `STEADY_FOCUS_ORIGIN=https://steady.example/focus`, `STEADY_SYNC_ORIGIN=https://steady.example/sync` |
 
-При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессу Focus — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
+При частном центре сертификации задайте приложению `STEADY_API_CA_FILE` с PEM-сертификатом центра, а процессам Focus и Ассистента — доверенный bundle через `SSL_CERT_FILE`. При смене ключа sso может опубликовать дополнительные открытые ключи из файла JWKS в `SSO_ADDITIONAL_JWKS_FILE`. Опубликуйте новый ключ до переключения подписи и сохраняйте предыдущий до истечения выданных им JWT.
 
 ### Письма sso
 

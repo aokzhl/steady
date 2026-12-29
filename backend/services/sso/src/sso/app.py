@@ -15,12 +15,12 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from sso.database import database_url as configured_database_url
 from sso.database import open_database
+from sso.exchanged_tokens import router as exchanged_tokens_router
 from sso.hashing import HashingRequests
 from sso.mail import MailTransport, Outbox, configured_transport
 from sso.registration import router as registration_router
 from sso.sessions import SigningKey
 from sso.sessions import router as session_router
-from sso.sync_tokens import router as sync_tokens_router
 
 
 class ReadyStatus(BaseModel):
@@ -77,7 +77,7 @@ def create_app(
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
     app.include_router(session_router)
-    app.include_router(sync_tokens_router)
+    app.include_router(exchanged_tokens_router)
     app.include_router(registration_router)
 
     @app.get(

@@ -33,24 +33,30 @@ def test_focus_accepts_only_valid_access_tokens(service, keys):
         assert client.get("/account", headers=authorization).status_code == 401
 
 
-def test_focus_rejects_a_powersync_token_of_the_same_account(service, keys):
+@pytest.mark.parametrize(
+    ("audience", "token_type"), [("steady-sync", "JWT"), ("steady-assistant", "at+jwt")]
+)
+def test_focus_rejects_a_token_of_the_same_account_for_another_service(
+    service, keys, audience, token_type
+):
     client, _ = service
     account_id = str(uuid4())
     assert client.get("/account", headers=headers(keys[0], sub=account_id)).is_success
-    # sso issues PowerSync tokens with the same subject and key, but its own audience.
-    sync = jwt.encode(
+    # sso issues the tokens for PowerSync and the Assistant with the same subject and key, but
+    # with audiences of their own.
+    token = jwt.encode(
         {
             "sub": account_id,
             "iss": ISSUER,
-            "aud": "steady-sync",
+            "aud": audience,
             "exp": int(time()) + 600,
             "iat": int(time()),
         },
         keys[0],
         algorithm="RS256",
-        headers={"kid": "first", "typ": "JWT"},
+        headers={"kid": "first", "typ": token_type},
     )
-    response = client.get("/account", headers={"Authorization": f"Bearer {sync}"})
+    response = client.get("/account", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
 
 

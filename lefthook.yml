@@ -25,6 +25,10 @@ pre-commit:
       root: backend/services/focus/
       glob: 'backend/services/focus/**/*.py'
       run: mise exec -- uv run --locked ruff check -- {staged_files} && mise exec -- uv run --locked ruff format --check -- {staged_files}
+    - name: assistant-python
+      root: backend/services/assistant/
+      glob: 'backend/services/assistant/**/*.py'
+      run: mise exec -- uv run --locked ruff check -- {staged_files} && mise exec -- uv run --locked ruff format --check -- {staged_files}
 
 # A push only checks types; tests, Docker and smoke checks gate the PR in CI.
 pre-push:

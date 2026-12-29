@@ -8,12 +8,12 @@ Steady объединяет задачи, календарь, фокус и от
 | --- | --- |
 | Приложения Electron и React Native | `frontend/apps/desktop/`, `frontend/apps/mobile/` |
 | Общие клиентские библиотеки и UI | `frontend/packages/` |
-| Аккаунт и вход, задачи и фокус | `backend/services/sso/`, `backend/services/focus/` |
+| Аккаунт и вход, задачи и фокус, Ассистент | `backend/services/sso/`, `backend/services/focus/`, `backend/services/assistant/` |
 | Изменение API сразу в сервисе и клиенте | Корень репозитория. Экспортированные схемы OpenAPI размещаются в `contracts/`. |
 
 Чтобы восстановить скиллы из `skills-lock.json`, запустите `npx skills@1.8.1 install --frozen-lockfile -a codex` из корня репозитория. Скиллы устанавливаются в `.agents/skills/`. Claude Code читает их через симлинк `.claude/skills` → `../.agents/skills`, поэтому отдельно ставить их для Claude Code не нужно.
 
-## Локальный запуск sso и Focus
+## Локальный запуск sso, Focus и Ассистента
 
 Понадобятся mise и запущенный Docker с Compose v2. Команды запускаются из корня репозитория.
 
@@ -31,12 +31,15 @@ mise run backend:dev
 | Mailpit, письма sso | `http://127.0.0.1:8025` | `STEADY_MAIL_PORT` |
 | Focus | `http://127.0.0.1:8002/health/ready` | `STEADY_FOCUS_PORT` |
 | PowerSync | `http://127.0.0.1:8003/probes/readiness` | `STEADY_SYNC_PORT` |
+| Ассистент | `http://127.0.0.1:8004/health/ready` | `STEADY_ASSISTANT_PORT` |
 
 Порты опубликованы на loopback.
 
-Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso, Focus и PowerSync. При каждом запуске `postgres-setup` создаёт недостающие базы и роли в томе PostgreSQL.
+Compose использует один экземпляр PostgreSQL и отдельные базы и роли для sso, Focus, Ассистента и PowerSync. При каждом запуске `postgres-setup` создаёт недостающие базы и роли в томе PostgreSQL.
 
-Оба сервиса применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы.
+Сервисы применяют свои миграции Alembic перед запуском. Изменения в исходниках подхватываются автоматически. Команда `mise run backend:down` останавливает окружение и сохраняет том базы.
+
+Ассистент отвечает подставной моделью (`assistant/scripted_model.py`), ключ ему не нужен. Как и Focus, в Compose он не примет запрос чата: у локального sso нет ключа подписи. Ответ целиком проверяется на стенде. `mise run backend:dev` читает `.env` из корня и передаёт `ASSISTANT_OPENROUTER_API_KEY` только этому сервису, пока он его не использует. На стенд ключ не попадает.
 
 ### Проверки
 
@@ -58,7 +61,7 @@ mise run desktop:sync-scenario subtasks  # только названные сц�
 
 `desktop:sync-smoke` целиком идёт на GitHub каждую ночь на `main`, а для ветки его запускает `gh workflow run night-sync.yml --ref <ветка>`: около 35 минут, зато Mac свободен. Новый сценарий сначала доводят отдельно командой `desktop:sync-scenario`.
 
-Стенд `tooling/stand.sh` поднимает PostgreSQL, sso и Focus по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso и Focus не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
+Стенд `tooling/stand.sh` поднимает PostgreSQL, sso, Focus и Ассистента с подставной моделью по HTTPS, PowerSync и аккаунты A и B, а при запуске проверяет, что роли sso, Focus и Ассистента не подключаются к чужим базам. Что проверяют сквозные проверки синхронизации, описано в [задачах аккаунта через PowerSync](docs/task-sync.md#сквозные-проверки). Тесты Focus и Ассистента поднимают временный PostgreSQL в Docker, если не задан `FOCUS_TEST_DATABASE_URL` или `ASSISTANT_TEST_DATABASE_URL` с адресом пустой тестовой базы. После изменения публичного HTTP-контракта запустите `mise run contracts:export`.
 
 ### MCP для локальных проверок
 

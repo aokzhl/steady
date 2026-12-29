@@ -15,6 +15,7 @@ description = "Установить зависимости из lockfile"
 run = [
   "uv sync --locked --project backend/services/sso",
   "uv sync --locked --project backend/services/focus",
+  "uv sync --locked --project backend/services/assistant",
   "pnpm --dir frontend install --frozen-lockfile",
 ]
 
@@ -23,8 +24,9 @@ description = "Установить Git-хуки Steady"
 run = "lefthook install"
 
 [tasks."backend:dev"]
-description = "Запустить локальные sso, Focus и PostgreSQL"
-run = "docker compose -f infra/compose.yaml up --build --wait"
+description = "Запустить локальные sso, Focus, Ассистента и PostgreSQL"
+# Compose looks for `.env` next to its file; the secrets are in the root, and only the services that name one get it.
+run = "docker compose $([ -e .env ] && echo --env-file .env) -f infra/compose.yaml up --build --wait"
 
 [tasks."backend:down"]
 description = "Остановить локальное серверное окружение"
@@ -50,18 +52,30 @@ run = [
   "uv run --locked pytest --cov=focus --cov-report=term-missing --cov-report=xml:coverage.xml",
 ]
 
+[tasks."assistant:check"]
+description = "Проверить сервис Ассистента"
+dir = "backend/services/assistant"
+depends = ["assistant:typecheck"]
+run = [
+  "uv run --locked ruff check .",
+  "uv run --locked ruff format --check .",
+  "uv run --locked pytest --cov=assistant --cov-report=term-missing --cov-report=xml:coverage.xml",
+]
+
 [tasks."contracts:export"]
-description = "Экспортировать OpenAPI из sso и Focus"
+description = "Экспортировать OpenAPI из sso, Focus и Ассистента"
 run = [
   "cd backend/services/sso && PYTHONPATH=src uv run --locked python -m sso.export_openapi ../../../contracts/sso.openapi.json",
   "cd backend/services/focus && PYTHONPATH=src uv run --locked python -m focus.export_openapi ../../../contracts/focus.openapi.json",
+  "cd backend/services/assistant && PYTHONPATH=src uv run --locked python -m assistant.export_openapi ../../../contracts/assistant.openapi.json",
 ]
 
 [tasks."contracts:check"]
-description = "Проверить актуальность OpenAPI sso и Focus"
+description = "Проверить актуальность OpenAPI sso, Focus и Ассистента"
 run = [
   "cd backend/services/sso && PYTHONPATH=src uv run --locked python -m sso.export_openapi --check ../../../contracts/sso.openapi.json",
   "cd backend/services/focus && PYTHONPATH=src uv run --locked python -m focus.export_openapi --check ../../../contracts/focus.openapi.json",
+  "cd backend/services/assistant && PYTHONPATH=src uv run --locked python -m assistant.export_openapi --check ../../../contracts/assistant.openapi.json",
 ]
 
 [tasks."frontend:lint"]
@@ -92,7 +106,7 @@ description = "Проверить собранный Steady.app с локаль�
 run = "tooling/one-at-a-time.sh pnpm --dir frontend/apps/desktop smoke"
 
 [tasks."auth:smoke"]
-description = "Проверить сессии sso и Focus по HTTPS на стенде"
+description = "Проверить сессии sso и Focus и ответ Ассистента по HTTPS на стенде"
 run = "tooling/one-at-a-time.sh bash tooling/stand.sh auth"
 
 [tasks."sync:smoke"]
@@ -172,6 +186,11 @@ description = "Проверить типы сервиса Focus"
 dir = "backend/services/focus"
 run = "uv run --locked ty check --error-on-warning"
 
+[tasks."assistant:typecheck"]
+description = "Проверить типы сервиса Ассистента"
+dir = "backend/services/assistant"
+run = "uv run --locked ty check --error-on-warning"
+
 [tasks."frontend:typecheck"]
 description = "Проверить типы приложений и пакетов фронтенда"
 dir = "frontend"
@@ -179,7 +198,7 @@ run = "pnpm --recursive --if-present typecheck"
 
 [tasks.typecheck]
 description = "Быстро проверить типы всего репозитория без тестов и Docker (pre-push)"
-depends = ["sso:typecheck", "focus:typecheck", "frontend:typecheck"]
+depends = ["sso:typecheck", "focus:typecheck", "assistant:typecheck", "frontend:typecheck"]
 
 [tasks."check:clients"]
 description = "Проверить фронтенд без телефона и task-sync, пакеты и конфигурацию, как джоба code в CI"
@@ -187,7 +206,7 @@ depends = ["frontend:lint", "desktop:check", "native-session:check", "stores:che
 
 [tasks."check:backend"]
 description = "Проверить сервисы и их контракты, как джоба backend в CI"
-depends = ["sso:check", "focus:check", "contracts:check"]
+depends = ["sso:check", "focus:check", "assistant:check", "contracts:check"]
 
 [tasks.check]
 description = "Проверить код приложений и API"
