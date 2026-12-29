@@ -1,0 +1,115 @@
+{
+  "asked": "Создай метку «Важное»",
+  "after": null,
+  "waits_after": null,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-2"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Такая метка уже есть, вторую с тем же названием создать нельзя.",
+      "id": "id-2"
+    },
+    {
+      "type": "text-end",
+      "id": "id-2"
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "call-1",
+      "toolName": "propose_catalog"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "call-1",
+      "inputTextDelta": "{\"changes\": [{\"action\": \"create_label\", \"name\": \"Важное\"}]}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "call-1",
+      "toolName": "propose_catalog",
+      "input": {
+        "changes": [
+          {
+            "action": "create_label",
+            "name": "Важное"
+          }
+        ]
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "pydantic_ai": {
+          "timestamp": "2026-12-29T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Создай метку «Важное»",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Такая метка уже есть, вторую с тем же названием создать нельзя.",
+            "state": "done"
+          },
+          {
+            "type": "tool-propose_catalog",
+            "toolCallId": "call-1",
+            "state": "input-available",
+            "input": {
+              "changes": [
+                {
+                  "action": "create_label",
+                  "name": "Важное"
+                }
+              ]
+            },
+            "providerExecuted": false
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "completed"
+    }
+  }
+}

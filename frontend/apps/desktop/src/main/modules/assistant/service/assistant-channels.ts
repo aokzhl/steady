@@ -9,6 +9,7 @@ import {
   type Seen,
 } from '@steady/stores/assistant-api'
 import type { AcceptedTasks, Repeat } from '@steady/task-sync'
+import { projectColors } from '@steady/task-sync/project'
 import { mostProposed } from '@steady/task-sync/proposal'
 import { z } from 'zod'
 import {
@@ -108,7 +109,21 @@ const decision: z.ZodType<ProposalDecision> = z.discriminatedUnion('kind', [
         kind: z.literal('delete'),
         ...{ tasks: z.array(name).max(mostProposed), stopSession: z.boolean() },
       }),
-      z.strictObject({ kind: z.enum(['timer', 'settings']) }),
+      z.strictObject({
+        kind: z.literal('catalog'),
+        changes: z
+          .array(
+            z.strictObject({
+              ...{ index: place, name: z.string().exactOptional() },
+              color: z
+                .enum(projectColors.filter((color) => color !== null))
+                .nullable()
+                .exactOptional(),
+            }),
+          )
+          .max(mostProposed),
+      }),
+      z.strictObject({ kind: z.enum(['repeat', 'timer', 'settings']) }),
     ]),
   }),
   z.strictObject({ kind: z.literal('decline'), byMessage: z.boolean() }),

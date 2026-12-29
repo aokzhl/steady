@@ -57,6 +57,13 @@ function appliedBy(change: Exclude<AcceptedChange, { kind: 'create' }>): Proposa
       ...{ status: 'applied', parent: named('parent') },
       added: change.subtasks.map(({ index, title }) => ({ id: `subtask-${index}`, title })),
     }
+  if (change.kind === 'catalog')
+    return {
+      status: 'applied',
+      catalog: change.changes.map(({ index, name = '' }) => ({
+        ...{ action: 'create_project', id: `id-${index}`, name },
+      })),
+    }
   return { status: 'applied', settings: {} }
 }
 

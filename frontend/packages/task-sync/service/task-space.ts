@@ -161,7 +161,7 @@ import {
 import { readTaskReference } from '../model/asked-tasks.ts'
 import { openAssistantReads, type AssistantReads, type TaskRange } from './assistant-reads.ts'
 import { openProposals, type ProposalCommands } from './proposals.ts'
-import type { TaskWrites } from './proposed-edits.ts'
+import type { SpaceWrites } from './decisions.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
@@ -1073,6 +1073,22 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         return timeTools.inTurn(() => write((tx) => command(tx, writesIn(tx, reading))))
       },
     },
+    catalog: {
+      async openTasks(tx) {
+        const counted = [listCondition(listing), listParams(countedDays(localDay(now())))] as const
+        const catalog = await readCatalog(tx)
+        const opened = listed(await readFamily(tx, ...counted, { children: false }), catalog)
+        const items = projectItems(localDay(now()), opened, catalog)
+        return new Map(items.map(({ id, open }) => [id, open]))
+      },
+      async hasTasks(tx, project) {
+        // Also one whose move to the project Focus did not accept.
+        const where = `i.task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR ${listing.mayDiffer}`
+        const rows = await tx.getAll<Row>(listing.query(where, byDay), [project])
+        const catalog = await readCatalog(tx)
+        return rows.some((row) => listing.toOccurrence(row, catalog).project?.id === project)
+      },
+    },
     theme: theme ?? null,
     readOwner,
     async readSession(tx) {
@@ -1275,108 +1291,52 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await opening
       return write(async (tx) => {
         const known = labelNamed(assignable(await readCatalog(tx)), valid)
-        if (known) return known
-        const label = { id: newId(), name: valid, color, createdAt: now().toISOString() }
-        await writer.insert(tx, 'labels', {
-          id: label.id,
-          owner_id: owner,
-          name: valid,
-          ...(color !== null ? { color } : {}),
-          created_at: label.createdAt,
-        })
-        return label
+        return known ?? addLabel(tx, { id: newId(), name: valid, color, at: now() })
       })
     },
     async renameLabel(label, name, basedOn) {
       assertOpen()
       await opening
-      await write(async (tx) => {
-        const { labels } = await readCatalog(tx)
-        // One that Focus refused to create takes no tasks, so its name is free.
-        const named = labels.filter((each) => each.label.id === label || takesLinks(each))
-        const problem = labelNameProblem(
-          name,
-          named.map((each) => each.label),
-          label,
-        )
-        await writer.change(tx, {
-          table: 'labels',
-          rowId: label,
-          group: 'name',
-          values: { name: validLine(name, problem) },
-          joinUnaccepted: true,
-          basedOn,
-        })
-      })
+      await write((tx) => nameLabel(tx, label, name, basedOn))
     },
     async deleteLabel(label) {
       assertOpen()
       await opening
-      return write(async (tx) => {
-        const { labels } = await readCatalog(tx)
-        if (!labels.some((known) => known.label.id === label)) throw new Error(labelGone)
-        const deletion = await changeDeletion(tx, label, now().toISOString())
-        const links = await linksOf(tx, 'label_id', label)
-        for (const { id } of links) await writer.remove(tx, 'task_labels', id, deletion)
-        return { label, tasks: links.map((link) => link.task_id) }
-      })
+      return write((tx) => removeLabel(tx, label))
     },
-    async undoDeleteLabel({ label, tasks }) {
+    async undoDeleteLabel(deleted) {
       assertOpen()
       await opening
-      await write(async (tx) => {
-        await changeDeletion(tx, label, null)
-        const kept = new Set((await linksOf(tx, 'label_id', label)).map((link) => link.task_id))
-        for (const task of tasks) {
-          const there = await tx.getOptional('SELECT id FROM tasks WHERE id = ?', [task])
-          if (there && !kept.has(task)) await addLink(tx, task, label)
-        }
-      })
+      await write((tx) => bringLabelBack(tx, deleted))
     },
     async createProject({ name, color = null }) {
       assertOpen()
       const valid = validProjectName(name)
       assertProjectColor(color)
       await opening
-      const project = {
-        id: newId(),
-        name: valid,
-        color,
-        archived: false,
-        createdAt: now().toISOString(),
-      }
-      await write((tx) =>
-        writer.insert(tx, 'projects', {
-          id: project.id,
-          owner_id: owner,
-          name: valid,
-          ...(color !== null ? { color } : {}),
-          archived: 0,
-          created_at: project.createdAt,
-        }),
-      )
-      return project
+      return write((tx) => addProject(tx, { id: newId(), name: valid, color, at: now() }))
     },
     async renameProject(project, name, basedOn) {
       assertOpen()
-      await changeProject(project, 'name', { name: validProjectName(name) }, basedOn)
+      const values = { name: validProjectName(name) }
+      await opening
+      await write((tx) => changeProject(tx, project, 'name', values, basedOn))
     },
     async setProjectColor(project, color) {
       assertOpen()
       assertProjectColor(color)
-      await changeProject(project, 'color', { color })
+      await opening
+      await write((tx) => changeProject(tx, project, 'color', { color }))
     },
     async archiveProject(project) {
       assertOpen()
-      await changeProject(project, 'archived', { archived: 1 }, undefined, async (tx) => {
-        const owner = (await readSession(tx))?.owner
-        const [working] = owner ? await shownOwner(tx, owner) : []
-        if (working?.project?.id === project) throw new Error(activeSessionProblem)
-      })
+      await opening
+      await write((tx) => archiveProject(tx, project))
     },
     async restoreProject(project) {
       assertOpen()
-      await changeProject(project, 'archived', { archived: 0 })
+      await opening
+      await write((tx) => changeProject(tx, project, 'archived', { archived: 0 }))
     },
     watchTask(occurrence, listener, onError) {
       return watchRead(
@@ -1956,7 +1916,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     if (hasLabel(assignable(catalog), label)) await addLink(tx, task, label)
   }
   /** What the Proposals of the Assistant write in the transaction `tx`, asked for at `reading`. */
-  const writesIn = (tx: Transaction, reading: ReturnType<typeof timeTools.read>): TaskWrites => ({
+  const writesIn = (tx: Transaction, reading: ReturnType<typeof timeTools.read>): SpaceWrites => ({
     async change(task, group, values) {
       await changeTaskIn(tx, task, group, values, undefined, async () => {
         if (group === 'project') assertTakesTasks(await readCatalog(tx), values.project_id ?? null)
@@ -1980,6 +1940,46 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await addChildTo(tx, parent, title, made)
     },
     stopSession: () => timeTools.stop(tx, reading),
+    createProject: (project) => addProject(tx, project),
+    nameProject: (project, name) => changeProject(tx, project, 'name', { name }),
+    colorProject: (project, color) => changeProject(tx, project, 'color', { color }),
+    archiveProject: (project) => archiveProject(tx, project),
+    restoreProject: (project) => changeProject(tx, project, 'archived', { archived: 0 }),
+    async createLabel({ id, name, at }) {
+      const deleted = await tx.getOptional('SELECT id FROM labels WHERE id = ?', [id])
+      if (!deleted) return addLabel(tx, { id, name, color: null, at })
+      await bringLabelBack(tx, { label: id, tasks: [] })
+      await nameLabel(tx, id, name)
+    },
+    nameLabel: (label, name) => nameLabel(tx, label, name),
+    deleteLabel: (label) => removeLabel(tx, label),
+    undoDeleteLabel: (deleted) => bringLabelBack(tx, deleted),
+    async repeat(occurrence, { day, repeat, time }) {
+      const [shown] = await shownOccurrence(tx, occurrence)
+      if (!shown) throw new Error(notFound('tasks'))
+      const { scheduledOn = null, plannedTime = null } = shown
+      await scheduleOccurrence(tx, occurrence, {
+        ...{ day: day ?? scheduledOn, repeat },
+        plannedTime: time === undefined ? plannedTime : time,
+      })
+    },
+    async rule(task, before, rule) {
+      await assertEditable(tx, task, 'schedule')
+      await changeRule(tx, task, before, rule)
+    },
+    async putRuleBack(task, rule, occurrence) {
+      await assertEditable(tx, task, 'schedule')
+      const made = await writer.change(tx, {
+        table: 'tasks',
+        rowId: task,
+        group: 'recurrence',
+        values: { recurrence: rule },
+        joinUnaccepted: true,
+      })
+      if (!occurrence) return
+      const { id, values } = occurrence
+      await resetSchedule(tx, id, values, { made, alone: made === null && owner !== null })
+    },
   })
 
   async function isInSession(tx: Transaction, tasks: readonly string[]) {
@@ -2767,26 +2767,77 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     return shownOccurrence(tx, occurrence)
   }
 
+  type NewEntity = { id: string; name: string; color: ProjectColor | null; at: Date }
+  const entityRow = ({ id, name, color, at }: NewEntity): Values => ({
+    ...{ id, owner_id: owner, name, ...(color !== null ? { color } : {}) },
+    created_at: at.toISOString(),
+  })
+  /** Writes a new project with a valid name. */
+  async function addProject(tx: Transaction, project: NewEntity): Promise<TaskProject> {
+    const { id, name, color, at } = project
+    await writer.insert(tx, 'projects', { ...entityRow(project), archived: 0 })
+    return { id, name, color, archived: false, createdAt: at.toISOString() }
+  }
   /** Changes one group of a project; over one Focus did not accept, its local side. */
   async function changeProject(
+    tx: Transaction,
     project: string,
-    group: string,
+    group: 'name' | 'color' | 'archived',
     values: Values,
     basedOn?: number,
-    check: (tx: Transaction) => Promise<unknown> = async () => {},
   ) {
-    await opening
-    await write(async (tx) => {
-      await check(tx)
-      await writer.change(tx, {
-        table: 'projects',
-        rowId: project,
-        group,
-        values,
-        joinUnaccepted: true,
-        basedOn,
-      })
+    const change = { table: 'projects', rowId: project, group, values, basedOn } as const
+    await writer.change(tx, { ...change, joinUnaccepted: true })
+  }
+  /** See `TaskSpace.archiveProject`. */
+  async function archiveProject(tx: Transaction, project: string) {
+    const working = (await readSession(tx))?.owner
+    const [shown] = working ? await shownOwner(tx, working) : []
+    if (shown?.project?.id === project) throw new Error(activeSessionProblem)
+    await changeProject(tx, project, 'archived', { archived: 1 })
+  }
+  /** Writes a new label with a valid name that no other one has. */
+  async function addLabel(tx: Transaction, label: NewEntity): Promise<TaskLabel> {
+    const { id, name, color, at } = label
+    await writer.insert(tx, 'labels', entityRow(label))
+    return { id, name, color, createdAt: at.toISOString() }
+  }
+  /** See `TaskSpace.renameLabel`. */
+  async function nameLabel(tx: Transaction, label: string, name: string, basedOn?: number) {
+    const { labels } = await readCatalog(tx)
+    // One that Focus refused to create takes no tasks, so its name is free.
+    const named = labels.filter((each) => each.label.id === label || takesLinks(each))
+    const problem = labelNameProblem(
+      name,
+      named.map((each) => each.label),
+      label,
+    )
+    await writer.change(tx, {
+      table: 'labels',
+      rowId: label,
+      group: 'name',
+      values: { name: validLine(name, problem) },
+      joinUnaccepted: true,
+      basedOn,
     })
+  }
+  /** See `TaskSpace.deleteLabel`. */
+  async function removeLabel(tx: Transaction, label: string): Promise<DeletedLabel> {
+    const { labels } = await readCatalog(tx)
+    if (!labels.some((known) => known.label.id === label)) throw new Error(labelGone)
+    const deletion = await changeDeletion(tx, label, now().toISOString())
+    const links = await linksOf(tx, 'label_id', label)
+    for (const { id } of links) await writer.remove(tx, 'task_labels', id, deletion)
+    return { label, tasks: links.map((link) => link.task_id) }
+  }
+  /** See `TaskSpace.undoDeleteLabel`. */
+  async function bringLabelBack(tx: Transaction, { label, tasks }: DeletedLabel) {
+    await changeDeletion(tx, label, null)
+    const kept = new Set((await linksOf(tx, 'label_id', label)).map((link) => link.task_id))
+    for (const task of tasks) {
+      const there = await tx.getOptional('SELECT id FROM tasks WHERE id = ?', [task])
+      if (there && !kept.has(task)) await addLink(tx, task, label)
+    }
   }
 
   /**

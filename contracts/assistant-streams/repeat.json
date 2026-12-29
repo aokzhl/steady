@@ -1,0 +1,119 @@
+{
+  "asked": "Прогулки теперь только по вторникам и четвергам",
+  "after": null,
+  "waits_after": null,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-2"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Поменяю дни у прогулок.",
+      "id": "id-2"
+    },
+    {
+      "type": "text-end",
+      "id": "id-2"
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "call-1",
+      "toolName": "propose_repeat"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "call-1",
+      "inputTextDelta": "{\"task\": \"{task}\", \"repeat\": {\"kind\": \"days\", \"days\": [2, 4]}}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "call-1",
+      "toolName": "propose_repeat",
+      "input": {
+        "task": "{task}",
+        "repeat": {
+          "kind": "days",
+          "days": [
+            2,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "pydantic_ai": {
+          "timestamp": "2026-12-29T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Прогулки теперь только по вторникам и четвергам",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Поменяю дни у прогулок.",
+            "state": "done"
+          },
+          {
+            "type": "tool-propose_repeat",
+            "toolCallId": "call-1",
+            "state": "input-available",
+            "input": {
+              "task": "{task}",
+              "repeat": {
+                "kind": "days",
+                "days": [
+                  2,
+                  4
+                ]
+              }
+            },
+            "providerExecuted": false
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "completed"
+    }
+  }
+}

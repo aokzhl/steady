@@ -2,6 +2,12 @@ import { addDays, isCalendarDay } from './calendar-day.ts'
 import { proposalId } from './derived-id.ts'
 import { chosenProjectProblem, type ProjectListItem } from './project.ts'
 import type {
+  AcceptedCatalog,
+  AskedCatalog,
+  CatalogChanged,
+  ProposedCatalog,
+} from './proposed-catalog.ts'
+import type {
   AcceptedDeletion,
   AcceptedEdits,
   AcceptedSubtasks,
@@ -15,6 +21,7 @@ import type {
   SubtasksAdded,
   TasksDeleted,
 } from './proposed-edits.ts'
+import type { AskedRepeat, ProposedRepeat, RepeatApplied } from './proposed-repeat.ts'
 import type {
   AskedSettings,
   AskedTimer,
@@ -29,6 +36,7 @@ import {
   mondayOf,
   newRule,
   nextGiven,
+  repeatWords,
   weekDay,
   weekDays,
   type Repeat,
@@ -42,8 +50,10 @@ import { normalTitle, titleProblem } from './task-title.ts'
 // values are as the function of the model has them, so what it gets back needs no other form. Pure: no
 // database, no platform. `@steady/task-sync/proposal` exports it for every client.
 
-export { proposalId }
+export { proposalId, repeatWords }
+export * from './proposed-catalog.ts'
 export * from './proposed-edits.ts'
+export * from './proposed-repeat.ts'
 export * from './proposed-tools.ts'
 
 /** The most tasks one Proposal has, as the service describes the function (`functions.py`). */
@@ -73,6 +83,8 @@ export type AskedChange =
   | AskedEdits
   | AskedSubtasks
   | AskedDeletion
+  | AskedCatalog
+  | AskedRepeat
   | AskedTimer
   | AskedSettings
 
@@ -82,6 +94,8 @@ export type ProposedChange =
   | ProposedEdits
   | ProposedSubtasks
   | ProposedDeletion
+  | ProposedCatalog
+  | ProposedRepeat
   | ProposedTimer
   | ProposedSettings
 
@@ -105,12 +119,17 @@ export type AcceptedTasks = {
   tasks: readonly (ProposedTask & { index: number })[]
 }
 
-/** What the user applies of it. A tool and the settings have nothing to correct: they are applied as the card showed them. */
+/**
+ * What the user applies of it. A repeat, a tool and the settings have nothing to correct: they are applied as the card
+ * showed them.
+ */
 export type AcceptedChange =
   | AcceptedTasks
   | AcceptedEdits
   | AcceptedSubtasks
   | AcceptedDeletion
+  | AcceptedCatalog
+  | { kind: 'repeat' }
   | { kind: 'timer' }
   | { kind: 'settings' }
 
@@ -131,6 +150,8 @@ export type ProposalResult =
   | EditsApplied
   | SubtasksAdded
   | TasksDeleted
+  | CatalogChanged
+  | RepeatApplied
   | { status: 'applied'; timer: AppliedTimer }
   | { status: 'applied'; settings: SettingsValues }
   /** Nothing was changed. The user has declined it, or written the next message instead of deciding. */
@@ -281,18 +302,4 @@ export function proposedDays(
     ...named,
     { day: null, label: 'Без даты' },
   ]
-}
-
-const onWeekDays = [
-  ...['понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам', 'воскресеньям'],
-]
-
-/** How a proposed task repeats: «по понедельникам», «по вторникам и четвергам», «каждый день». */
-export function repeatWords(repeat: Repeat): string {
-  if (repeat.kind === 'daily') return 'каждый день'
-  if (repeat.kind === 'weekdays') return 'по будням'
-  if (repeat.kind === 'weekly') return 'раз в неделю'
-  const days = [...new Set(repeat.days)].sort((a, b) => a - b).map((day) => onWeekDays[day - 1]!)
-  const last = days.pop()!
-  return 'по ' + (days.length > 0 ? `${days.join(', ')} и ${last}` : last)
 }

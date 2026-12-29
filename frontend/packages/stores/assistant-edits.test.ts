@@ -1,9 +1,9 @@
-import type { ProposedChange, TaskValues } from '@steady/task-sync'
+import type { CatalogEntry, ProposedChange, TaskValues } from '@steady/task-sync'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AssistantChat, SeenContext, type FunctionCall, type OpenedCall } from './assistant.ts'
 import { createService, recording } from './tooling/fake-assistant.ts'
 
-// The cards of the Proposals that change tasks which are there already (#338): what the person leaves out and
+// The cards of the Proposals that change what is there already (#338, #339): what the person leaves out and
 // corrects, what is out of date, and a deletion proposed after a note was read.
 
 let stop = () => {}
@@ -224,4 +224,110 @@ test('an applied deletion shows what was deleted, whatever was read before it', 
   service.play('delete-after-note', 1, Infinity, store.turns[0]!.answer!.id)
   await settled()
   expect([card('call-2').status, card('call-2').tasks[0]!.isChosen]).toEqual(['applied', true])
+})
+
+const entry = (
+  action: CatalogEntry['action'],
+  index: number,
+  more: Partial<CatalogEntry> = {},
+) => ({
+  ...{ index, action, id: `id-${index}`, name: 'Студия', color: null, tasks: 2 },
+  ...{ before: { name: 'Студия', color: null, archived: false }, isInArchive: false },
+  ...{ problem: null, isDone: false, ...more },
+})
+
+test('the changes of projects and labels go with what the person has corrected', async () => {
+  const service = createService()
+  let problem: string | null = null
+  proposes(service, 'propose_subtasks', () => ({
+    kind: 'catalog',
+    entries: [
+      entry('create_project', 0, { name: 'Ремонт', color: 'amber', before: null }),
+      entry('rename_label', 1, { name: 'срочное' }),
+      entry('archive_project', 2, { problem }),
+      entry('create_label', 3, { name: 'дом', before: null }),
+    ],
+  }))
+  const { card } = await asking(service, 'subtasks')
+  const proposal = card('call-1')
+  const [project, label, , other] = proposal.entries
+  project!.change({ name: 'Дача', color: 'teal' })
+  label!.change({ isChosen: false })
+  // Without a name there is nothing to create yet.
+  other!.change({ name: ' ' })
+  expect(proposal.chosen).toHaveLength(2)
+  service.functions.goesStale()
+  proposal.apply()
+  await settled()
+  expect(proposal.status).toBe('stale')
+  problem = 'Проект уже в архиве.'
+  proposal.refresh()
+  await settled()
+  expect(proposal.entries.map(({ name, isChosen }) => [name, isChosen])).toEqual([
+    ...[
+      ['Дача', true],
+      ['срочное', false],
+      ['Студия', true],
+      [' ', true],
+    ],
+  ])
+  proposal.apply()
+  await settled()
+  expect(service.functions.decided.at(-1)).toEqual({
+    kind: 'apply',
+    change: { kind: 'catalog', changes: [{ index: 0, name: 'Дача', color: 'teal' }] },
+  })
+  expect([proposal.status, proposal.appliedCount]).toEqual(['applied', 1])
+  proposal.undo()
+  await settled()
+  expect([proposal.status, proposal.entries[0]!.name]).toEqual(['pending', 'Дача'])
+})
+
+test('a repeat is applied as it shows, unless the task takes no changes', async () => {
+  const service = createService()
+  let problem: string | null = null
+  const asked = { ...{ kind: 'repeat' as const, task: 'walk', ends: true }, from: null }
+  proposes(service, 'propose_subtasks', () => ({
+    ...{ kind: 'repeat', task: 'walk', title: 'Прогулка', project: null, turn: 'ends' },
+    ...{
+      from: '2026-12-28',
+      last: null,
+      repeat: null,
+      time: null,
+      rule: '[]',
+      oneOff: null,
+      dropped: [],
+      problem,
+    },
+    ...{ before: { repeat: { kind: 'daily' }, time: null } },
+    asked: { ...asked, repeat: null, time: undefined },
+  }))
+  const { card } = await asking(service, 'subtasks')
+  const proposal = card('call-1')
+  service.functions.goesStale()
+  proposal.apply()
+  await settled()
+  problem = 'Задача уже удалена.'
+  proposal.refresh()
+  await settled()
+  expect([proposal.status, proposal.canApply]).toEqual(['pending', false])
+  expect(service.functions.decided).toEqual([{ kind: 'apply', change: { kind: 'repeat' } }])
+})
+
+test('a deletion of a label waits to be chosen after a note was read, and other changes do not', async () => {
+  const service = createService()
+  const note = { task: 'course', title: 'Курс' }
+  service.functions.readings.set('get_task', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, output: {} }, notes: [note] },
+  }))
+  proposes(service, 'propose_delete', () => ({
+    kind: 'catalog',
+    entries: [entry('delete_label', 0), entry('rename_project', 1)],
+  }))
+  const { store, card } = await asking(service, 'note')
+  service.play('delete-after-note', 1, Infinity, store.turns[0]!.answer!.id)
+  await settled()
+  const { notes, entries } = card('call-2')
+  expect(notes).toEqual([note])
+  expect(entries.map(({ isChosen }) => isChosen)).toEqual([false, true])
 })

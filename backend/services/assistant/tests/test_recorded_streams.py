@@ -90,6 +90,12 @@ CHOICE = """{"question": "На какой день записать созвон
   "options": ["Сегодня", "Завтра", "В понедельник", "Без даты"]}"""
 
 
+CATALOG = """{"changes": [
+  {"action": "create_project", "name": "Ремонт", "color": "amber"},
+  {"action": "create_label", "name": "срочно"},
+  {"action": "archive_project", "id": "Обучение"}
+]}"""
+
 NOTED = "5d0e2f4a-93b1-4c7d-8e6f-1a2b3c4d5e6f"
 """The task of the note that is found; `{task}` in the recording is the one of the client."""
 
@@ -160,6 +166,84 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
                 "Остановлю текущую сессию.",
                 "propose_timer",
                 '{"action": "stop"}',
+            ),
+            "project-create": (
+                "Создай жёлтый проект «Ремонт»",
+                "Вот новый проект. Название и цвет можно поправить.",
+                "propose_catalog",
+                '{"changes": [{"action": "create_project", "name": "Ремонт", "color": "amber"}]}',
+            ),
+            "project-rename": (
+                "Переименуй «Студию» в «Мастерскую»",
+                "Задачи останутся в проекте, изменится только название.",
+                "propose_catalog",
+                '{"changes": [{"action": "rename_project", "id": "{project}", "name": "Мастерская"}]}',
+            ),
+            "project-color": (
+                "Сделай «Студию» фиолетовой",
+                "Поменяю цвет, если он подходит.",
+                "propose_catalog",
+                '{"changes": [{"action": "recolor_project", "id": "{project}", "color": "violet"}]}',
+            ),
+            "project-archive": (
+                "Удали проект «Студия»",
+                "Проекты в Steady не удаляются. Можно убрать «Студию» в архив, задачи сохранятся.",
+                "propose_catalog",
+                '{"changes": [{"action": "archive_project", "id": "{project}"}]}',
+            ),
+            "project-restore": (
+                "Верни «Студию» из архива",
+                "Нашёл этот проект в архиве.",
+                "propose_catalog",
+                '{"changes": [{"action": "restore_project", "id": "Студия"}]}',
+            ),
+            "label-create": (
+                "Создай метку «срочно»",
+                "Вот новая метка.",
+                "propose_catalog",
+                '{"changes": [{"action": "create_label", "name": "срочно"}]}',
+            ),
+            "label-taken": (
+                "Создай метку «Важное»",
+                "Такая метка уже есть, вторую с тем же названием создать нельзя.",
+                "propose_catalog",
+                '{"changes": [{"action": "create_label", "name": "Важное"}]}',
+            ),
+            "label-rename": (
+                "Переименуй метку «важное» в «срочное»",
+                "Название изменится у всех задач с этой меткой.",
+                "propose_catalog",
+                '{"changes": [{"action": "rename_label", "id": "важное", "name": "срочное"}]}',
+            ),
+            "label-delete": (
+                "Удали метку «чтение»",
+                "Метка исчезнет, сами задачи останутся.",
+                "propose_catalog",
+                '{"changes": [{"action": "delete_label", "id": "чтение"}]}',
+            ),
+            "catalog-many": (
+                "Создай проект «Ремонт» и метку «срочно», «Обучение» убери в архив",
+                "Получилось три изменения. Лишнее снимите.",
+                "propose_catalog",
+                CATALOG,
+            ),
+            "repeat": (
+                "Прогулки теперь только по вторникам и четвергам",
+                "Поменяю дни у прогулок.",
+                "propose_repeat",
+                '{"task": "{task}", "repeat": {"kind": "days", "days": [2, 4]}}',
+            ),
+            "repeat-new": (
+                "Список покупок составляю каждое воскресенье",
+                "Сделаю эту задачу повторяющейся.",
+                "propose_repeat",
+                '{"task": "{task}", "repeat": {"kind": "days", "days": [7]}}',
+            ),
+            "repeat-end": (
+                "С понедельника больше не гуляю",
+                "Прогулки закончатся на этой неделе.",
+                "propose_repeat",
+                '{"task": "{task}", "ends": true, "from_day": "{monday}"}',
             ),
             "settings": (
                 "Меня зовут Анна, тема тёмная, помодоро по 50 минут с отдыхом 10",
