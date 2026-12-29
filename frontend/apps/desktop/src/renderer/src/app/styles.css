@@ -2818,9 +2818,6 @@
   font-size: 14px;
   font-weight: 640;
 }
-.assistant-past > .assistant-muted {
-  padding-block: 4px;
-}
 .assistant-past ul {
   border-top: 1px solid var(--border);
 }

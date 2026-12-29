@@ -47,7 +47,7 @@ export const AskDialog = ({
   }
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogContent className="max-w-sm gap-3 p-5" onCloseAutoFocus={focusBack}>
+      <DialogContent className="max-w-lg gap-3 p-5" onCloseAutoFocus={focusBack}>
         <DialogTitle className="text-base">{title}</DialogTitle>
         <DialogDescription>{text}</DialogDescription>
         {children}
