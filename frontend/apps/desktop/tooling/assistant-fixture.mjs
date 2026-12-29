@@ -60,7 +60,7 @@ export function createAssistantFixture() {
     const answer = message ? id : replies.at(-1).answer
     const names = {
       ...{ '{reply}': id, '{answer}': answer, ...namesOf(context) },
-      '"id":"message"': JSON.stringify({ id: message?.id }).slice(1, -1),
+      ...(message && { '"id":"message"': JSON.stringify({ id: message.id }).slice(1, -1) }),
     }
     const reply = {
       ...{ id, message, results, answer, names, recording },
@@ -73,15 +73,12 @@ export function createAssistantFixture() {
   function messagesOf(replies) {
     const messages = []
     for (const reply of replies) {
-      for (const { tool_call_id: call, output, error } of reply.results)
-        for (const { parts } of messages)
-          for (const part of parts.filter(({ toolCallId }) => toolCallId === call))
-            Object.assign(
-              part,
-              error === undefined
-                ? { state: 'output-available', output }
-                : { state: 'output-error', errorText: error },
-            )
+      for (const { tool_call_id: call, output, error } of reply.results) {
+        // The recorded calls have the same id each time: the last one is meant.
+        const part = messages.flatMap(({ parts }) => parts).findLast((p) => p.toolCallId === call)
+        if (error === undefined) Object.assign(part, { state: 'output-available', output })
+        else Object.assign(part, { state: 'output-error', errorText: error })
+      }
       const kept = ofReply(reply, reply.recording.chat.messages)
       if (reply.message) messages.push(...(isOver(reply) ? kept : kept.slice(0, 1)))
       else if (isOver(reply)) {

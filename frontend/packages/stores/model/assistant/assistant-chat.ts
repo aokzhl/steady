@@ -216,13 +216,16 @@ export class AssistantChat {
     const message = (text ?? this.draft).trim()
     if (!this.isReady || message === '') return
     if (text === undefined) this.type('')
-    const undecided = this.calls.proposals.filter(({ status }) => status === 'pending')
+    const undecided = this.calls.proposals.filter(({ isOpen }) => isOpen)
     if (undecided.length === 0) return this.ask(message)
     // The model must not count on a decision nobody has made: the message closes the open cards.
     runInAction(() => (this.isSettling = true))
     void Promise.all(undecided.map((proposal) => proposal.close())).then(() => {
       runInAction(() => (this.isSettling = false))
-      if (!this.isEnded) this.ask(message)
+      if (this.isEnded) return
+      // A card that could not be closed says why, and the words wait in the field.
+      if (undecided.some(({ isOpen }) => isOpen)) return this.putBack(message)
+      this.ask(message)
     })
   }
   private ask(text: string) {
@@ -246,9 +249,7 @@ export class AssistantChat {
     const answer = last.answer && upToResults(last.answer)
     if (answer) {
       this.replaceLast(answer)
-      return this.goOn(
-        callsOf(answer).answered.map((call) => this.calls.resultOf(call) ?? call.result),
-      )
+      return this.goOn(callsOf(answer).answered.map((call) => this.calls.resultAgain(call)))
     }
     const { id } = last.asked
     this.expect({ message: { id, text: textOf(last.asked) }, ...this.unheardResults() })
@@ -354,9 +355,10 @@ export class AssistantChat {
   /** Listens next to the reply `reply`, which begins with the request `asked` or was asked for before. */
   private follow(reply: string, asked: AskedReply | null) {
     const { api } = this.props
-    // What the request tells of: a decision made meanwhile is another version.
+    // The decisions the request tells of. One made meanwhile is another version, and one that was taken back is
+    // not told by the result the reply went on from.
     const told = this.calls.proposals.flatMap((proposal) =>
-      asked?.results?.some(({ call }) => call === proposal.call.call)
+      asked?.results?.some((sent) => proposal.isToldBy(sent))
         ? [{ proposal, version: proposal.version }]
         : [],
     )
@@ -423,7 +425,10 @@ export class AssistantChat {
   /** Puts a message the service has no place for back into the field, before what is typed since. */
   private takeBack(asked: UIMessage) {
     this.messages.messages = this.messages.messages.filter(({ id }) => id !== asked.id)
-    this.draft = [textOf(asked), this.draft].filter((text) => text !== '').join('\n')
+    this.putBack(textOf(asked))
+  }
+  private putBack(message: string) {
+    this.type([message, this.draft].filter((text) => text !== '').join('\n'))
   }
 
   private show(chat: StoredChat | null, asked?: UIMessage) {

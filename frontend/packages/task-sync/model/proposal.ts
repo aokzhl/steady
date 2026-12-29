@@ -1,7 +1,16 @@
-import { addDays, deviceTimeZone, isCalendarDay, localDay } from './calendar-day.ts'
+import { addDays, isCalendarDay } from './calendar-day.ts'
 import { proposalId } from './derived-id.ts'
 import { chosenProjectProblem, type ProjectListItem } from './project.ts'
-import { assertRepeat, givenDays, mondayOf, newRule, nextGiven, type Repeat } from './recurrence.ts'
+import {
+  assertRepeat,
+  givenDays,
+  mondayOf,
+  newRule,
+  nextGiven,
+  weekDay,
+  weekDays,
+  type Repeat,
+} from './recurrence.ts'
 import { plannedFor } from './series.ts'
 import { newDraft, type TaskDraft } from './task-draft.ts'
 import { dayLabel, parsePlannedTime, taskRowMeta, weekLabel } from './task-row.ts'
@@ -11,7 +20,10 @@ import { normalTitle, titleProblem } from './task-title.ts'
 // values are as the function of the model has them, so what it gets back needs no other form. Pure: no
 // database, no platform. `@steady/task-sync/proposal` exports it for every client.
 
-export { deviceTimeZone, localDay, proposalId }
+export { proposalId }
+
+/** The most tasks one Proposal has, as the service describes the function (`functions.py`). */
+export const mostProposed = 50
 
 /** A new task as the model proposes it, or as the user has corrected it. */
 export type ProposedTask = {
@@ -161,9 +173,6 @@ export function proposedDayLabel(
   )
 }
 
-const weekDayNames = [
-  ...['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'],
-]
 /** The days of the week the menu of a card names, from Monday. */
 const offeredWeekDays = [1, 3, 5]
 
@@ -186,8 +195,10 @@ export function proposedDays(
   const tomorrow = addDays(today, 1)
   const named = Array.from({ length: 7 }, (_, index) => addDays(tomorrow, index + 1)).flatMap(
     (day) => {
-      const weekDay = new Date(day + 'T00:00:00Z').getUTCDay() || 7
-      return offeredWeekDays.includes(weekDay) ? [{ day, label: weekDayNames[weekDay - 1]! }] : []
+      const { label } = weekDays[weekDay(day) - 1]!
+      return offeredWeekDays.includes(weekDay(day))
+        ? [{ day, label: label[0]!.toUpperCase() + label.slice(1) }]
+        : []
     },
   )
   return [

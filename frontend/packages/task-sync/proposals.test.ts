@@ -68,9 +68,9 @@ describe('a Proposal of new tasks', () => {
     const label = await tasks.createLabel({ name: 'важное' })
     const [doctor, documents, gym] = phrase.tasks
     const whole = { ...doctor!, project: project.id, labels: [label.id] }
-    expect(await tasks.checkChange({ kind: 'create', tasks: [whole, documents!, gym!] })).toEqual(
-      [],
-    )
+    expect(
+      await tasks.checkChange(proposal, { kind: 'create', tasks: [whole, documents!, gym!] }),
+    ).toEqual([])
     expect(await tasks.readProposal(proposal, null)).toEqual({
       ...{ result: null, version: 0, isTold: true },
     })
@@ -136,7 +136,7 @@ describe('a Proposal of new tasks', () => {
     const last = task('Прочитать главу', { project: project.id, labels: [label.id] })
     const both = change(phrase.tasks[0]!, last)
     // Both were there when the card came.
-    expect(await tasks.checkChange(both)).toEqual([])
+    expect(await tasks.checkChange(proposal, both)).toEqual([])
     await tasks.archiveProject(project.id)
     await tasks.deleteLabel(label.id)
     expect(await tasks.applyProposal(proposal, both)).toEqual({
@@ -147,6 +147,19 @@ describe('a Proposal of new tasks', () => {
     // A deleted label only stays away from the task.
     const moved = change(phrase.tasks[0]!, { ...last, project: null })
     expect(createdBy(await tasks.applyProposal(proposal, moved))[1]).toMatchObject({ labels: [] })
+  })
+
+  test('found valid stays so while the card waits, whatever becomes of its project', async () => {
+    const tasks = open(accountA)
+    const project = await tasks.createProject({ name: 'Обучение' })
+    const both = change(task('Прочитать главу', { project: project.id }))
+    expect(await tasks.checkChange(proposal, both)).toEqual([])
+    await tasks.archiveProject(project.id)
+    await closeAll()
+    const again = open(accountA)
+    expect(await again.checkChange(proposal, both)).toEqual([])
+    expect(proposalStatus(await again.readProposal(proposal, null))).toBe('pending')
+    expect(await again.checkChange(proposalId(message, 'call-2'), both)).toHaveLength(1)
   })
 
   test('declined changes nothing and takes no other decision', async () => {
@@ -265,6 +278,24 @@ describe('a Proposal applied on two devices', () => {
     expect(focus.rows.size).toBe(0)
   })
 
+  test('is applied on the other one too, once its tasks have come', async () => {
+    const focus = fakeFocus()
+    const [mac, other] = [device('mac', focus), device('other', focus)]
+    expect(await other.checkChange(proposal, phrase)).toEqual([])
+    const first = await mac.applyProposal(proposal, phrase)
+    await sync(mac, focus)
+    await sync(other, focus)
+    // The service has not heard of it from either of them.
+    expect(await other.readProposal(proposal, null)).toMatchObject({
+      ...{ result: { status: 'applied', tasks: createdBy(first) }, isTold: false },
+    })
+    // The card there still waited as the user wrote on.
+    const declined = await other.declineProposal(proposal, { byMessage: true })
+    expect(declined.result).toMatchObject({ status: 'applied', tasks: createdBy(first) })
+    expect(proposalStatus(stateOf(await other.undoProposal(proposal, null)))).toBe('pending')
+    expect(proposalStatus(await other.readProposal(proposal, null))).toBe('pending')
+  })
+
   test('that do not know of each other ends with one set, as the first one has made it', async () => {
     const focus = fakeFocus()
     const [mac, other] = [device('mac', focus), device('other', focus)]
@@ -295,7 +326,7 @@ test('what the model has wrong is told by its place', async () => {
     task('Старый проект', { project: archived.id, subtasks: [''] }),
     task('Без дней', { day: today, repeat: { kind: 'days', days: [] } }),
   ]
-  expect(await tasks.checkChange({ kind: 'create', tasks: wrong })).toEqual([
+  expect(await tasks.checkChange(proposal, { kind: 'create', tasks: wrong })).toEqual([
     'tasks[0].title: Введите название задачи.',
     'tasks[0].day: Такого дня нет.',
     'tasks[1].day: Повтору нужен первый день.',

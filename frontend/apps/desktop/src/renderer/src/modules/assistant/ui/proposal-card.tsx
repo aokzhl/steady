@@ -11,7 +11,7 @@ const names = { create: ['Новые задачи', 'Добавить', 'Доб�
 /** A change that the Assistant proposes: the person corrects it, applies or declines it, and takes that back. */
 export const ProposalCard = observer(function ProposalCard({ proposal }: { proposal: Proposal }) {
   const { status, chosen, created, problem } = proposal
-  const [title, verb, done] = names.create
+  const [title, verb, done] = names[proposal.kind]
   const card = useRef<HTMLElement>(null)
   const isPressed = useRef(false)
   /** The pressed button goes away with the decision, and the focus would go with it. */

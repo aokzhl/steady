@@ -31,7 +31,7 @@ const done = '[DONE]'
  */
 export class ReplyFeed {
   readonly reply: string
-  /** Whether it answers a message, and not only the results of functions. */
+  /** Whether its request may carry a message: not one with the results of functions alone. */
   readonly isOfMessage: boolean
   /** Whether it waits for a connection. */
   isLost = false

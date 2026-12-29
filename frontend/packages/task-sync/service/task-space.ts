@@ -153,7 +153,7 @@ import {
   storeGeneralPlan,
   type PomodoroSettings,
 } from './pomodoro-settings.ts'
-import { openProposals, type ProposalCommands } from './proposals.ts'
+import { openProposals, type AssistantReads, type ProposalCommands } from './proposals.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
@@ -361,7 +361,7 @@ export type Listing<Row extends ListedRow, EntityRow> = {
 }
 
 /** What `time-tools.ts` and `proposals.ts` do in the open space. */
-type PartCommands = SessionCommands & ProposalCommands
+type PartCommands = SessionCommands & AssistantReads & ProposalCommands
 
 export type TaskSpace = PartCommands & {
   /**
@@ -1829,7 +1829,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   }
 
   /** A task a Proposal has created as it is now, see `ProposalPorts.readCreated`. */
-  async function readCreated(tx: Transaction, task: string) {
+  async function readCreated(tx: Pick<Transaction, 'getAll' | 'getOptional'>, task: string) {
     const catalog = await readCatalog(tx)
     const family = await readFamily(tx, 'i.task_id = ?', [task], { children: true, note: true })
     const { tasks, series } = listed(family, catalog)

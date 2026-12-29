@@ -1,17 +1,18 @@
 import type { components, webhooks } from '@steady/native-session/assistant'
 import type { FunctionCall, OpenedCall, ProposalDecision } from '@steady/stores/assistant-api'
 import type {
+  AssistantReads,
   ProposalAnswer,
   ProposalCommands,
   ProposalResult,
   ProposedChange,
   Repeat,
 } from '@steady/task-sync'
-import { proposalId, readChange } from '@steady/task-sync/proposal'
+import { mostProposed, proposalId, readChange } from '@steady/task-sync/proposal'
 import { z } from 'zod'
 
 /** The open space of the account, as far as the functions need it. */
-export type FunctionSpace = ProposalCommands
+export type FunctionSpace = AssistantReads & ProposalCommands
 
 /**
  * A function of the model. The service describes it (`functions.py`), and `functions` below does not compile until
@@ -50,7 +51,7 @@ const proposeCreate = z.strictObject({
       } satisfies Record<keyof Schemas['NewTask'], z.ZodType>),
     )
     .min(1)
-    .max(50),
+    .max(mostProposed),
 } satisfies Record<keyof Schemas['ProposeCreate'], z.ZodType>)
 
 const functions: Record<keyof webhooks, ClientFunction> = {
@@ -85,10 +86,10 @@ const functionOf = (name: string): ClientFunction | null =>
 
 const idOf = ({ message, call }: FunctionCall) => proposalId(message, call)
 
-/** Reads the arguments the model wrote. */
-function readInput<T>(read: () => T): T {
+/** Works with the arguments the model wrote: it is told which of them are wrong. */
+async function readInput<T>(read: () => T | Promise<T>): Promise<T> {
   try {
-    return read()
+    return await read()
   } catch (error) {
     if (error instanceof z.ZodError) throw new FunctionProblem(z.prettifyError(error))
     throw error
@@ -102,15 +103,16 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
   if (known.kind === 'runs') {
     if (isAnswered) return { kind: 'answered', result: null }
-    const result = await known.run(space, input)
+    const result = await readInput(() => known.run(space, input))
     return { kind: 'answered', result: { call: call.call, output: result } }
   }
-  const change = readInput(() => known.read(input))
+  const change = await readInput(() => known.read(input))
   const heard = readHeard(output)
   if (isAnswered && heard === null) return { kind: 'answered', result: null }
-  const state = await space.readProposal(idOf(call), heard)
+  const proposal = idOf(call)
+  const state = await space.readProposal(proposal, heard)
   if (state.version === 0 && state.result === null) {
-    const problems = await space.checkChange(change)
+    const problems = await space.checkChange(proposal, change)
     if (problems.length > 0) throw new FunctionProblem(problems.join('\n'))
   }
   return { kind: 'proposed', change: readChange(change), state }

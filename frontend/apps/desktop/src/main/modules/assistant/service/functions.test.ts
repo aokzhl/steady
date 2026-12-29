@@ -21,7 +21,7 @@ const whole = {
 function createSpace(problems: string[] = []) {
   return {
     readAssignable: vi.fn(),
-    checkChange: vi.fn(async (_change: ProposedChange) => problems),
+    checkChange: vi.fn(async (_proposal: string, _change: ProposedChange) => problems),
     readProposal: vi.fn(async (_proposal: string, heard: ProposalResult | null) => ({
       ...{ ...waiting, result: heard },
     })),
@@ -111,4 +111,10 @@ test('a decision goes to the Proposal of the call', async () => {
   await decide(space, call({}, { output }), { kind: 'undo' })
   expect(space.undoProposal).toHaveBeenCalledWith(proposal, output)
   await expect(decide(space, call({}, { name: 'find' }), { kind: 'undo' })).rejects.toThrow()
+})
+
+test('what a function throws by itself is no answer for the model', async () => {
+  const space = createSpace()
+  space.readProposal.mockRejectedValue(new Error('disk'))
+  await expect(openCall(space, call({ tasks: [doctor] }))).rejects.toThrow('disk')
 })

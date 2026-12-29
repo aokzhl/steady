@@ -43,6 +43,7 @@ function createFunctions() {
   const decisions = new Map<string, Decision>()
   const heard: string[] = []
   let isBroken = false
+  let writing = Promise.resolve()
   const waiting = { result: null, version: 0, isTold: true }
   const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
     openCalls: vi.fn(async (calls: readonly FunctionCall[]) =>
@@ -66,6 +67,7 @@ function createFunctions() {
       }),
     ),
     async decide({ call }, decision) {
+      await writing
       if (isBroken) throw new Error('disk')
       const { version } = decisions.get(call) ?? waiting
       const result: ProposalResult | null =
@@ -89,7 +91,16 @@ function createFunctions() {
       if (kept?.version === version) kept.isTold = true
     },
   }
-  return { api, heard, decisions, breaks: (broken: boolean) => void (isBroken = broken) }
+  return {
+    ...{ api, heard, decisions },
+    breaks: (broken: boolean) => void (isBroken = broken),
+    /** Holds the decisions back until the returned function. */
+    holds() {
+      let release = () => {}
+      writing = new Promise((resolve) => (release = resolve))
+      return release
+    },
+  }
 }
 
 /** A service whose connections the test opens, cuts and feeds with recorded events. */
@@ -734,11 +745,7 @@ test('a reply after results that broke off is tried again with the same results'
   card.apply()
   await settled()
   const first = service.last().asked!
-  service.play('decided', 1, 4, answer)
-  service
-    .last()
-    .send({ kind: 'event', number: 5, data: '{"type":"error","errorText":"interrupted"}' })
-  service.last().send({ kind: 'event', number: 6, data: '[DONE]' })
+  breaksOff(service, answer)
   await settled()
   expect(store.turns.at(-1)).toMatchObject({ ending: 'interrupted', isApplied: true })
   store.retry()
@@ -750,6 +757,14 @@ test('a reply after results that broke off is tried again with the same results'
   await settled()
   expect(said({ store })).toEqual([[phrase, intro + 'Хорошо, учёл.', null]])
 })
+
+/** The reply to a decision ends in its middle. */
+function breaksOff(service: ReturnType<typeof createService>, answer: string) {
+  service.play('decided', 1, 4, answer)
+  const error = '{"type":"error","errorText":"interrupted"}'
+  service.last().send({ kind: 'event', number: 5, data: error })
+  service.last().send({ kind: 'event', number: 6, data: '[DONE]' })
+}
 
 /** A reply that ends on the given calls. */
 async function answersWithCalls(service: ReturnType<typeof createService>, ...inputs: unknown[]) {
@@ -838,4 +853,47 @@ test('nobody waits for a call of a stopped reply', async () => {
   expect(store.turns.at(-1)!.ending).toBe('stopped')
   expect(store.proposal(answer, 'call-1')).toBeNull()
   expect(service.connections).toHaveLength(1)
+})
+
+test('«Отменить» before another try is not told as applied, and stays to be told', async () => {
+  const { service, store, answer, card, stop } = await withCard()
+  card.apply()
+  await settled()
+  breaksOff(service, answer)
+  await settled()
+  card.undo()
+  await settled()
+  store.retry()
+  const cancelled = { call: 'call-1', output: { status: 'cancelled', closed_by_message: false } }
+  expect(service.last().asked!.results).toEqual([cancelled])
+  service.play('decided', 1, Infinity, answer)
+  await settled()
+  expect(service.functions.heard).toEqual(['call-1/1'])
+  expect(card.status).toBe('pending')
+  stop()
+})
+
+test('a message waits for the decision that is being kept', async () => {
+  const { service, store, card } = await withCard()
+  const release = service.functions.holds()
+  card.apply()
+  store.send('И ещё одно')
+  await settled()
+  expect(service.connections).toHaveLength(1)
+  release()
+  await settled()
+  expect(card.status).toBe('applied')
+  expect(service.last().asked).toMatchObject({
+    message: { text: 'И ещё одно' },
+    results: [{ output: { status: 'applied' } }],
+  })
+})
+
+test('a message does not go past a card that cannot be closed', async () => {
+  const { service, store, card } = await withCard()
+  service.functions.breaks(true)
+  store.send('И ещё одно')
+  await settled()
+  expect([store.draft, card.status, card.problem !== null]).toEqual(['И ещё одно', 'pending', true])
+  expect([service.connections.length, store.canSend]).toEqual([1, true])
 })

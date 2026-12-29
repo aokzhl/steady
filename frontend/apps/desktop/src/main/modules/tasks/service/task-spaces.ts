@@ -18,6 +18,7 @@ import {
   taskSchema,
   untilFirstLoad,
   type AccountFile,
+  type AssistantReads,
   type GuestImportStatus,
   type ActiveSession,
   type TaskDetails,
@@ -248,7 +249,7 @@ export function createTaskSpaces({
 
   return {
     /** The space of an account for the functions of the Assistant. */
-    ofAssistant: (owner: TaskOwner): ProposalCommands => open(owner),
+    ofAssistant: (owner: TaskOwner): AssistantReads & ProposalCommands => open(owner),
     /** Watches what the open screens of `request` show under the renderer's watch `id`. */
     watchSpace(
       owner: TaskOwner,

@@ -6,8 +6,8 @@ import { takesTasks, type ProjectListItem, type TaskProject } from '../model/pro
 import {
   changeProblems,
   draftOf,
+  mostProposed,
   proposalChangedProblem,
-  proposalStatus,
   readChange,
   type AcceptedChange,
   type CreatedTask,
@@ -25,15 +25,23 @@ export type AssignableCatalog = {
   labels: TaskLabel[]
 }
 
+/** What the Assistant reads of the tasks. */
+export type AssistantReads = {
+  /** What a new task can get now, which each request tells the model. */
+  readAssignable(): Promise<AssignableCatalog>
+}
+
 /** The Proposals of the Assistant (ADR-0016), each by the id `proposalId` gives it. */
 export type ProposalCommands = {
-  /** What a new task can get now, which the Assistant is told of. */
-  readAssignable(): Promise<AssignableCatalog>
-  /** What is wrong in a change the model proposes, in words for it; empty for a valid one. */
-  checkChange(change: ProposedChange): Promise<string[]>
+  /**
+   * What is wrong in the change of a Proposal, in words for the model; empty for a valid one. One found valid stays
+   * so: what happens to its project while the card waits is for the user to correct, not for the model.
+   */
+  checkChange(proposal: string, change: ProposedChange): Promise<string[]>
   /**
    * What is known of a Proposal here. `heard` is the result the service of the Assistant has, null while it
-   * waits for one: a decision made here that it has not heard of goes before it, and any other one after.
+   * waits for one: a decision made here that it has not heard of goes before it, and any other one after. One that
+   * another device has applied is applied here too as soon as its tasks have come.
    */
   readProposal(proposal: string, heard: ProposalResult | null): Promise<ProposalState>
   /**
@@ -54,6 +62,8 @@ export type ProposalCommands = {
   keepTold(proposal: string, version: number): Promise<void>
 }
 
+type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
+
 type ProposalPorts = {
   /** Refuses the commands of a closed space, and waits until it is open. */
   opened(): Promise<void>
@@ -70,7 +80,7 @@ type ProposalPorts = {
   ): Promise<unknown>
   /** A task as the space has it, and whether the user has worked with it; null without one. */
   readCreated(
-    tx: Transaction,
+    tx: Reading,
     task: string,
   ): Promise<{ created: CreatedTask; isDeleted: boolean; isTouched: boolean } | null>
   /** Whether the session of a time tool is of one of the tasks. */
@@ -78,6 +88,10 @@ type ProposalPorts = {
   /** Removes a task for good. */
   removeTask(tx: Transaction, task: string): Promise<void>
 }
+
+/** The ids of all the tasks a Proposal can create. */
+const proposedRows = (proposal: string) =>
+  Array.from({ length: mostProposed }, (_, index) => proposedTaskIds(proposal, index).task)
 
 type StoredProposal = { result: string | null; version: number; told: number }
 
@@ -109,7 +123,7 @@ export function openProposals({
   readCreated,
   isInSession,
   removeTask,
-}: ProposalPorts): ProposalCommands {
+}: ProposalPorts): AssistantReads & ProposalCommands {
   async function stored(tx: Pick<Transaction, 'getOptional'>, proposal: string) {
     const row = await tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [
       proposal,
@@ -122,12 +136,32 @@ export function openProposals({
     }
     return state
   }
+  /** The tasks of a Proposal that are there, whoever has applied it. */
+  async function createdOf(tx: Reading, proposal: string): Promise<CreatedTask[]> {
+    const ids = proposedRows(proposal)
+    const there = await tx.getAll<{ id: string }>(
+      'SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+      [JSON.stringify(ids)],
+    )
+    const known = new Set(there.map(({ id }) => id))
+    const tasks: CreatedTask[] = []
+    for (const id of ids) {
+      const task = known.has(id) ? await readCreated(tx, id) : null
+      if (task) tasks.push(task.created)
+    }
+    return tasks
+  }
   async function stateOf(
-    tx: Pick<Transaction, 'getOptional'>,
+    tx: Reading,
     proposal: string,
     heard: ProposalResult | null,
   ): Promise<ProposalState> {
     const own = await stored(tx, proposal)
+    if (heard === null && !own?.version) {
+      const tasks = await createdOf(tx, proposal)
+      if (tasks.length > 0)
+        return { result: { status: 'applied', tasks }, version: 0, isTold: false }
+    }
     if (own && (!own.isTold || heard === null)) return own
     return { result: heard, version: own?.version ?? 0, isTold: true }
   }
@@ -160,9 +194,15 @@ export function openProposals({
       const { projects, labels } = await read(readChoices)
       return { projects: projects.filter(takesTasks), labels }
     },
-    async checkChange(change) {
+    async checkChange(proposal, change) {
       await opened()
-      return changeProblems(change, await read(readChoices))
+      return write(async (tx) => {
+        if (await stored(tx, proposal)) return []
+        const problems = changeProblems(change, await readChoices(tx))
+        if (problems.length === 0)
+          await tx.execute('INSERT INTO proposals (id, version, told) VALUES (?, 0, 0)', [proposal])
+        return problems
+      })
     },
     async readProposal(proposal, heard) {
       await opened()
@@ -185,8 +225,8 @@ export function openProposals({
     async declineProposal(proposal, { byMessage }) {
       await opened()
       return write(async (tx) => {
-        const own = await stored(tx, proposal)
-        if (own?.result) return own
+        const state = await stateOf(tx, proposal, null)
+        if (state.result) return state
         return decide(tx, proposal, { status: 'cancelled', closed_by_message: byMessage })
       })
     },
@@ -194,12 +234,9 @@ export function openProposals({
       await opened()
       return write(async (tx): Promise<ProposalAnswer> => {
         const state = await stateOf(tx, proposal, heard)
-        if (proposalStatus(state) !== 'applied' || state.result?.status !== 'applied')
-          return { state }
-        const ours = new Set(
-          Array.from({ length: 50 }, (_, index) => proposedTaskIds(proposal, index).task),
-        )
-        const tasks = state.result.tasks.filter(({ id }) => ours.has(id))
+        if (state.result?.status !== 'applied') return { state }
+        const ours = proposedRows(proposal)
+        const tasks = state.result.tasks.filter(({ id }) => ours.includes(id))
         const rows = tasks.flatMap(({ id, subtasks }) => [id, ...subtasks.map((each) => each.id)])
         if (await isInSession(tx, rows)) return { problem: sessionOwnerProblem }
         for (const task of tasks) {

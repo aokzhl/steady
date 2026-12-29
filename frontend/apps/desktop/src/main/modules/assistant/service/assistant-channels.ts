@@ -8,6 +8,7 @@ import {
   type ReplyUpdate,
 } from '@steady/stores/assistant-api'
 import type { AcceptedChange, Repeat } from '@steady/task-sync'
+import { mostProposed } from '@steady/task-sync/proposal'
 import { z } from 'zod'
 import {
   decideProposalChannel,
@@ -55,14 +56,24 @@ const repeat: z.ZodType<Repeat> = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('days'), days: z.array(z.int()).max(7) }),
 ])
 const acceptedTask = z.strictObject({
-  ...{ index: z.int().min(0).max(49), title: z.string(), project: id.nullable() },
+  ...{
+    index: z
+      .int()
+      .min(0)
+      .max(mostProposed - 1),
+    title: z.string(),
+    project: id.nullable(),
+  },
   ...{ day: z.iso.date().nullable(), time: z.string().nullable(), labels: z.array(id) },
   ...{ repeat: repeat.nullable(), subtasks: z.array(z.string()) },
 } satisfies Record<keyof AcceptedChange['tasks'][number], z.ZodType>)
 const decision: z.ZodType<ProposalDecision> = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('apply'),
-    change: z.strictObject({ kind: z.literal('create'), tasks: z.array(acceptedTask).max(50) }),
+    change: z.strictObject({
+      kind: z.literal('create'),
+      tasks: z.array(acceptedTask).max(mostProposed),
+    }),
   }),
   z.strictObject({ kind: z.literal('decline'), byMessage: z.boolean() }),
   z.strictObject({ kind: z.literal('undo') }),

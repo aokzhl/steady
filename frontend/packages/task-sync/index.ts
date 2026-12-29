@@ -46,7 +46,7 @@ export type {
   ProposedChange,
   ProposedTask,
 } from './model/proposal.ts'
-export type { AssignableCatalog, ProposalCommands } from './service/proposals.ts'
+export type { AssignableCatalog, AssistantReads, ProposalCommands } from './service/proposals.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'
