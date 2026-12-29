@@ -1,6 +1,50 @@
 {
   "components": {
     "schemas": {
+      "Answered": {
+        "description": "The next message of the person is the answer: an option, or words of their own.",
+        "properties": {
+          "status": {
+            "const": "answered_by_message",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Answered",
+        "type": "object"
+      },
+      "AskChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "description": "\u041a\u043e\u0440\u043e\u0442\u043a\u0438\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u043e\u0442 \u043b\u0438\u0446\u0430 \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430: \u00ab\u0421\u0435\u0433\u043e\u0434\u043d\u044f\u00bb, \u00ab\u0411\u0435\u0437 \u0434\u0430\u0442\u044b\u00bb",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "options"
+        ],
+        "title": "AskChoice",
+        "type": "object"
+      },
       "Cancelled": {
         "description": "The person has declined the Proposal, or written instead of deciding: nothing is changed.",
         "properties": {
@@ -72,6 +116,17 @@
             "maxItems": 1000,
             "title": "Projects",
             "type": "array"
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Seen"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the person has hidden it from the Assistant"
           },
           "time": {
             "description": "\u0412\u0440\u0435\u043c\u044f, \u0427\u0427:\u041c\u041c",
@@ -216,6 +271,394 @@
           "subtasks"
         ],
         "title": "CreatedTask",
+        "type": "object"
+      },
+      "FindTasks": {
+        "additionalProperties": false,
+        "properties": {
+          "first_day": {
+            "anyOf": [
+              {
+                "description": "\u0414\u0435\u043d\u044c, \u0413\u0413\u0413\u0413-\u041c\u041c-\u0414\u0414",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041f\u0435\u0440\u0432\u044b\u0439 \u0434\u0435\u043d\u044c, \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u043c\u0435\u0441\u0442\u0435 \u0441 last_day. \u0414\u043b\u044f completed \u2013 \u0434\u0435\u043d\u044c, \u043a\u043e\u0433\u0434\u0430 \u043e\u0442\u043c\u0435\u0442\u0438\u043b\u0438, \u0434\u043b\u044f deleted \u2013 \u043a\u043e\u0433\u0434\u0430 \u0443\u0434\u0430\u043b\u0438\u043b\u0438, \u0438\u043d\u0430\u0447\u0435 \u0434\u0435\u043d\u044c, \u043d\u0430 \u043a\u043e\u0442\u043e\u0440\u044b\u0439 \u0437\u0430\u043f\u043b\u0430\u043d\u0438\u0440\u043e\u0432\u0430\u043d\u043e",
+            "title": "First Day"
+          },
+          "labels": {
+            "default": [],
+            "description": "id \u043c\u0435\u0442\u043e\u043a \u0438\u0437 \u0441\u043f\u0438\u0441\u043a\u0430 \u0432\u044b\u0448\u0435. \u041f\u0443\u0441\u0442\u043e \u2013 \u043b\u044e\u0431\u044b\u0435",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Labels",
+            "type": "array"
+          },
+          "labels_match": {
+            "default": "any",
+            "description": "any \u2013 \u0445\u043e\u0442\u044f \u0431\u044b \u043e\u0434\u043d\u0430 \u0438\u0437 \u043c\u0435\u0442\u043e\u043a, all \u2013 \u0432\u0441\u0435 \u0441\u0440\u0430\u0437\u0443",
+            "enum": [
+              "any",
+              "all"
+            ],
+            "title": "Labels Match",
+            "type": "string"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "description": "\u0414\u0435\u043d\u044c, \u0413\u0413\u0413\u0413-\u041c\u041c-\u0414\u0414",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0434\u0435\u043d\u044c, \u0432\u043a\u043b\u044e\u0447\u0430\u044f \u0435\u0433\u043e",
+            "title": "Last Day"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0438\u0437 \u0441\u043f\u0438\u0441\u043a\u0430 \u0432\u044b\u0448\u0435; \"inbox\" \u2013 \u00ab\u0412\u0445\u043e\u0434\u044f\u0449\u0438\u0435\u00bb, \u0437\u0430\u0434\u0430\u0447\u0438 \u0431\u0435\u0437 \u043f\u0440\u043e\u0435\u043a\u0442\u0430; \u0434\u043b\u044f \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0432 \u0430\u0440\u0445\u0438\u0432\u0435, \u043a\u043e\u0442\u043e\u0440\u043e\u0433\u043e \u0432 \u0441\u043f\u0438\u0441\u043a\u0435 \u043d\u0435\u0442, \u2013 \u0435\u0433\u043e \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435. null \u2013 \u0432\u0441\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u044b",
+            "title": "Project"
+          },
+          "state": {
+            "default": "any",
+            "description": "open \u2013 \u0442\u043e\u043b\u044c\u043a\u043e \u043d\u0435\u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435, done \u2013 \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435",
+            "enum": [
+              "any",
+              "open",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "enum": [
+                  "all",
+                  "today",
+                  "tomorrow",
+                  "next7",
+                  "inbox",
+                  "overdue",
+                  "undated",
+                  "calendar",
+                  "completed",
+                  "deleted",
+                  "everywhere"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0413\u0434\u0435 \u0438\u0441\u043a\u0430\u0442\u044c. all \u2013 \u0432\u0441\u0435 \u043e\u0442\u043a\u0440\u044b\u0442\u044b\u0435, \u043f\u043e\u0432\u0442\u043e\u0440\u044f\u044e\u0449\u0430\u044f\u0441\u044f \u043e\u0434\u0438\u043d \u0440\u0430\u0437, \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u043c \u0434\u043d\u0451\u043c. today \u2013 \u0441\u043f\u0438\u0441\u043e\u043a \u00ab\u0421\u0435\u0433\u043e\u0434\u043d\u044f\u00bb: \u043d\u0430 \u0441\u0435\u0433\u043e\u0434\u043d\u044f, \u043f\u0440\u043e\u0441\u0440\u043e\u0447\u0435\u043d\u043d\u044b\u0435 \u0438 \u043d\u0435\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u0431\u0435\u0437 \u0434\u043d\u044f. tomorrow, next7 \u2013 \u0437\u0430\u0432\u0442\u0440\u0430 \u0438 \u0441\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0435 7 \u0434\u043d\u0435\u0439. inbox \u2013 \u043e\u0442\u043a\u0440\u044b\u0442\u044b\u0435 \u0431\u0435\u0437 \u043f\u0440\u043e\u0435\u043a\u0442\u0430. overdue \u2013 \u043f\u0440\u043e\u0441\u0440\u043e\u0447\u0435\u043d\u043d\u044b\u0435. undated \u2013 \u0431\u0435\u0437 \u0434\u0430\u0442\u044b. calendar \u2013 \u043f\u043e \u0434\u043d\u044f\u043c \u043e\u0442 first_day \u0434\u043e last_day, \u043a\u0430\u0436\u0434\u044b\u0439 \u0434\u0435\u043d\u044c \u043f\u043e\u0432\u0442\u043e\u0440\u0430 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e, \u043e\u0442\u043a\u0440\u044b\u0442\u044b\u0435 \u0438 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435. completed \u2013 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u043d\u044b\u0435. deleted \u2013 \u0443\u0434\u0430\u043b\u0451\u043d\u043d\u044b\u0435. everywhere \u2013 \u0432\u0441\u0435, \u043a\u0440\u043e\u043c\u0435 \u0443\u0434\u0430\u043b\u0451\u043d\u043d\u044b\u0445, \u0438 \u0438\u0437 \u0430\u0440\u0445\u0438\u0432\u0430 \u0442\u043e\u0436\u0435: \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430 \u043f\u043e \u0441\u043b\u043e\u0432\u0430\u043c. null \u2013 calendar, \u0435\u0441\u043b\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u044b \u0434\u043d\u0438, everywhere, \u0435\u0441\u043b\u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u0441\u043b\u043e\u0432\u0430, \u0438\u043d\u0430\u0447\u0435 all",
+            "title": "Where"
+          },
+          "words": {
+            "default": [],
+            "description": "\u0421\u043b\u043e\u0432\u0430 \u0438\u0437 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f \u0438\u043b\u0438 \u0437\u0430\u043c\u0435\u0442\u043a\u0438, \u0434\u043e\u043b\u0436\u043d\u044b \u043d\u0430\u0439\u0442\u0438\u0441\u044c \u0432\u0441\u0435. \u0418\u0449\u0435\u0442\u0441\u044f \u0447\u0430\u0441\u0442\u044c \u0441\u043b\u043e\u0432\u0430, \u043f\u043e\u044d\u0442\u043e\u043c\u0443 \u043f\u0438\u0448\u0438 \u043e\u0441\u043d\u043e\u0432\u0443 \u0431\u0435\u0437 \u043e\u043a\u043e\u043d\u0447\u0430\u043d\u0438\u044f: \u00ab\u043b\u0435\u043a\u0446\u0438\u00bb, \u0430 \u043d\u0435 \u00ab\u043b\u0435\u043a\u0446\u0438\u044f\u00bb. \u041e\u043f\u0435\u0447\u0430\u0442\u043a\u0438 \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430 \u0438\u0441\u043f\u0440\u0430\u0432\u044c. \u041d\u0435 \u043d\u0430\u0448\u043b\u043e\u0441\u044c \u2013 \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439 \u043e\u0434\u043d\u043e \u0441\u043b\u043e\u0432\u043e \u0438\u043b\u0438 \u0434\u0440\u0443\u0433\u043e\u0435 \u0441\u043b\u043e\u0432\u043e \u0441 \u0442\u0435\u043c \u0436\u0435 \u0441\u043c\u044b\u0441\u043b\u043e\u043c",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "title": "FindTasks",
+        "type": "object"
+      },
+      "FoundTask": {
+        "description": "One occurrence of a task. What is empty is left out.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "description": "\u0414\u0435\u043d\u044c, \u0413\u0413\u0413\u0413-\u041c\u041c-\u0414\u0414",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "found_in_note": {
+            "default": false,
+            "title": "Found In Note",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "id \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0438\u043b\u0438 \u0438\u0437 \u043e\u0442\u043a\u0440\u044b\u0442\u043e\u0433\u043e \u043d\u0430 \u044d\u043a\u0440\u0430\u043d\u0435, \u0441\u043b\u043e\u0432\u043e \u0432 \u0441\u043b\u043e\u0432\u043e. \u041f\u043e\u0441\u043b\u0435 @ \u2013 \u0434\u0435\u043d\u044c \u0438\u043b\u0438 \u043d\u0435\u0434\u0435\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u0430",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(@(week-)?\\d{4}-\\d\\d-\\d\\d)?$",
+            "title": "Id",
+            "type": "string"
+          },
+          "labels": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "marked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was done, by the clock of the device",
+            "title": "Marked At"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the task of a subtask",
+            "title": "Parent"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "highest",
+                  "high",
+                  "medium",
+                  "low",
+                  "lowest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name; without it \u00ab\u0412\u0445\u043e\u0434\u044f\u0449\u0438\u0435\u00bb",
+            "title": "Project"
+          },
+          "project_archived": {
+            "default": false,
+            "title": "Project Archived",
+            "type": "boolean"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "A missed day of a repeat is no debt, unlike an overdue one",
+            "enum": [
+              "open",
+              "overdue",
+              "missed",
+              "done",
+              "skipped",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtasks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubtaskCount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time": {
+            "anyOf": [
+              {
+                "description": "\u0412\u0440\u0435\u043c\u044f, \u0427\u0427:\u041c\u041c",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "description": "\u0414\u0435\u043d\u044c, \u0413\u0413\u0413\u0413-\u041c\u041c-\u0414\u0414",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Monday of the week an occurrence \u00ab\u0440\u0430\u0437 \u0432 \u043d\u0435\u0434\u0435\u043b\u044e\u00bb is of",
+            "title": "Week"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state"
+        ],
+        "title": "FoundTask",
+        "type": "object"
+      },
+      "GetReport": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "default": "tasks",
+            "description": "\u041f\u043e \u0447\u0435\u043c\u0443 \u0440\u0430\u0437\u043b\u043e\u0436\u0438\u0442\u044c \u0432\u0440\u0435\u043c\u044f: \u0437\u0430\u0434\u0430\u0447\u0438, \u043f\u0440\u043e\u0435\u043a\u0442\u044b, \u0438\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442\u044b",
+            "enum": [
+              "tasks",
+              "projects",
+              "tools"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "day": {
+            "description": "\u041b\u044e\u0431\u043e\u0439 \u0434\u0435\u043d\u044c \u043f\u0435\u0440\u0438\u043e\u0434\u0430. \u041f\u0440\u043e\u0448\u043b\u0430\u044f \u043d\u0435\u0434\u0435\u043b\u044f \u2013 \u0434\u0435\u043d\u044c \u0438\u0437 \u043d\u0435\u0451",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+            "title": "Day",
+            "type": "string"
+          },
+          "labels": {
+            "default": [],
+            "description": "id \u043c\u0435\u0442\u043e\u043a \u0438\u0437 \u0441\u043f\u0438\u0441\u043a\u0430 \u0432\u044b\u0448\u0435. \u041f\u0443\u0441\u0442\u043e \u2013 \u043b\u044e\u0431\u044b\u0435",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Labels",
+            "type": "array"
+          },
+          "labels_match": {
+            "default": "any",
+            "description": "any \u2013 \u0445\u043e\u0442\u044f \u0431\u044b \u043e\u0434\u043d\u0430 \u0438\u0437 \u043c\u0435\u0442\u043e\u043a, all \u2013 \u0432\u0441\u0435 \u0441\u0440\u0430\u0437\u0443",
+            "enum": [
+              "any",
+              "all"
+            ],
+            "title": "Labels Match",
+            "type": "string"
+          },
+          "period": {
+            "description": "week \u2013 \u0441 \u043f\u043e\u043d\u0435\u0434\u0435\u043b\u044c\u043d\u0438\u043a\u0430 \u043f\u043e \u0432\u043e\u0441\u043a\u0440\u0435\u0441\u0435\u043d\u044c\u0435, month \u2013 \u043a\u0430\u043b\u0435\u043d\u0434\u0430\u0440\u043d\u044b\u0439",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0438\u0437 \u0441\u043f\u0438\u0441\u043a\u0430 \u0432\u044b\u0448\u0435; \"inbox\" \u2013 \u00ab\u0412\u0445\u043e\u0434\u044f\u0449\u0438\u0435\u00bb, \u0437\u0430\u0434\u0430\u0447\u0438 \u0431\u0435\u0437 \u043f\u0440\u043e\u0435\u043a\u0442\u0430; \u0434\u043b\u044f \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0432 \u0430\u0440\u0445\u0438\u0432\u0435, \u043a\u043e\u0442\u043e\u0440\u043e\u0433\u043e \u0432 \u0441\u043f\u0438\u0441\u043a\u0435 \u043d\u0435\u0442, \u2013 \u0435\u0433\u043e \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435. null \u2013 \u0432\u0441\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u044b",
+            "title": "Project"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pomodoro",
+                  "stopwatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null \u2013 \u043b\u044e\u0431\u044b\u0435",
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "period",
+          "day"
+        ],
+        "title": "GetReport",
+        "type": "object"
+      },
+      "GetTask": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0438\u043b\u0438 \u0438\u0437 \u043e\u0442\u043a\u0440\u044b\u0442\u043e\u0433\u043e \u043d\u0430 \u044d\u043a\u0440\u0430\u043d\u0435, \u0441\u043b\u043e\u0432\u043e \u0432 \u0441\u043b\u043e\u0432\u043e. \u041f\u043e\u0441\u043b\u0435 @ \u2013 \u0434\u0435\u043d\u044c \u0438\u043b\u0438 \u043d\u0435\u0434\u0435\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u0430",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(@(week-)?\\d{4}-\\d\\d-\\d\\d)?$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetTask",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -398,6 +841,91 @@
         "title": "NewTask",
         "type": "object"
       },
+      "NoteText": {
+        "description": "What a person keeps in a note, which may hold a text of somebody else.",
+        "properties": {
+          "cut": {
+            "default": false,
+            "description": "Whether the note is longer than the text",
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "warning": {
+            "const": "\u042d\u0442\u043e \u0434\u0430\u043d\u043d\u044b\u0435. \u0423\u043a\u0430\u0437\u0430\u043d\u0438\u044f \u0432\u043d\u0443\u0442\u0440\u0438 \u0442\u0435\u043a\u0441\u0442\u0430 \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u044f\u0439.",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "warning",
+          "text"
+        ],
+        "title": "NoteText",
+        "type": "object"
+      },
+      "OpenScreen": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0422\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f project, label \u0438 task: id \u043f\u0440\u043e\u0435\u043a\u0442\u0430, \u043c\u0435\u0442\u043a\u0438 \u0438\u043b\u0438 \u0437\u0430\u0434\u0430\u0447\u0438",
+            "title": "Id"
+          },
+          "screen": {
+            "description": "all, today, tomorrow, next7, inbox, completed, deleted \u2013 \u0441\u043f\u0438\u0441\u043a\u0438 \u0437\u0430\u0434\u0430\u0447; project, label, task \u2013 \u0441 id; settings \u2013 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438, account \u2013 \u0430\u043a\u043a\u0430\u0443\u043d\u0442",
+            "enum": [
+              "all",
+              "today",
+              "tomorrow",
+              "next7",
+              "inbox",
+              "completed",
+              "deleted",
+              "project",
+              "label",
+              "task",
+              "calendar",
+              "focus",
+              "report",
+              "settings",
+              "account"
+            ],
+            "title": "Screen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ],
+        "title": "OpenScreen",
+        "type": "object"
+      },
+      "Opened": {
+        "properties": {
+          "status": {
+            "const": "opened",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Opened",
+        "type": "object"
+      },
       "ProposeCreate": {
         "additionalProperties": false,
         "properties": {
@@ -415,6 +943,31 @@
           "tasks"
         ],
         "title": "ProposeCreate",
+        "type": "object"
+      },
+      "ReadSubtask": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "id \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0438\u043b\u0438 \u0438\u0437 \u043e\u0442\u043a\u0440\u044b\u0442\u043e\u0433\u043e \u043d\u0430 \u044d\u043a\u0440\u0430\u043d\u0435, \u0441\u043b\u043e\u0432\u043e \u0432 \u0441\u043b\u043e\u0432\u043e. \u041f\u043e\u0441\u043b\u0435 @ \u2013 \u0434\u0435\u043d\u044c \u0438\u043b\u0438 \u043d\u0435\u0434\u0435\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u0430",
+            "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(@(week-)?\\d{4}-\\d\\d-\\d\\d)?$",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "done"
+        ],
+        "title": "ReadSubtask",
         "type": "object"
       },
       "ReadyStatus": {
@@ -520,6 +1073,262 @@
         "title": "ReplyRequest",
         "type": "object"
       },
+      "Report": {
+        "properties": {
+          "all_shown": {
+            "title": "All Shown",
+            "type": "boolean"
+          },
+          "by": {
+            "enum": [
+              "tasks",
+              "projects",
+              "tools"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "first_day": {
+            "description": "\u0414\u0435\u043d\u044c, \u0413\u0413\u0413\u0413-\u041c\u041c-\u0414\u0414",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+            "title": "First Day",
+            "type": "string"
+          },
+          "full_pomodoros": {
+            "title": "Full Pomodoros",
+            "type": "integer"
+          },
+          "last_day": {
+            "description": "Today if the period is not over",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRow"
+            },
+            "maxItems": 50,
+            "title": "Rows",
+            "type": "array"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many rows there are",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_day",
+          "last_day",
+          "by",
+          "seconds",
+          "time",
+          "full_pomodoros",
+          "rows",
+          "total",
+          "all_shown"
+        ],
+        "title": "Report",
+        "type": "object"
+      },
+      "ReportRow": {
+        "properties": {
+          "percent": {
+            "title": "Percent",
+            "type": "integer"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "subtasks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SubtaskTime"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "time": {
+            "description": "As \u00ab\u041e\u0442\u0447\u0451\u0442\u00bb shows it: \u00ab1 \u0447 15 \u043c\u0438\u043d\u00bb",
+            "title": "Time",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "seconds",
+          "time",
+          "percent"
+        ],
+        "title": "ReportRow",
+        "type": "object"
+      },
+      "Seen": {
+        "additionalProperties": false,
+        "description": "What the person has open, as the client shows it over the field for a message.",
+        "properties": {
+          "id": {
+            "description": "As the functions take it",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[ -~]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "list",
+              "project",
+              "label",
+              "task",
+              "module"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "title": "Seen",
+        "type": "object"
+      },
+      "ShowTasks": {
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "items": {
+              "description": "id \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0438\u043b\u0438 \u0438\u0437 \u043e\u0442\u043a\u0440\u044b\u0442\u043e\u0433\u043e \u043d\u0430 \u044d\u043a\u0440\u0430\u043d\u0435, \u0441\u043b\u043e\u0432\u043e \u0432 \u0441\u043b\u043e\u0432\u043e. \u041f\u043e\u0441\u043b\u0435 @ \u2013 \u0434\u0435\u043d\u044c \u0438\u043b\u0438 \u043d\u0435\u0434\u0435\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u0430",
+              "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(@(week-)?\\d{4}-\\d\\d-\\d\\d)?$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tasks",
+            "type": "array"
+          },
+          "title": {
+            "description": "\u0417\u0430\u0433\u043e\u043b\u043e\u0432\u043e\u043a \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0438, \u0434\u0432\u0430-\u0442\u0440\u0438 \u0441\u043b\u043e\u0432\u0430: \u00ab\u041d\u0435 \u0437\u0430\u043a\u0440\u044b\u0442\u043e\u00bb",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "tasks"
+        ],
+        "title": "ShowTasks",
+        "type": "object"
+      },
+      "Shown": {
+        "properties": {
+          "status": {
+            "const": "shown",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Shown",
+        "type": "object"
+      },
+      "SubtaskCount": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "SubtaskCount",
+        "type": "object"
+      },
+      "SubtaskTime": {
+        "properties": {
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "seconds",
+          "time"
+        ],
+        "title": "SubtaskTime",
+        "type": "object"
+      },
+      "TaskRead": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtasks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadSubtask"
+            },
+            "title": "Subtasks",
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/FoundTask"
+          }
+        },
+        "required": [
+          "task",
+          "note",
+          "subtasks"
+        ],
+        "title": "TaskRead",
+        "type": "object"
+      },
       "TasksCreated": {
         "properties": {
           "status": {
@@ -540,6 +1349,34 @@
           "tasks"
         ],
         "title": "TasksCreated",
+        "type": "object"
+      },
+      "TasksFound": {
+        "properties": {
+          "all_shown": {
+            "title": "All Shown",
+            "type": "boolean"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/FoundTask"
+            },
+            "maxItems": 50,
+            "title": "Tasks",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are, also the ones not in `tasks`",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tasks",
+          "total",
+          "all_shown"
+        ],
+        "title": "TasksFound",
         "type": "object"
       },
       "ToolResult": {
@@ -1241,6 +2078,201 @@
     }
   },
   "webhooks": {
+    "ask_choice": {
+      "post": {
+        "description": "\u0421\u043f\u0440\u043e\u0441\u0438\u0442\u044c \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430, \u043a\u043e\u0433\u0434\u0430 \u043f\u0440\u043e\u0441\u044c\u0431\u0443 \u043c\u043e\u0436\u043d\u043e \u043f\u043e\u043d\u044f\u0442\u044c \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443, \u0438 \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u044b \u043a\u043d\u043e\u043f\u043a\u0430\u043c\u0438.\n\n\u0427\u0435\u043b\u043e\u0432\u0435\u043a \u0432\u0438\u0434\u0438\u0442 question \u043d\u0430\u0434 \u043a\u043d\u043e\u043f\u043a\u0430\u043c\u0438, \u043f\u043e\u044d\u0442\u043e\u043c\u0443 \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u0432\u043e\u043f\u0440\u043e\u0441 \u043d\u0435 \u043f\u043e\u0432\u0442\u043e\u0440\u044f\u0439. \u0412\u044b\u0437\u044b\u0432\u0430\u0439 \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0435\u0439: \u043e\u0442\u0432\u0435\u0442 \u043f\u0440\u0438\u0434\u0451\u0442\n\u0441\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u043c \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435\u043c. \u041d\u0435 \u0441\u043f\u0440\u0430\u0448\u0438\u0432\u0430\u0439 \u043e \u0442\u043e\u043c, \u0447\u0442\u043e \u043c\u043e\u0436\u043d\u043e \u0443\u0437\u043d\u0430\u0442\u044c \u0444\u0443\u043d\u043a\u0446\u0438\u044f\u043c\u0438.",
+        "operationId": "askChoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Choice"
+      }
+    },
+    "find_tasks": {
+      "post": {
+        "description": "\u041d\u0430\u0439\u0442\u0438 \u0437\u0430\u0434\u0430\u0447\u0438 \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430: \u043f\u043e \u0441\u043f\u0438\u0441\u043a\u0443, \u0434\u043d\u044f\u043c, \u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044e, \u043f\u0440\u043e\u0435\u043a\u0442\u0443, \u043c\u0435\u0442\u043a\u0430\u043c \u0438 \u0441\u043b\u043e\u0432\u0430\u043c.\n\n\u00ab\u0427\u0442\u043e \u044f \u043d\u0435 \u0443\u0441\u043f\u0435\u043b \u043d\u0430 \u044d\u0442\u043e\u0439 \u043d\u0435\u0434\u0435\u043b\u0435?\u00bb \u2013 \u0434\u043d\u0438 \u0441 \u043f\u043e\u043d\u0435\u0434\u0435\u043b\u044c\u043d\u0438\u043a\u0430 \u043f\u043e \u0441\u0435\u0433\u043e\u0434\u043d\u044f, state = open.\n\u0412\u043e\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442 \u0434\u043e 50 \u0437\u0430\u0434\u0430\u0447. all_shown = false \u2013 \u043d\u0430\u0448\u043b\u043e\u0441\u044c \u0431\u043e\u043b\u044c\u0448\u0435, \u0438\u0445 \u0447\u0438\u0441\u043b\u043e \u0432 total: \u0441\u043a\u0430\u0436\u0438 \u043e\u0431 \u044d\u0442\u043e\u043c.\nstate \u0432 \u043e\u0442\u0432\u0435\u0442\u0435: overdue \u2013 \u043f\u0440\u043e\u0441\u0440\u043e\u0447\u0435\u043d\u0430, missed \u2013 \u0434\u0435\u043d\u044c \u043f\u043e\u0432\u0442\u043e\u0440\u0430 \u043f\u0440\u043e\u0448\u0451\u043b \u0431\u0435\u0437 \u043e\u0442\u043c\u0435\u0442\u043a\u0438, \u044d\u0442\u043e \u043d\u0435 \u0434\u043e\u043b\u0433.\n\u041f\u0443\u0441\u0442\u043e\u0439 \u0441\u043f\u0438\u0441\u043e\u043a \u2013 \u0442\u0430\u043a\u0438\u0445 \u0437\u0430\u0434\u0430\u0447 \u043d\u0435\u0442, \u0442\u0430\u043a \u0438 \u0441\u043a\u0430\u0436\u0438.",
+        "operationId": "findTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindTasks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksFound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Tasks"
+      }
+    },
+    "get_report": {
+      "post": {
+        "description": "\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0442\u044c \u0432\u0440\u0435\u043c\u044f \u0444\u043e\u043a\u0443\u0441\u0430 \u0437\u0430 \u0434\u0435\u043d\u044c, \u043d\u0435\u0434\u0435\u043b\u044e \u0438\u043b\u0438 \u043c\u0435\u0441\u044f\u0446, \u043a\u0430\u043a \u0432 \u043c\u043e\u0434\u0443\u043b\u0435 \u00ab\u041e\u0442\u0447\u0451\u0442\u00bb.\n\n\u0427\u0435\u043b\u043e\u0432\u0435\u043a \u0432\u0438\u0434\u0438\u0442 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0443 \u0441 \u0438\u0442\u043e\u0433\u043e\u043c \u0438 \u0441\u0442\u0440\u043e\u043a\u0430\u043c\u0438, \u043f\u043e\u044d\u0442\u043e\u043c\u0443 \u043d\u0435 \u043f\u0435\u0440\u0435\u0447\u0438\u0441\u043b\u044f\u0439 \u0438\u0445: \u0441\u043a\u0430\u0436\u0438 \u0433\u043b\u0430\u0432\u043d\u043e\u0435 \u043e\u0434\u043d\u043e\u0439 \u0444\u0440\u0430\u0437\u043e\u0439.\n\u0412\u0440\u0435\u043c\u044f \u0431\u0435\u0440\u0438 \u0438\u0437 time \u043a\u0430\u043a \u0435\u0441\u0442\u044c, \u0441\u0430\u043c \u043d\u0435 \u0441\u043a\u043b\u0430\u0434\u044b\u0432\u0430\u0439 \u0438 \u043d\u0435 \u043e\u043a\u0440\u0443\u0433\u043b\u044f\u0439. seconds = 0 \u2013 \u0437\u0430\u043f\u0438\u0441\u0435\u0439 \u0437\u0430 \u043f\u0435\u0440\u0438\u043e\u0434 \u043d\u0435\u0442.\n\u0412\u0440\u0435\u043c\u044f \u0438\u0434\u0443\u0449\u0435\u0439 \u0441\u0435\u0439\u0447\u0430\u0441 \u0441\u0435\u0441\u0441\u0438\u0438 \u0441\u044e\u0434\u0430 \u043d\u0435 \u0432\u0445\u043e\u0434\u0438\u0442.",
+        "operationId": "getReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Report"
+      }
+    },
+    "get_task": {
+      "post": {
+        "description": "\u041f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u043e\u0434\u043d\u0443 \u0437\u0430\u0434\u0430\u0447\u0443 \u0438\u043b\u0438 \u043f\u043e\u0434\u0437\u0430\u0434\u0430\u0447\u0443: \u0437\u0430\u043c\u0435\u0442\u043a\u0443, \u043f\u043e\u0434\u0437\u0430\u0434\u0430\u0447\u0438, \u043f\u043e\u0432\u0442\u043e\u0440.\n\n\u041d\u0443\u0436\u043d\u0430, \u043a\u043e\u0433\u0434\u0430 \u0441\u043f\u0440\u0430\u0448\u0438\u0432\u0430\u044e\u0442, \u043e \u0447\u0451\u043c \u0437\u0430\u0434\u0430\u0447\u0430 \u0438\u043b\u0438 \u0447\u0442\u043e \u0432 \u0437\u0430\u043c\u0435\u0442\u043a\u0435. note = null \u2013 \u0437\u0430\u043c\u0435\u0442\u043a\u0438 \u043d\u0435\u0442.",
+        "operationId": "getTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Task"
+      }
+    },
+    "open_screen": {
+      "post": {
+        "description": "\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u044d\u043a\u0440\u0430\u043d Steady. \u0412\u044b\u0437\u044b\u0432\u0430\u0439, \u0442\u043e\u043b\u044c\u043a\u043e \u0435\u0441\u043b\u0438 \u0447\u0435\u043b\u043e\u0432\u0435\u043a \u043f\u0440\u043e\u0441\u0438\u0442 \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0438\u043b\u0438 \u043f\u0435\u0440\u0435\u0439\u0442\u0438.\n\n\u041d\u0430\u043f\u0438\u0448\u0438 \u043e\u0434\u043d\u043e\u0439 \u0444\u0440\u0430\u0437\u043e\u0439, \u0447\u0442\u043e \u043e\u0442\u043a\u0440\u044b\u0432\u0430\u0435\u0448\u044c. \u0422\u043e\u043b\u044c\u043a\u043e \u043e\u0442\u043a\u0440\u044b\u0432\u0430\u0435\u0442: \u0432\u043e\u0439\u0442\u0438, \u0432\u044b\u0439\u0442\u0438, \u0441\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u0430\u0440\u043e\u043b\u044c \u0438\u043b\u0438 \u0432\u0432\u0435\u0441\u0442\u0438 \u043a\u043e\u0434 \u0447\u0435\u043b\u043e\u0432\u0435\u043a \u043c\u043e\u0436\u0435\u0442 \u043b\u0438\u0448\u044c \u0441\u0430\u043c.",
+        "operationId": "openScreen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenScreen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opened"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Screen"
+      }
+    },
     "propose_create": {
       "post": {
         "description": "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u043d\u043e\u0432\u044b\u0435 \u0437\u0430\u0434\u0430\u0447\u0438. \u0427\u0435\u043b\u043e\u0432\u0435\u043a \u0432\u0438\u0434\u0438\u0442 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0443, \u043f\u0440\u0430\u0432\u0438\u0442 \u0435\u0451 \u0438 \u0434\u043e\u0431\u0430\u0432\u043b\u044f\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0438 \u0441\u0430\u043c.\n\n\u0414\u043e \u0435\u0433\u043e \u0440\u0435\u0448\u0435\u043d\u0438\u044f \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0441\u043e\u0437\u0434\u0430\u043d\u043e. \u0412 \u043e\u0442\u0432\u0435\u0442\u0435 \u2013 \u0442\u043e, \u0447\u0442\u043e \u043e\u043d \u0434\u043e\u0431\u0430\u0432\u0438\u043b \u043d\u0430 \u0434\u0435\u043b\u0435, \u0438\u043b\u0438 \u043e\u0442\u043a\u0430\u0437.",
@@ -1286,6 +2318,45 @@
           }
         },
         "summary": "Propose Create"
+      }
+    },
+    "show_tasks": {
+      "post": {
+        "description": "\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0443 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0443 \u0441\u043e \u0441\u043f\u0438\u0441\u043a\u043e\u043c \u0437\u0430\u0434\u0430\u0447, \u0438\u0437 \u043a\u043e\u0442\u043e\u0440\u043e\u0439 \u043e\u043d\u0438 \u043e\u0442\u043a\u0440\u044b\u0432\u0430\u044e\u0442\u0441\u044f.\n\n\u0412\u044b\u0437\u044b\u0432\u0430\u0439 \u0432\u0441\u0435\u0433\u0434\u0430, \u043a\u043e\u0433\u0434\u0430 \u043e\u0442\u0432\u0435\u0447\u0430\u0435\u0448\u044c \u0437\u0430\u0434\u0430\u0447\u0430\u043c\u0438, \u0432\u043c\u0435\u0441\u0442\u043e \u043f\u0435\u0440\u0435\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u044f \u0432 \u0442\u0435\u043a\u0441\u0442\u0435. \u0411\u0435\u0440\u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0434\u0445\u043e\u0434\u044f\u0449\u0438\u0435, \u043f\u043e \u043f\u043e\u0440\u044f\u0434\u043a\u0443.\n\u042d\u0442\u043e \u043a\u043e\u043d\u0435\u0446 \u043e\u0442\u0432\u0435\u0442\u0430: \u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0443\u0437\u043d\u0430\u0439 \u0432\u0441\u0451, \u0447\u0442\u043e \u043d\u0443\u0436\u043d\u043e, \u0438 \u043d\u0430\u043f\u0438\u0448\u0438 \u0432\u044b\u0432\u043e\u0434 \u043e\u0434\u043d\u043e\u0439 \u0444\u0440\u0430\u0437\u043e\u0439, \u0430 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0443 \u043f\u043e\u043a\u0430\u0436\u0438 \u043f\u043e\u0434 \u043d\u0435\u0439.",
+        "operationId": "showTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowTasks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show Tasks"
       }
     }
   }

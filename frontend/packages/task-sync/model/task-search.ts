@@ -71,6 +71,29 @@ export function homeOf(item: TaskListItem): ListContext {
 }
 
 /**
+ * What «Искать во всех задачах» looks through: every task but the deleted ones, the open ones first. A series is
+ * its nearest open occurrence.
+ */
+export function everyTask(
+  today: string,
+  listed: readonly ListedOccurrence[],
+  series: readonly Series<ListedOccurrence>[],
+): TaskListItem[] {
+  const currentOf = (each: Series<ListedOccurrence>) => {
+    const nearest = nearestOpen(each, today)
+    return nearest ? [withSubtasks(each, nearest)] : []
+  }
+  return [...listed, ...series.flatMap(currentOf)]
+    .filter((task) => !isDeleted(task))
+    .sort(
+      (a, b) =>
+        Number(isOpen(b)) - Number(isOpen(a)) ||
+        (a.completed ? compareCompleted(a, b) : compareListed(a, b)),
+    )
+    .map(({ createdAt: _createdAt, ...task }) => asListItem('all', today, task))
+}
+
+/**
  * The results among the listed tasks: the ones with the words in the title, then the ones that have
  * them in the note alone, in both the open ones first, else in the order of their list. So the first
  * `searchLimit` have what the user most likely means. `textOf` gives the searched text of a task by
@@ -84,20 +107,7 @@ export function findTasks(
   series: readonly Series<ListedOccurrence>[] = [],
 ): SearchResults {
   const inList = listItems(list, today, listed, filter, series)
-  const currentOf = (each: Series<ListedOccurrence>) => {
-    const nearest = nearestOpen(each, today)
-    return nearest ? [withSubtasks(each, nearest)] : []
-  }
-  const places = everywhere
-    ? [...listed, ...series.flatMap(currentOf)]
-        .filter((task) => !isDeleted(task))
-        .sort(
-          (a, b) =>
-            Number(isOpen(b)) - Number(isOpen(a)) ||
-            (a.completed ? compareCompleted(a, b) : compareListed(a, b)),
-        )
-        .map(({ createdAt: _createdAt, ...task }) => asListItem('all', today, task))
-    : inList
+  const places = everywhere ? everyTask(today, listed, series) : inList
   const shown = new Set(inList.flatMap(({ id, children }) => [id, ...children.map((c) => c.id)]))
   const key = searchKey(query.trim())
   /** The groups in their order: 0 and 1 by the title, 2 and 3 by the note; null is no match. */

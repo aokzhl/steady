@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from openrouter_stub import Answer, called, words
@@ -130,6 +131,17 @@ def test_the_money_of_the_month_is_for_the_whole_service(serve, router, database
         )
     engine.dispose()
     assert text_of(list(read_events(chat.ask(found)))) == "В новом месяце"
+
+
+def test_what_goes_beside_the_message_counts_for_the_price(serve, router):
+    router.answers = [Answer([words("Да")])]
+    service = serve(limits=Limits(monthly_budget=Decimal("0.2")))
+    named = [{"id": str(uuid4()), "name": "Проект " * 25} for _ in range(1000)]
+    context = {"today": "2026-12-31", "time": "10:00", "time_zone": None, "labels": []}
+    many = service.chat().ask(message("Да?", context={**context, "projects": named}))
+    assert refused(many)[0] == "monthly_budget"
+    few = service.chat().ask(message("Да?", context={**context, "projects": named[:1]}))
+    assert text_of(list(read_events(few))) == "Да"
 
 
 def test_requests_at_the_same_time_do_not_spend_the_same_money(serve, router):

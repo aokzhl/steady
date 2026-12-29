@@ -148,7 +148,7 @@ function periodList(period: Period): TaskList {
 }
 
 /** Whether a task with `labels` has the `chosen` ones as `match` asks; without any, every task. */
-function matchesLabels(
+export function matchesLabels(
   labels: readonly Pick<TaskLabel, 'id'>[],
   chosen: readonly string[],
   match: LabelMatch,

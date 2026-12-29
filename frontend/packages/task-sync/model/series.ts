@@ -199,6 +199,20 @@ export function withoutLast<Occurrence extends TaskOccurrence>(
   }
 }
 
+/**
+ * The occurrence of `source` with its subtasks, also one nothing was done with yet; null when the rule gives none
+ * and nothing was done with it.
+ */
+export function occurrenceAt<Occurrence extends TaskOccurrence>(
+  series: Series<Occurrence>,
+  source: SeriesSource,
+): Occurrence | null {
+  const own =
+    standing(series).find((each) => sameSource(sourceOf(each), source)) ??
+    computedOccurrence(series, source)
+  return isShown(own) ? withSubtasks(series, own) : null
+}
+
 /** The last day an occurrence is of: its own, the Sunday of its week, or the later one it was moved to. */
 function lastDayOf(occurrence: Pick<TaskOccurrence, 'series' | 'ended' | 'scheduledOn'>) {
   const { period, on } = sourceOf(occurrence) ?? { period: 'day', on: '' }

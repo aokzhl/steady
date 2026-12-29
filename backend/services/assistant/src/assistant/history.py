@@ -141,7 +141,7 @@ def without_calls(
     return kept
 
 
-def _is_asked(message: ModelMessage) -> bool:
+def is_asked(message: ModelMessage) -> bool:
     return isinstance(message, ModelRequest) and any(
         isinstance(part, UserPromptPart) for part in message.parts
     )
@@ -151,7 +151,7 @@ def calls_since_message(history: Sequence[ModelMessage]) -> int:
     """How many functions the model has called to answer the last message of the person."""
     calls = 0
     for message in history:
-        if _is_asked(message):
+        if is_asked(message):
             calls = 0
         elif isinstance(message, ModelResponse):
             calls += sum(isinstance(part, ToolCallPart) for part in message.parts)
@@ -177,7 +177,7 @@ def shortened(history: Sequence[ModelMessage]) -> list[ModelMessage]:
     room = LONGEST_HISTORY
     turns: list[list[ModelMessage]] = []
     for message in history:
-        if _is_asked(message) or not turns:
+        if is_asked(message) or not turns:
             turns.append([])
         turns[-1].append(message)
     if not turns:

@@ -535,6 +535,9 @@ test('a task moved to another project takes its whole history, also into an open
   await guest.setTaskLabel(draft.taskId, label.id, true)
   const labelled = await watched(guest, { period: 'week', labels: [label.id] })
   expect(rowsOf(labelled, 'tasks')).toEqual([['Макет', 10, ['Черновик', 10]]])
+  // The Assistant reads the same report.
+  const asked = { period: 'week', day: today, tool: null, labels: [label.id] } as const
+  expect(await guest.readReport(asked)).toEqual(labelled)
 })
 
 test('an open report follows new results and marks, and not the seconds of a session', async () => {
