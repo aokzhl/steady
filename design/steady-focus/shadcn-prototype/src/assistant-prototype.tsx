@@ -126,7 +126,7 @@ function Composer({ a, context, autoFocus }: { a: Assistant; context: Context; a
     <form onSubmit={event => { event.preventDefault(); submit(); }}>
       {context && <span className="as-context">Вижу: {context.label}<button type="button" aria-label="Не показывать Ассистенту" onClick={context.clear}><X /></button></span>}
       <textarea ref={input} rows={1} value={text} disabled={!!blocked} placeholder="Спросите или попросите…" aria-label="Сообщение Ассистенту" onChange={event => setText(event.target.value)}
-        onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }} />
+        onKeyDown={event => { if (event.key === "Enter" && !isPhonePreview && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }} />
       {a.status ? <Button type="button" size="icon-sm" variant="secondary" aria-label="Остановить" onClick={a.stop}><Square /></Button> :
         <Button type="submit" size="icon-sm" aria-label="Отправить" disabled={!text.trim() || !!blocked}><ArrowUp /></Button>}
     </form>
@@ -163,12 +163,12 @@ function ChatMenu({ a }: { a: Assistant }) {
     <Button size="icon-sm" variant="ghost" aria-label="Новый чат" onClick={a.reset}><Plus /></Button></>;
 }
 
-export function AssistantPanel({ variant, context, close, header, stage, docked, ...shared }: Shared & {
-  variant: Variant; context: Context; close: () => void; header?: ReactNode; stage?: (turn: string) => void; docked?: boolean;
+export function AssistantPanel({ variant, context, close, header, session, stage, docked, ...shared }: Shared & {
+  variant: Variant; context: Context; close: () => void; header?: ReactNode; /** The running session in the header of the phone. */ session?: ReactNode; stage?: (turn: string) => void; docked?: boolean;
 }) {
   const { a } = shared;
-  // The chosen variant on the Mac lists the past chats in the panel (#332).
-  const listed = variant === "A" && !isPhonePreview;
+  // The chosen variant lists the past chats in the panel, on the phone over the whole screen (#332, the phone specification).
+  const listed = variant === "A";
   const [history, setHistory] = useState(false);
   // «Включить…» of a chat open for reading; the consent then returns to this chat.
   const [asking, setAsking] = useState(false);
@@ -177,7 +177,7 @@ export function AssistantPanel({ variant, context, close, header, stage, docked,
   // The phone in B: the decision takes the place of the input.
   const decide = isPhonePreview && variant === "B" && value && pending && !a.status;
   return <aside className={cn("as-panel", isPhonePreview && "as-phone")} data-variant={variant} data-docked={docked || undefined} aria-label="Ассистент">
-    <header className="as-head">{header ?? <><Button size="icon" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}>{variant === "C" ? <ChevronDown /> : <ChevronLeft />}</Button><h2>Ассистент</h2></>}
+    <header className="as-head">{header ?? <><Button size="icon" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}>{variant === "C" ? <ChevronDown /> : <ChevronLeft />}</Button><h2>Ассистент</h2>{session}</>}
       <span className="as-head-actions">{listed ? <>
         <IconButton label="Прошлые чаты" aria-pressed={history} onClick={() => setHistory(!history)}><History /></IconButton>
         <IconButton label="Новый чат" onClick={() => { a.openChat(null); setHistory(false); }}><Plus /></IconButton></> : <ChatMenu a={a} />}{!isPhonePreview && <Button size="icon-sm" variant="ghost" aria-label="Закрыть Ассистента" onClick={close}><X /></Button>}</span></header>
