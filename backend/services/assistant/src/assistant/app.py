@@ -22,10 +22,21 @@ from assistant.chats import router as chats_router
 from assistant.consent import CONSENT, ConsentText
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
+from assistant.embedder import Embedder
 from assistant.functions import CLIENT_FUNCTIONS, webhooks
+from assistant.internal_api import internal_server
+from assistant.note_search import Answering, NoteSearch, note_functions
 from assistant.replies import Replies
-from assistant.settings import Limits, chat_model_from, limits_from
+from assistant.settings import (
+    InternalAccess,
+    Limits,
+    chat_model_from,
+    embedder_from,
+    internal_access_from,
+    limits_from,
+)
 from assistant.spending import LimitReached, Spending
+from assistant.vectors import Indexer, Vectors
 
 # Its banner asks pydantic.dev for newer versions once a day; a server has nobody to show them to.
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
@@ -48,17 +59,22 @@ def create_app(
     tools: Sequence[ToolDefinition] = CLIENT_FUNCTIONS,
     limits: Limits | None = None,
     consent: ConsentText = CONSENT,
+    embedder: Embedder | None = None,
+    internal: InternalAccess | None = None,
 ) -> FastAPI:
     """`tools` are the functions the client carries out: a reply ends on a call of one.
 
-    The environment names the model and the limits that are not given.
+    The environment names the models, the limits and the way in for Focus that are not given.
     """
     chat_model = ChatModel(model) if model else chat_model_from(os.environ)
     limits = limits or limits_from(os.environ)
+    embedder = embedder or embedder_from(os.environ)
+    internal = internal or internal_access_from(os.environ)
     agent = Agent(
         chat_model.model,
+        deps_type=Answering,
         output_type=[str, DeferredToolRequests],
-        toolsets=[ExternalToolset(list(tools))],
+        toolsets=[ExternalToolset(list(tools)), note_functions()],
     )
 
     @asynccontextmanager
@@ -74,7 +90,8 @@ def create_app(
         spending = Spending(engine, chat_model, limits)
         app.state.spending = spending
         app.state.consent = consent
-        replies = Replies(engine, agent, spending)
+        vectors = Vectors(embedder, spending)
+        replies = Replies(engine, agent, spending, NoteSearch(engine, vectors))
         app.state.replies = replies
 
         async def update_keys(keys: SigningKeys) -> None:
@@ -82,11 +99,16 @@ def create_app(
                 await to_thread(keys.refresh)
                 await sleep(300)
 
-        tasks = [create_task(replies.tend()), create_task(spending.tend())]
+        tasks = [
+            create_task(replies.tend()),
+            create_task(spending.tend()),
+            create_task(Indexer(engine, vectors, consent).tend()),
+        ]
         if keys:
             tasks.append(create_task(update_keys(keys)))
         try:
-            yield
+            async with internal_server(engine, internal, consent):
+                yield
         finally:
             for task in tasks:
                 task.cancel()
@@ -94,6 +116,7 @@ def create_app(
                     await task
             await replies.shut_down()
             await spending.shut_down()
+            await vectors.close()
             await engine.dispose()
 
     app = FastAPI(

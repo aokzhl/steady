@@ -13,7 +13,12 @@ import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
 import { editingFunctions, editingResults, type ProposingFunction } from './editing-functions'
 import { FunctionProblem } from './function-problem'
-import { readingFunctions, type AskingFunction, type RunningFunction } from './reading-functions'
+import {
+  readingFunctions,
+  type AskingFunction,
+  type HeardFunction,
+  type RunningFunction,
+} from './reading-functions'
 
 /** The open space of the account, as far as the functions need it. */
 export type FunctionSpace = AssistantReads & ProposalCommands
@@ -21,9 +26,10 @@ export type FunctionSpace = AssistantReads & ProposalCommands
 /**
  * A function of the model. The service describes it (`functions.py`), and `functions` below does not compile until
  * the new one is here. One that `runs` gives its result at once, one that `asks` has it in the next message, and one
- * that `proposes` reads the change that a card shows and the person decides about.
+ * that `proposes` reads the change that a card shows and the person decides about. One that is `heard` the service
+ * has carried out itself.
  */
-type ClientFunction = RunningFunction | AskingFunction | ProposingFunction
+type ClientFunction = RunningFunction | AskingFunction | HeardFunction | ProposingFunction
 
 type Schemas = components['schemas']
 
@@ -158,6 +164,8 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   const known = functionOf(name)
   if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
   if (known.kind === 'asks') return readInput(() => known.read(input))
+  if (known.kind === 'heard')
+    return { kind: 'answered', result: null, ...known.told(input, output) }
   if (known.kind === 'runs') {
     const { told = () => ({}), isLast } = known
     if (isAnswered) return { kind: 'answered', result: null, ...told(input, output) }

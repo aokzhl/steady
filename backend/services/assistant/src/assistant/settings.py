@@ -1,4 +1,4 @@
-"""What the owner of the service sets: the model of the chat and the limits. README lists the variables."""
+"""What the owner of the service sets: the models, the limits and the way in for Focus. README lists the variables."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,8 +8,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import SecretStr
 
 from assistant.chat_model import ChatModel
-from assistant.openrouter import openrouter_model
+from assistant.embedder import Embedder, ScriptedEmbedder
+from assistant.openrouter import OpenRouterEmbedder, openrouter_model
 from assistant.scripted_model import scripted_model
+
+EMBEDDING_MODEL = "cohere/embed-5-fast"
+"""The right one of some fifty Russian notes was among its first five for each of 78 questions (ADR-0016)."""
 
 
 @dataclass(frozen=True)
@@ -70,3 +74,36 @@ def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
         _number(environ, "ASSISTANT_MAX_INPUT_PRICE_USD", Decimal(1)),
         _number(environ, "ASSISTANT_MAX_OUTPUT_PRICE_USD", Decimal(5)),
     )
+
+
+def embedder_from(environ: Mapping[str, str]) -> Embedder:
+    """The model that `ASSISTANT_EMBEDDING_MODEL` names; the scripted one beside the scripted model of the chat."""
+    key = environ.get("ASSISTANT_OPENROUTER_API_KEY")
+    if not environ.get("ASSISTANT_CHAT_MODEL") or not key:
+        return ScriptedEmbedder()
+    return OpenRouterEmbedder(
+        environ.get("ASSISTANT_EMBEDDING_MODEL") or EMBEDDING_MODEL,
+        SecretStr(key),
+        _number(environ, "ASSISTANT_MAX_EMBEDDING_PRICE_USD", Decimal("0.2")),
+    )
+
+
+@dataclass(frozen=True)
+class InternalAccess:
+    """Where Focus hands over the texts of the tasks, and the secret both of them know."""
+
+    host: str
+    port: int
+    secret: SecretStr
+
+
+def internal_access_from(environ: Mapping[str, str]) -> InternalAccess | None:
+    """None without `ASSISTANT_INTERNAL_SECRET`: then nobody can hand anything over."""
+    secret = environ.get("ASSISTANT_INTERNAL_SECRET")
+    if not secret:
+        return None
+    address = environ.get("ASSISTANT_INTERNAL_ADDRESS") or "0.0.0.0:8001"
+    host, _, port = address.rpartition(":")
+    if not host or not port.isdecimal():
+        raise ValueError("ASSISTANT_INTERNAL_ADDRESS must be such as 0.0.0.0:8001")
+    return InternalAccess(host, int(port), SecretStr(secret))

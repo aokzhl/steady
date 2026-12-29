@@ -2,6 +2,7 @@ import os
 from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
+from threading import Thread
 from typing import Literal
 
 from fastapi import FastAPI, Request, Response
@@ -17,6 +18,7 @@ from focus.database import database_url as configured_database_url
 from focus.database import open_database
 from focus.task_tables import TASK_TABLES, SyncedTable
 from focus.tasks import task_changes_router
+from focus.unsent_texts import TextSender, assistant_from
 
 
 class ReadyStatus(BaseModel):
@@ -46,6 +48,12 @@ def create_app(
                 await to_thread(keys.refresh)
                 await sleep(300)
 
+        assistant = assistant_from(os.environ)
+        sender = TextSender(engine, assistant) if assistant else None
+        sending = Thread(target=sender.run, daemon=True) if sender else None
+        if sending:
+            sending.start()
+
         task = create_task(update_keys(keys)) if keys else None
         try:
             yield
@@ -54,6 +62,9 @@ def create_app(
                 task.cancel()
                 with suppress(CancelledError):
                     await task
+            if sender and sending:
+                sender.stopping.set()
+                await to_thread(sending.join, 3)
             engine.dispose()
 
     app = FastAPI(title="Steady Focus", version="0.1.0", lifespan=lifespan)

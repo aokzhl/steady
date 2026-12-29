@@ -103,6 +103,11 @@ export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" S
 export STEADY_API_KEY_FILE="$scratch/tls.key"
 export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
 export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso ASSISTANT_ISSUER=https://steady.test/sso
+# Focus hands the texts of the tasks over to the Assistant on a port of its own, with a secret of both.
+internal=127.0.0.1:$(node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
+ASSISTANT_INTERNAL_SECRET=$(openssl rand -hex 24)
+export ASSISTANT_INTERNAL_ADDRESS="$internal" FOCUS_ASSISTANT_URL="http://$internal"
+export ASSISTANT_INTERNAL_SECRET FOCUS_ASSISTANT_SECRET="$ASSISTANT_INTERNAL_SECRET"
 # PowerSync reaches the host sso as host.docker.internal.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Steady test' \
   -addext 'subjectAltName=IP:127.0.0.1,DNS:host.docker.internal' \

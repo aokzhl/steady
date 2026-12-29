@@ -104,6 +104,8 @@ def test_the_chats_of_the_previous_schema_get_their_titles(
     migrations = Config(f"{ASSISTANT_ROOT}/alembic.ini")
     command.upgrade(migrations, "0002")
     engine = create_engine(url)
+    with engine.begin() as db:
+        db.execute(text("CREATE EXTENSION vector"))
     said = [{"kind": "request", "parts": [{"part_kind": "user-prompt", "content": "Где\nполис?"}]}]  # fmt: skip
     answered = [{"kind": "response", "parts": [{"part_kind": "text", "content": "Там"}]}]  # fmt: skip
     with engine.begin() as db:

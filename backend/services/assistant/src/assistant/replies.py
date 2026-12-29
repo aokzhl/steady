@@ -9,7 +9,13 @@ import asyncio
 import json
 import logging
 import traceback
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Sequence,
+)
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -22,8 +28,11 @@ from pydantic_ai import (
     DeferredToolRequests,
     ModelMessage,
     ModelResponse,
+    RunContext,
     TextPart,
+    UsageLimits,
 )
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, RunCancelled
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.settings import ModelSettings
@@ -58,6 +67,7 @@ from assistant.context import (
     instructions_for,
 )
 from assistant.history import (
+    call_ids,
     calls_since_message,
     pending_calls,
     store_messages,
@@ -65,6 +75,7 @@ from assistant.history import (
     without_pending_calls,
 )
 from assistant.instructions import CALLS_DROPPED, CALLS_USED_UP
+from assistant.note_search import Answering, NoteSearch
 from assistant.spending import Spending
 from assistant.tables import chats, replies, reply_events
 from assistant.unique_calls import UniqueCalls
@@ -85,6 +96,9 @@ ANSWER_TIMEOUT = 120.0
 """How long one answer of the model may take from the request to its last word."""
 MOST_CALLS = 8
 """How many functions the model may call to answer one message of the person."""
+MOST_REQUESTS = MOST_CALLS + 2
+"""To the model for one reply, which goes on by itself after a search of the service: one more after each call, and
+one for a model that calls against the word it was given."""
 
 # The client shows its own words for it. What went wrong stays in the log: the text of an exception
 # may hold the request to the model.
@@ -92,7 +106,7 @@ INTERRUPTED = "interrupted"
 
 Ending = Literal["completed", "stopped", "interrupted"]
 Status = Literal["running"] | Ending
-ReplyAgent = Agent[None, str | DeferredToolRequests]
+ReplyAgent = Agent[Answering, str | DeferredToolRequests]
 
 
 class ReplyClosed(Exception):
@@ -125,15 +139,37 @@ class _Calls:
         self._allowed: set[str] = set()
         self.refused: set[str] = set()
 
+    @property
+    def are_used_up(self) -> bool:
+        return len(self._allowed) == self._left
+
     def allow(self, chunk: BaseChunk) -> bool:
         call = getattr(chunk, "tool_call_id", None)
         if call is None or call in self._allowed:
             return True
-        if len(self._allowed) == self._left:
+        if self.are_used_up:
             self.refused.add(call)
             return False
         self._allowed.add(call)
         return True
+
+
+@dataclass
+class _LastWord(AbstractCapability[Answering]):
+    """Lets the model only answer once the calls of the message are used up. Looked at before each request: after
+    a search of the service the model goes on within one run."""
+
+    calls: _Calls
+
+    def get_model_settings(self) -> Callable[[RunContext[Answering]], ModelSettings]:
+        return lambda _: (
+            ModelSettings(tool_choice="none")
+            if self.calls.are_used_up
+            else ModelSettings()
+        )
+
+    def get_instructions(self) -> Callable[[RunContext[Answering]], str | None]:
+        return lambda _: CALLS_USED_UP if self.calls.are_used_up else None
 
 
 def without_words(error: Exception) -> str:
@@ -238,10 +274,17 @@ async def store_written_text(db: AsyncConnection, reply_key: int) -> None:
 class Replies:
     """The replies that this process writes, and the events of all replies."""
 
-    def __init__(self, engine: AsyncEngine, agent: ReplyAgent, spending: Spending):
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        agent: ReplyAgent,
+        spending: Spending,
+        search: NoteSearch,
+    ):
         self._engine = engine
         self._agent = agent
         self._spending = spending
+        self._search = search
         self._runs: dict[int, _Run] = {}
 
     def start(self, turn: Turn) -> None:
@@ -355,17 +398,18 @@ class Replies:
         new_messages: list[ModelMessage] = []
         last_events: list[str] = []
         called = 0 if turn.message else calls_since_message(turn.history)
-        calls_left = max(MOST_CALLS - called, 0)
-        calls = _Calls(calls_left)
+        calls = _Calls(max(MOST_CALLS - called, 0))
+        ends_on_refused = False
+
         settings = ModelSettings(
             first_event_timeout=FIRST_WORD_TIMEOUT, request_timeout=ANSWER_TIMEOUT
         )
-        if calls_left == 0:
-            settings["tool_choice"] = "none"
 
         def completed(result: AgentRunResult[str | DeferredToolRequests]) -> None:
-            nonlocal status, new_messages
+            nonlocal status, new_messages, ends_on_refused
             status = "completed"
+            answers = [m for m in result.new_messages() if isinstance(m, ModelResponse)]
+            ends_on_refused = bool(call_ids(answers[-1:]) & calls.refused)
             new_messages = without_calls(result.new_messages(), calls.refused)
 
         def stopped(cancelled: RunCancelled) -> None:
@@ -394,11 +438,13 @@ class Replies:
                         turn.call_ids,
                     ),
                     model_settings=settings,
-                    instructions=[
-                        instructions_for(turn.context),
-                        *([] if calls_left else [CALLS_USED_UP]),
+                    usage_limits=UsageLimits(request_limit=MOST_REQUESTS),
+                    deps=Answering(turn.owner, self._search, calls.refused),
+                    instructions=instructions_for(turn.context),
+                    capabilities=[
+                        WithClientData(data_for(turn.context)),
+                        _LastWord(calls),
                     ],
-                    capabilities=[WithClientData(data_for(turn.context))],
                 ),
                 turn,
             ),
@@ -416,7 +462,11 @@ class Replies:
                 else:
                     # What is left says only that the reply is over, and is stored together with that.
                     last_events.append(encoded(chunk))
-        if status == "completed" and calls.refused and not pending_calls(new_messages):
+        if (
+            status == "completed"
+            and ends_on_refused
+            and not pending_calls(new_messages)
+        ):
             closing = str(turn.reply_id)
             last_events[:0] = [
                 encoded(TextStartChunk(id=closing)),

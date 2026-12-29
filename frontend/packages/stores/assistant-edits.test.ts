@@ -170,7 +170,7 @@ test('a deletion is chosen at once, unless the model has read a note for the sam
   proposes(other, 'propose_delete', deletion)
   const note = { task: 'course', title: 'Разобрать заметки с курса' }
   other.functions.readings.set('get_task', ({ call }) => ({
-    ...{ kind: 'answered', result: { call, output: {} }, note },
+    ...{ kind: 'answered', result: { call, output: {} }, notes: [note] },
   }))
   const { store, card } = await asking(other, 'note')
   other.play('delete-after-note', 1, Infinity, store.turns[0]!.answer!.id)
@@ -196,6 +196,21 @@ test('a deletion is chosen at once, unless the model has read a note for the sam
   expect(store.proposal(reply, 'call-1')!.chosen).toHaveLength(2)
 })
 
+test('a search of the service counts as reading the notes it has found', async () => {
+  const service = createService()
+  proposes(service, 'propose_delete', () => ({ kind: 'delete', tasks: [cardTask('Лекция')] }))
+  const notes = [
+    { task: 'course', title: 'Разобрать заметки с курса' },
+    { task: 'letter', title: 'Письмо' },
+  ]
+  service.functions.readings.set('search_notes', () => ({
+    ...{ kind: 'answered', result: null, notes },
+  }))
+  const { card } = await asking(service, 'delete-after-search')
+  expect(card('call-2').notes).toEqual(notes)
+  expect([card('call-2').chosen.length, card('call-2').canApply]).toEqual([0, false])
+})
+
 test('an applied deletion shows what was deleted, whatever was read before it', async () => {
   const service = createService()
   const result = { status: 'applied' as const, deleted: [{ id: 'Лекция', title: 'Лекция' }] }
@@ -203,7 +218,7 @@ test('an applied deletion shows what was deleted, whatever was read before it', 
   proposes(service, 'propose_delete', () => ({ kind: 'delete', tasks: [cardTask('Лекция')] }))
   const note = { task: 'course', title: 'Курс' }
   service.functions.readings.set('get_task', ({ call }) => ({
-    ...{ kind: 'answered', result: { call, output: {} }, note },
+    ...{ kind: 'answered', result: { call, output: {} }, notes: [note] },
   }))
   const { store, card } = await asking(service, 'note')
   service.play('delete-after-note', 1, Infinity, store.turns[0]!.answer!.id)

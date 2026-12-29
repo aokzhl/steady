@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { AssistantChat, ShownResult } from '@steady/stores/assistant'
@@ -10,6 +9,7 @@ import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
 import { moveOverdue } from '../model/examples'
+import { useReferred } from '../model/use-referred'
 
 type ShownTasksProps = {
   shown: Extract<ShownResult, { kind: 'tasks' }>
@@ -28,12 +28,8 @@ export const ShownTasks = observer(function ShownTasks({
 }: ShownTasksProps) {
   const { title } = shown
   const { today } = useSpace()
-  // The answer is read anew with the chat: the same tasks need no new watch.
-  const references = shown.tasks.join()
-  /** Null when they cannot be read; undefined until they are. */
-  const [tasks, setTasks] = useState<(TaskListItem | null)[] | null>()
-  useEffect(() => watchTasks(references.split(','), setTasks), [watchTasks, references])
-  const hasOverdue = tasks?.some((task) => task && isOverdue(task, today))
+  const tasks = useReferred(watchTasks, shown.tasks)
+  const hasOverdue = tasks?.some((task) => task && isOverdue(task.item, today))
   return (
     <>
       <section className="assistant-card" aria-label={title}>
@@ -48,7 +44,7 @@ export const ShownTasks = observer(function ShownTasks({
           {tasks?.map((task, index) => (
             <li key={shown.tasks[index]}>
               {task ? (
-                <TaskLink task={task} />
+                <TaskLink task={task.item} />
               ) : (
                 <p className="assistant-row assistant-row-gone">Задачи больше нет</p>
               )}

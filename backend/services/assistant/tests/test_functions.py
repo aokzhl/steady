@@ -29,6 +29,7 @@ def test_the_model_gets_the_functions_of_the_client(serve):
         *("ask_choice", "open_screen", "propose_create"),
         *("propose_changes", "propose_subtasks", "propose_delete"),
         *("propose_timer", "propose_settings"),
+        *("show_notes", "search_notes"),
     }
     [create] = [each for each in script.functions if each.name == "propose_create"]
     assert "ничего не создано" in (create.description or "")

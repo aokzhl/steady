@@ -55,7 +55,7 @@ export class OpenedCalls {
   /** The notes the model has read in the message `message`, each once; `more` are calls that are opened now. */
   notesIn(message: string, more: readonly (readonly [string, OpenedCall])[] = []): ReadNote[] {
     const notes = [...this.opened, ...more].flatMap(([key, opened]) =>
-      key.startsWith(message + '/') && 'note' in opened && opened.note ? [opened.note] : [],
+      key.startsWith(message + '/') && 'notes' in opened ? (opened.notes ?? []) : [],
     )
     return [...new Map(notes.map((note) => [note.task, note])).values()]
   }

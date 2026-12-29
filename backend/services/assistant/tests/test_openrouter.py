@@ -42,7 +42,9 @@ def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
         "require_parameters": True,
         "max_price": {"prompt": 1, "completion": 5},
     }
-    assert [tool["function"]["name"] for tool in asked["tools"]] == ["find_tasks"]
+    assert [tool["function"]["name"] for tool in asked["tools"]] == [
+        *("find_tasks", "search_notes"),
+    ]
 
 
 def test_without_a_fitting_provider_the_person_sees_an_error(serve, router, caplog):

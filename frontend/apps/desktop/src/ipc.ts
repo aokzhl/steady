@@ -24,6 +24,7 @@ import type {
   TaskDetails,
   TaskDraft,
   ProjectColor,
+  ReferredTask,
   SearchResults,
   SessionAction,
   SessionTool,
@@ -31,7 +32,6 @@ import type {
   SpaceSnapshot,
   TaskSearch,
   TaskLabel,
-  TaskListItem,
   TaskOccurrence,
   TaskPriority,
   TaskProject,
@@ -255,7 +255,7 @@ export interface DesktopApi {
   watchReferred(
     scope: string,
     references: readonly string[],
-    listener: (tasks: (TaskListItem | null)[] | null) => void,
+    listener: (tasks: (ReferredTask | null)[] | null) => void,
   ): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after

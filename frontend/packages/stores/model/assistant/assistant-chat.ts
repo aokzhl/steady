@@ -24,6 +24,7 @@ import { ChatMessages } from './chat-messages.ts'
 import {
   callsOf,
   hasWordsSinceResults,
+  isOfService,
   lastCall,
   upToResults,
   withResults,
@@ -341,7 +342,9 @@ export class AssistantChat {
     const answer = last.answer && upToResults(last.answer)
     if (answer) {
       this.replaceLast(answer)
-      return this.goOn(callsOf(answer).answered.map((answered) => this.calls.resultAgain(answered)))
+      // The service has what it found itself.
+      const answered = callsOf(answer).answered.filter(({ call }) => !isOfService(call))
+      return this.goOn(answered.map((each) => this.calls.resultAgain(each)))
     }
     const { id } = last.asked
     // The service may not have got the results that went with it.

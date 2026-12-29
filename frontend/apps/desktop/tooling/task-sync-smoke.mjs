@@ -21,6 +21,7 @@ import { checkAccount } from './account-sync.mjs'
 import { checkAssistant } from './assistant-sync.mjs'
 import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
+import { checkNotes } from './notes-sync.mjs'
 import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
 import { checkProjects } from './projects-sync.mjs'
 import { checkRepeats } from './repeats-sync.mjs'
@@ -47,6 +48,7 @@ const scenarios = {
   stopwatch: checkStopwatch,
   'pomodoro-plan': checkPomodoroPlan,
   assistant: checkAssistant,
+  notes: checkNotes,
   'guest-import': checkGuestImport,
   account: checkAccount,
 }

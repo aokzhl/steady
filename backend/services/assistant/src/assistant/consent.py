@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.tables import beta_accounts, consents
+from assistant.tables import beta_accounts, consents, text_indexes
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,7 @@ async def give(db: AsyncConnection, owner: UUID, text: ConsentText) -> None:
 async def withdraw(db: AsyncConnection, owner: UUID) -> None:
     """Forget the consent and what is kept only because of it.
 
-    The search index of the account is deleted here, in the same transaction, once there is one (#341).
+    What Focus is just sending to the search index waits for this, and then finds no index.
     """
     await db.execute(delete(consents).where(consents.c.owner_id == owner))
+    await db.execute(delete(text_indexes).where(text_indexes.c.owner_id == owner))

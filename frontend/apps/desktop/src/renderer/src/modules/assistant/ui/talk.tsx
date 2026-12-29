@@ -9,6 +9,7 @@ import { functionWords } from '../model/function-words'
 import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
+import { ShownNotes } from './shown-notes'
 import { ShownReport } from './shown-report'
 import { ShownTasks } from './shown-tasks'
 
@@ -157,6 +158,8 @@ const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }:
           isReady={isLast && chat.isReady}
         />
       )
+    if (shown?.kind === 'notes')
+      return <ShownNotes key={index} shown={shown} watchTasks={chat.watchTasks} />
     if (shown?.kind === 'report') return <ShownReport key={index} report={shown.report} />
     return (
       shown && (
