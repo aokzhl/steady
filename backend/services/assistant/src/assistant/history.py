@@ -127,15 +127,18 @@ def without_pending_calls(added: Sequence[ModelMessage]) -> list[ModelMessage]:
 def without_calls(
     added: Sequence[ModelMessage], ids: Collection[str]
 ) -> list[ModelMessage]:
+    """Without the calls and what they have been given."""
     kept: list[ModelMessage] = []
     for message in added:
-        if isinstance(message, ModelResponse):
-            parts = [
-                part
-                for part in message.parts
-                if not (isinstance(part, ToolCallPart) and part.tool_call_id in ids)
-            ]
-            message = replace(message, parts=parts)
+        parts = [
+            part
+            for part in message.parts
+            if not (
+                isinstance(part, ToolCallPart | ToolReturnPart)
+                and part.tool_call_id in ids
+            )
+        ]
+        message = replace(message, parts=parts)
         if message.parts:
             kept.append(message)
     return kept

@@ -1,4 +1,5 @@
-"""The functions that the client carries out: Electron main for the Mac (ADR-0016).
+"""The functions that the client carries out: Electron main for the Mac (ADR-0016). The service itself has one,
+in `note_search.py`.
 
 To add one, write its arguments and its result here. The model gets its name, the text under it and its
 arguments. The contract tells of it as a webhook, for the call goes from the service to the client, so the
@@ -18,6 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import ToolDefinition
 
 webhooks = APIRouter()
+
+SEARCH_NOTES = "search_notes"
+"""The one that the service carries out itself."""
 
 Day = Annotated[
     str, Field(pattern=r"^\d{4}-\d\d-\d\d$", description="День, ГГГГ-ММ-ДД")
@@ -389,6 +393,35 @@ def show_tasks(arguments: ShowTasks) -> Shown:
 
     Вызывай всегда, когда отвечаешь задачами, вместо перечисления в тексте. Бери только подходящие, по порядку.
     Это конец ответа: сначала узнай всё, что нужно, и напиши вывод одной фразой, а карточку покажи под ней.
+    """
+    raise NotImplementedError("The client carries it out")
+
+
+class ShownNote(Arguments):
+    id: TaskReference
+    words: Annotated[
+        str | None,
+        Field(
+            max_length=200,
+            description="Короткий кусок text, который отвечает на вопрос, буква в букву: «полис ОСАГО». Его выделят. "
+            "null – нашлось только название",
+        ),
+    ] = None
+
+
+class ShowNotes(Arguments):
+    notes: Annotated[
+        list[ShownNote],
+        Field(min_length=1, max_length=10, description="Лучшие первыми"),
+    ]
+
+
+@webhooks.post("show_notes", operation_id="showNotes")
+def show_notes(arguments: ShowNotes) -> Shown:
+    """Показать карточку с цитатами из заметок: строка открывает задачу.
+
+    Покажи только те заметки из search_notes или get_task, которые отвечают на вопрос. Цитату карточка берёт из
+    самой заметки. Сначала напиши ответ одной-двумя фразами: после карточки ответ заканчивается.
     """
     raise NotImplementedError("The client carries it out")
 

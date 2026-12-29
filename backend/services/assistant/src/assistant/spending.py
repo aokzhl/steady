@@ -28,7 +28,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.chat_model import Bill, Billing, ChatModel
+from assistant.chat_model import Billing, ChatModel
 from assistant.history import length_of
 from assistant.settings import Limits
 from assistant.tables import message_days, model_requests
@@ -101,6 +101,20 @@ class Spending:
         if self._billing is None:
             return None
         most = self._billing.most(characters + UNSEEN)
+        return await self._take(db, owner, reply_key, self._model.model_name, most)
+
+    async def reserve_embedding(self, owner: UUID, model: str, most: Decimal) -> int:
+        async with self._engine.begin() as db:
+            return await self._take(db, owner, None, model, most)
+
+    async def _take(
+        self,
+        db: AsyncConnection,
+        owner: UUID,
+        reply_key: int | None,
+        model: str,
+        most: Decimal,
+    ) -> int:
         await db.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK)))
         month = beginning_of("month", self._limits.time_zone)
         is_running = model_requests.c.cost.is_(None) & (
@@ -126,7 +140,7 @@ class Spending:
                 .values(
                     owner_id=owner,
                     reply_key=reply_key,
-                    model=self._model.model_name,
+                    model=model,
                     reserved=most,
                 )
                 .returning(model_requests.c.key)
@@ -153,9 +167,11 @@ class Spending:
         assert key is not None
         return key
 
-    async def settle(self, request: int, bill: Bill) -> None:
-        """Write down what the bill of a request says, also when the reply is just being cancelled."""
-        task = asyncio.create_task(self._store(request, bill.cost, bill.generation))
+    async def settle(
+        self, request: int, cost: Decimal | None, generation: str | None
+    ) -> None:
+        """Write down what a request has cost, also when the reply is just being cancelled."""
+        task = asyncio.create_task(self._store(request, cost, generation))
         self._settling.add(task)
         task.add_done_callback(self._settling.discard)
         await asyncio.shield(task)
@@ -239,7 +255,7 @@ class _MeteredModel(WrapperModel):
     ) -> AsyncGenerator[StreamedResponse]:
         request, self._first = self._first, None
         if request is None:
-            # The model has to correct itself, as after a call with wrong arguments.
+            # The model goes on after a search of the service, or corrects a call with wrong arguments.
             request = await self._spending.reserve_another(
                 self._owner, self._reply_key, length_of(messages)
             )
@@ -258,4 +274,4 @@ class _MeteredModel(WrapperModel):
                 bill.take(answer)
             else:
                 bill.fail(failure)
-            await self._spending.settle(request, bill)
+            await self._spending.settle(request, bill.cost, bill.generation)

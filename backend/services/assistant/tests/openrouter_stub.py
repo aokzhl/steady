@@ -2,12 +2,14 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2
 from script import Gate
+
+from assistant.embedder import ScriptedEmbedder
 
 KEY = "sk-or-v1-secret"
 
@@ -45,8 +47,29 @@ class OpenRouter:
     def client(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(transport=httpx2.MockTransport(self.handle))
 
+    embeddings: list[dict[str, Any]] = field(default_factory=list)
+    """The requests for vectors."""
+    refuses: Callable[[list[str]], int | None] = lambda _texts: None
+    """The status in place of the vectors of these texts; 0 is a lost connection."""
+
+    async def embed(self, request: httpx2.Request) -> httpx2.Response:
+        asked = json.loads(request.content)
+        self.embeddings.append(asked)
+        status = self.refuses(asked["input"])
+        if status == 0:
+            raise httpx2.ConnectError("no connection")
+        if status is not None:
+            error = {"code": status, "message": str(asked["input"])}
+            return httpx2.Response(status, json={"error": error})
+        vectors = (await ScriptedEmbedder().embed(asked["input"], "text")).vectors
+        data = [{"index": index, "embedding": v} for index, v in enumerate(vectors)]
+        # The order is not promised.
+        return httpx2.Response(200, json={"data": data[::-1], "usage": {"cost": 0.002}})
+
     async def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.keys.append(request.headers.get("authorization"))
+        if request.url.path.endswith("/embeddings"):
+            return await self.embed(request)
         if request.url.path.endswith("/generation"):
             cost = self.generations.get(request.url.params["id"])
             if cost is None:

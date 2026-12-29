@@ -1,5 +1,6 @@
 """Models by way of OpenRouter: https://openrouter.ai/docs/guides/routing/provider-selection"""
 
+from collections.abc import Sequence
 from contextvars import ContextVar
 from decimal import Decimal
 
@@ -11,11 +12,17 @@ from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettin
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
 from assistant.chat_model import ChatModel
+from assistant.embedder import Embedded, EmbeddingFailed, Kind
 
 API = "https://openrouter.ai/api/v1"
 LONGEST_ANSWER = 8_000
 """In tokens. It bounds what one request can cost."""
 MILLION = 1_000_000
+KEEPS_NOTHING = {"zdr": True, "data_collection": "deny"}
+"""The providers that keep no data. Without one that fits OpenRouter refuses the request."""
+DIMENSIONS = 1024
+"""Of a vector: the good models take the number, and find hardly less than with several times as many."""
+EMBEDDING_TIMEOUT = 10.0
 
 
 class OpenRouterBill:
@@ -100,10 +107,8 @@ def openrouter_model(
         thinking=False,
         # A second try would hide what the first one has cost. The person has «Повторить».
         max_retries=0,
-        # Without a provider that fits all of this OpenRouter refuses the request.
         openrouter_provider={
-            "zdr": True,
-            "data_collection": "deny",
+            **KEEPS_NOTHING,
             "require_parameters": True,
             "max_price": {
                 "prompt": float(input_price),  # ty: ignore[invalid-argument-type]
@@ -117,3 +122,54 @@ def openrouter_model(
         settings=settings,
     )
     return ChatModel(model, OpenRouterBilling(http, key, input_price, output_price))
+
+
+class OpenRouterEmbedder:
+    """https://openrouter.ai/docs/api/reference/embeddings"""
+
+    def __init__(self, model: str, key: SecretStr, price: Decimal):
+        """`price` is the most that may be paid, in dollars for a million tokens."""
+        self.name = f"{model}/{DIMENSIONS}"
+        self._model = model
+        self._key = key
+        self._price = price
+        self._http = create_async_httpx2_client()
+
+    def most(self, characters: int) -> Decimal:
+        return characters * self._price / MILLION
+
+    async def embed(self, texts: Sequence[str], kind: Kind) -> Embedded:
+        request = {
+            "model": self._model,
+            "input": list(texts),
+            "dimensions": DIMENSIONS,
+            "encoding_format": "float",
+            "input_type": "search_query" if kind == "question" else "search_document",
+            "provider": {**KEEPS_NOTHING, "max_price": {"prompt": float(self._price)}},
+        }
+        try:
+            response = await self._http.post(
+                API + "/embeddings",
+                json=request,
+                headers={"Authorization": "Bearer " + self._key.get_secret_value()},
+                timeout=EMBEDDING_TIMEOUT,
+            )
+        except httpx2.HTTPError as error:
+            raise EmbeddingFailed(type(error).__name__, False, None) from error
+        status = response.status_code
+        if status != 200:
+            # Nothing is billed for a refusal.
+            raise EmbeddingFailed(str(status), status in (400, 413, 422), Decimal(0))
+        generation = response.headers.get("x-generation-id")
+        try:
+            answer = response.json()
+            cost = Decimal(str(answer["usage"]["cost"]))
+            by_text = {each["index"]: each["embedding"] for each in answer["data"]}
+            vectors = [by_text[index] for index in range(len(texts))]
+        except (ArithmeticError, KeyError, TypeError, ValueError) as error:
+            # OpenRouter also answers 200 with an error of the provider inside.
+            raise EmbeddingFailed("not understood", False, None) from error
+        return Embedded(vectors, cost, generation)
+
+    async def close(self) -> None:
+        await self._http.aclose()

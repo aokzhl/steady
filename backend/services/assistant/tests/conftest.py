@@ -57,6 +57,11 @@ def wait_for(url: str) -> None:
 
 
 def migrate(url: str) -> None:
+    engine = create_engine(url)
+    with engine.begin() as db:
+        # As infra/assistant does for the service, whose own role may not.
+        db.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    engine.dispose()
     previous = os.environ.get("ASSISTANT_DATABASE_URL")
     os.environ["ASSISTANT_DATABASE_URL"] = url
     try:

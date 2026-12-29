@@ -1,7 +1,8 @@
 """The model that answers by a script: for the local environment, the stand and CI, without a key.
 
-It knows one phrase, the first example of the empty chat, and proposes the tasks of it. The days come from
-what the client has told of its calendar, as with a real model.
+It knows two of the examples of the empty chat. For the first one it proposes the tasks of it: the days come from
+what the client has told of its calendar, as with a real model. For the question about the insurance it searches
+the notes and shows the best one.
 """
 
 import json
@@ -9,13 +10,17 @@ import re
 from asyncio import sleep
 from collections.abc import AsyncIterator
 from datetime import date, timedelta
+from typing import Any
 from uuid import uuid4
 
 from pydantic_ai import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
+from assistant.functions import SEARCH_NOTES
+
 WORD_PAUSE = 0.05
 TASKS_PHRASE = "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал"
+NOTES_PHRASE = "Где я писал про страховку машины?"
 WEDNESDAY, MONDAY = 2, 0
 
 
@@ -67,11 +72,32 @@ def words_after(messages: list[ModelMessage]) -> str:
     return "Готово."
 
 
+def notes_found(messages: list[ModelMessage]) -> list[dict[str, Any]] | None:
+    """What the search has just found; None after anything else."""
+    for part in messages[-1].parts:
+        if isinstance(part, ToolReturnPart) and part.tool_name == SEARCH_NOTES:
+            return json.loads(part.model_response_str()).get("notes", [])
+    return None
+
+
+def calling(name: str, arguments: dict[str, Any]) -> dict[int, DeltaToolCall]:
+    written = json.dumps(arguments, ensure_ascii=False)
+    return {
+        0: DeltaToolCall(name=name, json_args=written, tool_call_id=f"call-{uuid4()}")
+    }
+
+
 async def answer(
     messages: list[ModelMessage], info: AgentInfo
 ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
     said = last_words(messages)
-    if said is None:
+    notes = notes_found(messages)
+    if said == NOTES_PHRASE:
+        yield calling(SEARCH_NOTES, {"question": "страховка машины"})
+        return
+    if notes is not None:
+        text = "Про страховку есть заметка." if notes else "Такой заметки не нашёл."
+    elif said is None:
         text = words_after(messages)
     elif said == TASKS_PHRASE:
         text = "Получилось три задачи. Проверьте дни перед добавлением."
@@ -81,16 +107,12 @@ async def answer(
         yield word + " "
         await sleep(WORD_PAUSE)
     if said == TASKS_PHRASE:
-        arguments = json.dumps(
-            tasks_of_phrase(info.instructions or ""), ensure_ascii=False
-        )
-        yield {
-            0: DeltaToolCall(
-                name="propose_create",
-                json_args=arguments,
-                tool_call_id=f"call-{uuid4()}",
-            )
-        }
+        yield calling("propose_create", tasks_of_phrase(info.instructions or ""))
+    if notes:
+        best = notes[0]
+        words = re.search("полис ОСАГО", best["text"] or "", re.IGNORECASE)
+        shown = {"id": best["id"], "words": words and words[0]}
+        yield calling("show_notes", {"notes": [shown]})
 
 
 def scripted_model() -> FunctionModel:

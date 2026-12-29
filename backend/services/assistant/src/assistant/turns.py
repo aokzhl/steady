@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant.context import ClientContext, data_for, instructions_for
+from assistant.functions import SEARCH_NOTES
 from assistant.history import (
     call_ids,
     change_results,
@@ -280,7 +281,13 @@ async def _take_results(
     history = [message for _, added in stored for message in added]
     pending, answered = pending_calls(history), results_in(history)
     given = {result.tool_call_id: result for result in asked.tool_results or []}
-    unasked = given.keys() - pending.keys() - answered.keys()
+    # What the service has found itself is not for a client to change.
+    of_client = {
+        call_id
+        for call_id, result in answered.items()
+        if result.tool_name != SEARCH_NOTES
+    }
+    unasked = given.keys() - pending.keys() - of_client
     missing = pending.keys() - given.keys()
     if unasked or (asked.message is None and (missing or not pending)):
         raise DoesNotFit("tool_results_not_requested")
