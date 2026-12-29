@@ -3,6 +3,9 @@ import type {
   ProposalAnswer,
   ProposalState,
   ProposedChange,
+  TaskList,
+  TaskListItem,
+  ViewModule,
 } from '@steady/task-sync'
 import type { UIMessage } from 'ai/ui'
 
@@ -62,6 +65,16 @@ export type CallResult = { call: string } & ({ output: unknown } | { error: stri
 export const mostResults = 32
 
 /**
+ * What the user has open, which «Вижу: …» names and the model is told of: a list, a project, a label, a task by
+ * its reference (`taskReference`) or another module. `id` is as the functions of the model take it.
+ */
+export type Seen = {
+  kind: 'list' | 'project' | 'label' | 'task' | 'module'
+  id: string
+  name: string
+}
+
+/**
  * What a client asks: a message of the person, the results of the functions the last reply has called, or both.
  * With a message a result may also be a later one of an earlier call.
  */
@@ -70,6 +83,8 @@ export type AskedReply = {
   id: string
   message?: { id: string; text: string }
   results?: CallResult[]
+  /** Absent when there is nothing, or the user has hidden it from the Assistant. */
+  seen?: Seen
 }
 
 /** A function the model has called in the message `message` of the chat. */
@@ -90,12 +105,52 @@ export type OpenedProposal = {
   state: ProposalState
 }
 
+/** A question with choices: the next message answers it, a choice or words of the user. */
+export type AskedChoice = { kind: 'asked'; question: string; options: readonly string[] }
+
+/** «Отчёт» as a card tells it: what the model was given, whatever has been counted since. */
+export type ShownReport = {
+  from: string
+  through: string
+  /** The whole of it in words, as in «Отчёт». */
+  time: string
+  rows: readonly { title: string; time: string; seconds: number }[]
+  /** How many rows are left out. */
+  more: number
+}
+
+/** The card of a function that has been carried out. */
+export type ShownResult =
+  /** The tasks by their references: the card reads them itself, so it has them as they are now. */
+  | { kind: 'tasks'; title: string; tasks: readonly string[] }
+  | { kind: 'report'; report: ShownReport }
+
+/** A screen the model opens for the user. */
+export type AskedScreen =
+  | { kind: 'list'; list: TaskList }
+  | { kind: 'project' | 'label'; id: string }
+  | { kind: 'task'; occurrence: string }
+  | { kind: 'module'; module: Exclude<ViewModule, 'tasks'> }
+  | { kind: 'settings' | 'account' }
+
+/** A task whose note the model has read: a stranger may have written in it. */
+export type ReadNote = { task: string; title: string }
+
 /** What a client makes of a call. */
 export type OpenedCall =
   /** It is carried out, or its arguments are wrong: the model gets the result. Null when it has one. */
-  | { kind: 'answered'; result: CallResult | null }
+  | {
+      kind: 'answered'
+      result: CallResult | null
+      shows?: ShownResult
+      opens?: AskedScreen
+      note?: ReadNote
+      /** Nothing is left to say after it: once the model has written its words, the reply is over, unless it failed. */
+      isLast?: true
+    }
   /** It waits for the person, and a card shows it. */
   | OpenedProposal
+  | AskedChoice
 
 export type ProposalDecision =
   | { kind: 'apply'; change: AcceptedChange }
@@ -157,6 +212,14 @@ export type AssistantApi = {
   decide(call: FunctionCall, decision: ProposalDecision): Promise<ProposalAnswer>
   /** Keeps that the service has heard of the decision `version` about a call. */
   keepTold(call: FunctionCall, version: number): Promise<void>
+  /**
+   * Calls `listener` with the tasks of the references, in the same order, now and after each change; null for one
+   * that is gone, and for all of them when they cannot be read.
+   */
+  watchTasks(
+    references: readonly string[],
+    listener: (tasks: (TaskListItem | null)[] | null) => void,
+  ): () => void
   /** Tells whether the device has a network, now and with every change. */
   watchOnline(listener: (isOnline: boolean) => void): () => void
 }

@@ -25,7 +25,9 @@ import {
   type TaskDraft,
   type DeletedLabel,
   type ProjectColor,
+  type TaskListItem,
   type TaskPriority,
+  type TaskReference,
   type BasedOn,
   type MovedOccurrence,
   type SpaceRequest,
@@ -281,6 +283,21 @@ export function createTaskSpaces({
     ) {
       watch<TaskDetails | null>(id, send, (listener, onError) =>
         open(owner).watchTask(occurrence, listener, onError),
+      )
+    },
+    /** Watches the tasks of the references under the renderer's watch `id`. */
+    watchReferred(
+      owner: TaskOwner,
+      references: readonly TaskReference[],
+      id: string,
+      send: (tasks: (TaskListItem | null)[] | null) => void,
+    ) {
+      watch<(TaskListItem | null)[]>(id, send, (listener, onError) =>
+        open(owner).watchTasks(
+          references,
+          (tasks) => listener(tasks.map((task) => task?.item ?? null)),
+          onError,
+        ),
       )
     },
     /** Watches the session of a time tool under the renderer's watch `id`. */

@@ -19,7 +19,7 @@ from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.context import ClientContext, instructions_for
+from assistant.context import ClientContext, data_for, instructions_for
 from assistant.history import (
     call_ids,
     change_results,
@@ -92,6 +92,8 @@ class ToolResult(BaseModel):
 
 NOT_CARRIED_OUT: JsonValue = {"status": "cancelled", "closed_by_message": True}
 """The result of a call the person has written past, unless the client gives another one."""
+ANSWERED: JsonValue = {"status": "answered_by_message"}
+"""The result of a question with choices: the message that closes it is the answer."""
 
 
 class ReplyRequest(BaseModel):
@@ -244,7 +246,8 @@ async def accept(
     await store_messages(db, chat_key, reply_key, added)
     shown = shortened([*history, *added])
     # The month first: when both are over, it is the one that lasts.
-    characters = length_of(shown) + len(instructions_for(asked.context))
+    told = instructions_for(asked.context) + (data_for(asked.context) or "")
+    characters = length_of(shown) + len(told)
     model_request = await spending.reserve(db, owner, reply_key, characters)
     # Another try for a reply that broke off is not a new message; one after «Стоп» was the person's choice.
     if message and not (last and tries_again and last.status == "interrupted"):
@@ -292,15 +295,18 @@ async def _take_results(
     )
     closed = ModelRequest(
         parts=[
-            given.get(
-                call_id, ToolResult(tool_call_id=call_id, output=NOT_CARRIED_OUT)
-            ).answers(call)
+            given.get(call_id, _closed_by_message(call)).answers(call)
             for call_id, call in pending.items()
         ]
     )
     if asked.message and pending:
         await store_messages(db, chat_key, stored[-1][0].key, [closed])
     return closed
+
+
+def _closed_by_message(call: ToolCallPart) -> ToolResult:
+    output = ANSWERED if call.tool_name == "ask_choice" else NOT_CARRIED_OUT
+    return ToolResult(tool_call_id=call.tool_call_id, output=output)
 
 
 def _tries_again(last: Row, asked: ReplyRequest) -> bool:

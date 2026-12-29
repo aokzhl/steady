@@ -1,0 +1,89 @@
+{
+  "asked": "На что ушло время фокуса за неделю?",
+  "after": null,
+  "waits_after": null,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "call-1",
+      "toolName": "get_report"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "call-1",
+      "inputTextDelta": "{\"period\": \"week\", \"day\": \"{today}\"}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "call-1",
+      "toolName": "get_report",
+      "input": {
+        "period": "week",
+        "day": "{today}"
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "pydantic_ai": {
+          "timestamp": "2026-12-29T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "На что ушло время фокуса за неделю?",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "tool-get_report",
+            "toolCallId": "call-1",
+            "state": "input-available",
+            "input": {
+              "period": "week",
+              "day": "{today}"
+            },
+            "providerExecuted": false
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "completed"
+    }
+  }
+}

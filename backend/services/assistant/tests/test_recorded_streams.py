@@ -47,6 +47,28 @@ PROPOSED = """{"tasks": [
 ]}"""
 
 
+# What a client has found; `{found}` stands for the ids of its own tasks.
+FOUND = {
+    "tasks": [
+        {
+            "id": "0b8f7c1e-6a52-4a0e-9d0b-3c1f2e4d5a67",
+            "title": "Разобрать ответы анкеты",
+            "day": "2026-12-28",
+            "state": "overdue",
+        }
+    ],
+    "total": 1,
+    "all_shown": True,
+}
+REPORT = {
+    **{"first_day": "2026-12-28", "last_day": "2026-12-29", "by": "tasks"},
+    **{"seconds": 0, "time": "0 мин", "full_pomodoros": 0},
+    **{"rows": [], "total": 0, "all_shown": True},
+}
+CHOICE = """{"question": "На какой день записать созвон с Аней?",
+  "options": ["Сегодня", "Завтра", "В понедельник", "Без даты"]}"""
+
+
 RECORDINGS: dict[str, Callable[[], Recording]] = {
     "answer": lambda: Recording(
         "Что я не успел на этой неделе?",
@@ -82,6 +104,56 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
         ["Хорошо, ", Gate(), "учёл."],
         results={"call_1": {"status": "cancelled", "closed_by_message": False}},
         after="proposal",
+    ),
+    "search": lambda: Recording(
+        "Что я не успел на этой неделе?",
+        [call("find_tasks", '{"where": "overdue"}', "call-1")],
+    ),
+    "found": lambda: Recording(
+        None,
+        [
+            "С начала недели ",
+            Gate(),
+            "остались незакрытыми:",
+            call(
+                "show_tasks",
+                '{"title": "Не закрыто", "tasks": ["{found}"]}',
+                "call-2",
+            ),
+        ],
+        results={"call_1": FOUND},
+        after="search",
+    ),
+    "report": lambda: Recording(
+        "На что ушло время фокуса за неделю?",
+        [call("get_report", '{"period": "week", "day": "{today}"}', "call-1")],
+    ),
+    "reported": lambda: Recording(
+        None,
+        ["Больше всего времени ", "забрал лендинг."],
+        results={"call_1": REPORT},
+        after="report",
+    ),
+    "choice": lambda: Recording(
+        "Запиши созвон с Аней", [call("ask_choice", CHOICE, "call-1")]
+    ),
+    "chosen": lambda: Recording(
+        "Завтра",
+        [
+            "Проверьте задачу:",
+            call(
+                "propose_create",
+                '{"tasks": [{"title": "Созвон с Аней", "day": "{tomorrow}"}]}',
+                "call-1",
+            ),
+        ],
+    ),
+    "screen": lambda: Recording(
+        "Открой отчёт",
+        [
+            "Открываю «Отчёт».",
+            call("open_screen", '{"screen": "report"}', "call-1"),
+        ],
     ),
 }
 

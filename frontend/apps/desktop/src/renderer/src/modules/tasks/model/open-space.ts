@@ -1,22 +1,28 @@
 import { OpenedTask, type Label, type SpaceStore } from '@steady/stores'
+import type { Seen } from '@steady/stores/assistant-api'
+import { taskReference } from '@steady/task-sync/asked-tasks'
 import { noFilter } from '@steady/task-sync/list-filter'
 import { takesTasks } from '@steady/task-sync/project'
-import { withExpanded } from '@steady/task-sync/subtask'
+import { pathLabel, withExpanded } from '@steady/task-sync/subtask'
 import { newDraft } from '@steady/task-sync/task-draft'
 import {
   asListItem,
   filterAfterAdding,
+  isDeleted,
   listAfterAdding,
+  listHeading,
   listKey,
   listLabel,
   listProject,
 } from '@steady/task-sync/task-list'
+import { homeOf } from '@steady/task-sync/task-search'
 import { firstView } from '@steady/task-sync/view-state'
-import { action, makeObservable, observable, reaction, runInAction } from 'mobx'
+import { action, computedStruct, makeObservable, observable, reaction, runInAction } from 'mobx'
 import { SidePanel } from '@/modules/side-panel'
 import type { SearchResult, TaskListItem, TaskOccurrence } from '@/shared/api'
 import { holdUnsavedInput } from '@/shared/lib/unsaved-input'
 import type { WindowApi } from '../commons/api/window-api'
+import { moduleNames } from '../commons/model/module-names'
 import { DetailsStore } from '../task-details'
 import { NewTaskStore } from '../new-task'
 import { NoticeStore } from '@/shared/ui/notice'
@@ -60,9 +66,11 @@ export class OpenSpace {
   found: string | null = null
   /** Counts the requests to move the focus to the list, once it is there. */
   listFocus = 0
+  private readonly api: WindowApi
 
   constructor({ scope, stores, api, hold = holdUnsavedInput }: OpenSpaceProps) {
     this.stores = stores
+    this.api = api
     const { tasks } = stores
     const { notice } = this
     // The parts know of each other only what they are given; what is read later is not there yet.
@@ -121,16 +129,11 @@ export class OpenSpace {
       },
     })
     this.tools = new TimeTools({
-      ...{ stores, api, notice },
-      isListed: (id) =>
-        this.list.rows?.some(
-          (row) => row.id === id || row.children.some((child) => child.id === id),
-        ) ?? false,
-      onOpen: (found) => this.openFound(found),
+      ...{ stores, notice, onOpen: this.openOccurrence },
       onLost: () => this.focusList(),
     })
     makeObservable<this, 'goOnWith' | 'showCreated'>(this, {
-      ...{ found: observable, listFocus: observable, onLeft: action },
+      ...{ found: observable, listFocus: observable, onLeft: action, seen: computedStruct },
       ...{ goOnWith: action, showCreated: action },
     })
   }
@@ -192,6 +195,41 @@ export class OpenSpace {
       else place.select(item.id)
       this.found = item.id
     })
+
+  /** Opens a task or a subtask from outside the lists where the user is, else in its own list. */
+  readonly openTask = (item: TaskListItem) => {
+    const isListed = this.list.rows?.some(
+      ({ id, children }) => id === item.id || children.some((child) => child.id === item.id),
+    )
+    this.openFound({ item, opens: isListed ? null : homeOf(item) })
+  }
+  /** `openTask` by the id of the occurrence; false when it is gone. */
+  readonly openOccurrence = async (occurrence: string) => {
+    const task = await this.api.readTask(occurrence)
+    if (!task) return false
+    this.openTask(asListItem(this.aside ? 'all' : this.view.list, this.stores.today, task))
+    return true
+  }
+  /**
+   * What the user looks at, for «Вижу: …» of the Assistant: the selected task, else the open list or module. A
+   * deleted task is nothing to talk about.
+   */
+  get seen(): Seen {
+    const { selected } = this.selection
+    if (selected && !isDeleted(selected.occurrence)) {
+      const { taskId, parent, occurrence } = selected
+      const id = taskReference({ taskId, series: occurrence.series })
+      return { kind: 'task', id, name: pathLabel({ parent, title: occurrence.task.title }) }
+    }
+    const { module, list } = this.view
+    if (module !== 'tasks') return { kind: 'module', id: module, name: moduleNames[module] }
+    const { title, narrowed } = listHeading(list, this.list.filter, this.subject)
+    const name = [title, ...narrowed].join(' · ')
+    if (typeof list === 'string') return { kind: 'list', id: list, name }
+    return 'project' in list
+      ? { kind: 'project', id: list.project, name }
+      : { kind: 'label', id: list.label, name }
+  }
 
   /**
    * Opens the form «Новая задача», for `day` if one is given: a draft goes to it. Without it a new form has

@@ -132,6 +132,8 @@ export const followReply: DesktopApi['followReply'] = (scope, chat, reply, after
   window.steady.followReply(scope, chat, reply, after, listener)
 export const stopReply: DesktopApi['stopReply'] = (scope, chat, reply) =>
   window.steady.stopReply(scope, chat, reply)
+export const watchReferred: DesktopApi['watchReferred'] = (scope, references, listener) =>
+  window.steady.watchReferred(scope, references, listener)
 export const openCalls: DesktopApi['openCalls'] = (scope, calls) =>
   window.steady.openCalls(scope, calls)
 export const decideProposal: DesktopApi['decideProposal'] = (scope, call, decision) =>

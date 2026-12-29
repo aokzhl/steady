@@ -1,8 +1,7 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import { proposedTaskIds, type NewTaskIds } from '../model/derived-id.ts'
-import { hasLabel, type TaskLabel } from '../model/label.ts'
-import { takesTasks, type ProjectListItem, type TaskProject } from '../model/project.ts'
+import { hasLabel } from '../model/label.ts'
 import {
   changeProblems,
   draftOf,
@@ -18,18 +17,7 @@ import {
 } from '../model/proposal.ts'
 import type { TaskDraft } from '../model/task-draft.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
-
-/** The projects a task can go to and the labels it can get. */
-export type AssignableCatalog = {
-  projects: (TaskProject & Pick<ProjectListItem, 'delivery'>)[]
-  labels: TaskLabel[]
-}
-
-/** What the Assistant reads of the tasks. */
-export type AssistantReads = {
-  /** What a new task can get now, which each request tells the model. */
-  readAssignable(): Promise<AssignableCatalog>
-}
+import type { AssignableCatalog } from './assistant-reads.ts'
 
 /** The Proposals of the Assistant (ADR-0016), each by the id `proposalId` gives it. */
 export type ProposalCommands = {
@@ -123,7 +111,7 @@ export function openProposals({
   readCreated,
   isInSession,
   removeTask,
-}: ProposalPorts): AssistantReads & ProposalCommands {
+}: ProposalPorts): ProposalCommands {
   async function stored(tx: Pick<Transaction, 'getOptional'>, proposal: string) {
     const row = await tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [
       proposal,
@@ -189,11 +177,6 @@ export function openProposals({
   }
 
   return {
-    async readAssignable() {
-      await opened()
-      const { projects, labels } = await read(readChoices)
-      return { projects: projects.filter(takesTasks), labels }
-    },
     async checkChange(proposal, change) {
       await opened()
       return write(async (tx) => {

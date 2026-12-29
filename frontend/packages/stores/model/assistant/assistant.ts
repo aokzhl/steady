@@ -1,6 +1,7 @@
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import type {
   AccessState,
+  AskedScreen,
   Answered,
   AssistantApi,
   ConsentText,
@@ -10,6 +11,7 @@ import type {
 } from './assistant-api.ts'
 import { AssistantChat } from './assistant-chat.ts'
 import { Retry } from './retry.ts'
+import type { SeenContext } from './seen-context.ts'
 
 /** What the client keeps of the Assistant for its next start. */
 export type RememberedAssistant = {
@@ -25,6 +27,10 @@ type AssistantProps = {
   /** What was typed before in another sign-in of the same account. */
   draft?: string
   remember: (change: Partial<RememberedAssistant>) => void
+  /** What the user has open, one for all the chats: what they hide stays so in the next one. */
+  context: SeenContext
+  /** Opens a screen the user has asked for. */
+  openScreen: (screen: AskedScreen) => void
   /** A new UUID. */
   newId: () => string
 }
@@ -224,9 +230,9 @@ export class Assistant {
   }
 
   private createChat(id: string | null, draft: string, limit: Limit | null): AssistantChat {
-    const { api, newId, remember } = this.props
+    const { api, newId, remember, context, openScreen } = this.props
     const chat: AssistantChat = new AssistantChat({
-      ...{ api, chat: id, draft, newId, limit },
+      ...{ api, chat: id, draft, newId, limit, context, openScreen },
       isAllowed: () => this.access === 'on',
       onDenied: () => {
         runInAction(() => this.applyAccess('off', this.consent))

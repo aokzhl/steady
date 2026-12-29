@@ -2,7 +2,9 @@
 export type {
   Access,
   Answered,
+  AskedChoice,
   AskedReply,
+  AskedScreen,
   AssistantApi,
   CallResult,
   ChatReading,
@@ -12,9 +14,13 @@ export type {
   OpenedCall,
   PastChat,
   ProposalDecision,
+  ReadNote,
   Refusal,
   ReplyEnding,
   ReplyUpdate,
+  Seen,
+  ShownReport,
+  ShownResult,
   StoredChat,
 } from './model/assistant/assistant-api.ts'
 export {
@@ -30,4 +36,5 @@ export {
   type RememberedAssistant,
 } from './model/assistant/assistant.ts'
 export { longestMessage } from './model/assistant/assistant-api.ts'
+export { SeenContext } from './model/assistant/seen-context.ts'
 export type { Proposal, ProposedItem } from './model/assistant/proposal.ts'

@@ -37,6 +37,7 @@ const scenarios = {
   assistant: 30,
   'assistant-access': 30,
   proposals: 25,
+  'assistant-answers': 25,
 }
 const all = Object.keys(scenarios)
 

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Assistant, NotDone, type PastChat, type RememberedAssistant } from './assistant.ts'
+import {
+  Assistant,
+  NotDone,
+  SeenContext,
+  type PastChat,
+  type RememberedAssistant,
+} from './assistant.ts'
 import { createService, recording } from './tooling/fake-assistant.ts'
 
 const question = recording('answer').asked
@@ -20,6 +26,7 @@ function createAssistant(
   const store = new Assistant({
     ...{ api: service.api, remembered: { ...kept }, newId: () => `id-${++ids}` },
     remember: (change) => void Object.assign(kept, change),
+    ...{ context: new SeenContext(() => null), openScreen: () => {} },
   })
   return { store, kept, stop: store.start() }
 }

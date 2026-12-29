@@ -1,5 +1,5 @@
 import { addDays } from './calendar-day.ts'
-import { monthOf, shiftMonth } from './calendar.ts'
+import { dayTitle, monthOf, shiftMonth } from './calendar.ts'
 import { counted as countOf } from './counted.ts'
 import type { LabelMatch } from './list-filter.ts'
 import { projectLabel, type ProjectColor, type TaskProject } from './project.ts'
@@ -514,6 +514,18 @@ export function reportRangeLabel(period: ReportPeriod, day: string, today: strin
   const { from, through } = reportDays(period, day)
   const first = dayAndMonth(from, today)
   return from === through ? first : `${first} — ${dayAndMonth(through, today)}`
+}
+
+/**
+ * The days of a report in a title: «16–20 ноября», «28 декабря – 3 января 2027», «20 ноября» for a day. The year
+ * is told where it is not the one of `today`.
+ */
+export function reportDaysTitle(from: string, through: string, today: string): string {
+  const last = dayTitle(through, today)
+  if (from === through) return last
+  const isOfMonth = monthOf(from) === monthOf(through)
+  if (isOfMonth) return `${Number(from.slice(8))}–${last}`
+  return `${dayTitle(from, from.slice(0, 4) === through.slice(0, 4) ? through : today)} – ${last}`
 }
 
 /** The tools of a row: «Помодоро 1 ч 15 мин · Секундомер 50 мин». */
