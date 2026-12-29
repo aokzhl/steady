@@ -2,7 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { AssistantChat } from '@steady/stores/assistant'
-import { PanelTabs, usePlaceMotion, type SidePanel } from '@/modules/side-panel'
+import { PanelTabs, usePlaceMotion, useSidePanel, type SidePanel } from '@/modules/side-panel'
 import { moving } from '@/shared/lib/motion'
 import { Button } from '@/shared/ui/button'
 import { useChat } from '../model/chat-context'
@@ -15,7 +15,6 @@ const slides = moving({
 })
 
 type AssistantPanelProps = {
-  panel: SidePanel | null
   /** Opens the sign-in of an account whose session is over. */
   onSignIn: () => void
   /** Takes the focus when what had it before the panel is gone. */
@@ -27,7 +26,7 @@ type AssistantPanelProps = {
  * place of the details, and below 1080 px over it.
  */
 export const AssistantPanel = observer(function AssistantPanel(props: AssistantPanelProps) {
-  const { panel } = props
+  const panel = useSidePanel()
   const chat = useChat()
   const isOpen = Boolean(chat && panel?.isAssistantOpen)
   const place = usePlaceMotion(isOpen)
@@ -44,7 +43,7 @@ const ChatPanel = observer(function ChatPanel({
   onSignIn,
   focusBack,
 }: AssistantPanelProps & { chat: AssistantChat; panel: SidePanel }) {
-  const { isAssistantShown } = panel
+  const { isAssistantShown, focusRequest } = panel
   const field = useRef<HTMLTextAreaElement>(null)
   /** Where the focus was before the panel took it, and how to give it back. */
   const before = useRef<Element | null>(null)
@@ -54,10 +53,9 @@ const ChatPanel = observer(function ChatPanel({
   })
   useEffect(() => void chat.open(), [chat])
   useEffect(() => {
-    if (!isAssistantShown) return
     before.current ??= document.activeElement
     field.current?.focus({ preventScroll: true })
-  }, [isAssistantShown])
+  }, [focusRequest])
   // Closed: only the focus that goes away with it is given back.
   useEffect(
     () => () => {

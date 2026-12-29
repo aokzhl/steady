@@ -172,6 +172,16 @@ test('one token serves until it is old or refused', async () => {
   expect(await stop()).toBe(false)
 })
 
+test('a reply the service does not know is stopped as well, and one it did not hear of is not', async () => {
+  createNetwork([
+    { status: 404, body: '{}' },
+    { status: 503, body: '{}' },
+  ])
+  const assistant = createAssistant({ origin, session: createAccount().session })
+  expect(await assistant.stopReply('scope', chat, reply)).toBe(true)
+  expect(await assistant.stopReply('scope', chat, reply)).toBe(false)
+})
+
 test('a chat is read as the service keeps it, and an unknown one is none', async () => {
   const messages = [{ id: 'message', role: 'user', parts: [{ type: 'text', text: 'Привет' }] }]
   const body = JSON.stringify({ id: chat, messages, last_reply: { id: reply, status: 'running' } })

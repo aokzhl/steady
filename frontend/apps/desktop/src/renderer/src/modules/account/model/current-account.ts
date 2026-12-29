@@ -113,9 +113,14 @@ class CurrentAccount {
   }
 
   /** The scope of an account, whose tasks are open whether or not Focus has just confirmed it. */
-  private get accountScope() {
+  get accountScope() {
     const { state } = this
     return state.kind === 'checking' || state.kind === 'guest' ? null : state.scope
+  }
+  /** Whose account is open, also while Focus has not confirmed it; null for a guest. */
+  get accountId() {
+    const { state } = this
+    return 'account' in state ? (state.account?.id ?? null) : null
   }
 
   /**

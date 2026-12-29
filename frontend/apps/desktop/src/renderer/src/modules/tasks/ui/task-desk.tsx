@@ -46,7 +46,7 @@ export function useTaskDesk(
   useEffect(() => {
     if (found === null || found !== selectedId) return
     openDetails(found)
-    panel.showDetails()
+    panel.bringDetailsForward()
     showDetails(true)
     foundOpened()
     revealed.current = false
@@ -95,7 +95,7 @@ export function useTaskDesk(
       showDetails(true)
       details.open(task.id)
       // Beside the lists a click also selects a task to talk about: the Assistant stays.
-      if (module !== 'tasks' || !isWide()) panel.showDetails()
+      if (module !== 'tasks' || !isWide()) panel.bringDetailsForward()
     })
   /** `openTask` as it is now, for the rows that are not drawn again with every change. */
   const latest = useRef(openTask)

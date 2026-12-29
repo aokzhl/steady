@@ -445,7 +445,7 @@ export interface DesktopApi {
     after: number,
     listener: (update: ReplyUpdate) => void,
   ): () => void
-  /** «Стоп»: ends a reply in the service; false if that did not get through. */
+  /** «Стоп»: ends a reply in the service; true once it has heard, also of a reply it does not know. */
   stopReply(scope: string, chat: string, reply: string): Promise<boolean>
   /** Tells whether the window holds input that quitting or closing it would lose. */
   setUnsavedInput(unsaved: boolean): Promise<void>

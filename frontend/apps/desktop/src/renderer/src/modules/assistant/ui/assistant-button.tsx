@@ -1,12 +1,13 @@
 import { Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { SidePanel } from '@/modules/side-panel'
+import { useSidePanel, type SidePanel } from '@/modules/side-panel'
 import { useCommandKey } from '@/shared/lib/shortcut'
 import { Button } from '@/shared/ui/button'
 import { useChat } from '../model/chat-context'
 
 /** «Ассистент» of the title bar with ⌘J, which open and close it; nothing where there is no Assistant. */
-export const AssistantButton = ({ panel }: { panel: SidePanel | null }) => {
+export const AssistantButton = () => {
+  const panel = useSidePanel()
   const chat = useChat()
   return panel && chat && <PanelButton panel={panel} />
 }

@@ -11,11 +11,12 @@ test('the lines of a list stand together, and empty lines part the paragraphs', 
   ])
 })
 
-test('a picture is only a link, and a script is not even that', () => {
+test('a picture is only a link, a script is not even that, and signs of a note stay signs', () => {
   const picture = replyBlocks('![снимок](https://evil.test/a.png)')
   expect(picture).toEqual([
     { kind: 'text', lines: [[{ text: '!' }, { text: 'снимок', link: 'https://evil.test/a.png' }]] },
   ])
+  expect(replyBlocks('a == b, ==важно==')[0]!.lines).toEqual([[{ text: 'a == b, ==важно==' }]])
   expect(replyBlocks('[жми](javascript:alert(1))')[0]!.lines[0]).toEqual([
     { text: '[жми](javascript:alert(1))' },
   ])

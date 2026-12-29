@@ -22,7 +22,10 @@ const tokenReserve = 30_000
 
 const refusals: Record<number, Refusal> = { 404: 'unknown', 409: 'conflict', 410: 'gone' }
 
-function refusalOf(status: number): Extract<ReplyUpdate, { kind: 'lost' | 'refused' }> {
+function refusalOf(
+  status: number | 'unreadable',
+): Extract<ReplyUpdate, { kind: 'lost' | 'refused' }> {
+  if (status === 'unreadable') return { kind: 'refused', reason: 'failed' }
   // A fresh token was refused: the service does not know the keys of sso yet.
   if (status >= 500 || status === 401 || status === 408 || status === 429) return { kind: 'lost' }
   return { kind: 'refused', reason: refusals[status] ?? 'failed' }
@@ -152,7 +155,9 @@ export function createAssistant({ origin, session }: AssistantProps) {
       const http = assertAccount(scope)
       try {
         const answer = await authorized(scope, (token) => http.stopReply(token, chat, reply))
-        return answer !== null && 'data' in answer
+        if (answer === null) return false
+        // A reply it does not know is nothing to stop.
+        return 'data' in answer || refusalOf(answer.refused).kind === 'refused'
       } catch {
         return false
       }

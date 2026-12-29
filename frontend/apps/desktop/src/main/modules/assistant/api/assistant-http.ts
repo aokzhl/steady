@@ -19,8 +19,8 @@ const storedChat = z.object({
   }),
 })
 
-/** What the service answered: the data, or the status it refused with. */
-export type Answer<T> = { data: T } | { refused: number }
+/** What the service answered: the data, or the status it refused with; `unreadable` is not of its contract. */
+export type Answer<T> = { data: T } | { refused: number | 'unreadable' }
 
 /** The routes of the service, each for a token of the account. Without a network they throw. */
 export function createAssistantHttp(baseUrl: string) {
@@ -39,7 +39,7 @@ export function createAssistantHttp(baseUrl: string) {
       })
       if (!response.ok) return { refused: response.status }
       const parsed = storedChat.safeParse(data)
-      if (!parsed.success) return { refused: 422 }
+      if (!parsed.success) return { refused: 'unreadable' }
       const { messages, last_reply: lastReply } = parsed.data
       return { data: { messages: messages as unknown as StoredChat['messages'], lastReply } }
     },

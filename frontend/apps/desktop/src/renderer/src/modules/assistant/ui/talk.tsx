@@ -26,7 +26,7 @@ const nearEnd = 48
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
 export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
   const { turns, activity, isEmpty, blocked } = chat
-  const region = useRef<HTMLDivElement>(null)
+  const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
   const asked = turns.at(-1)?.asked.id
   useLayoutEffect(() => {
@@ -40,9 +40,8 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
   const doing = activity && activities[activity]
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
-    <div
+    <section
       ref={region}
-      role="log"
       aria-label="Разговор"
       tabIndex={-1}
       className="assistant-talk"
@@ -64,7 +63,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           <Sparkles aria-hidden /> {doing ?? 'Открываю разговор…'}
         </p>
       )}
-    </div>
+    </section>
   )
 })
 
@@ -108,7 +107,16 @@ const TurnView = observer(function TurnView({
         (part, index) =>
           part.type === 'text' && part.text !== '' && <ReplyText key={index} text={part.text} />,
       )}
-      {ending === 'stopped' && <p className="assistant-muted">Остановлено</p>}
+      {ending === 'stopped' && (
+        <p className="assistant-muted">
+          Остановлено
+          {onRetry && (
+            <Button type="button" variant="ghost" size="xs" disabled={!canRetry} onClick={onRetry}>
+              Повторить
+            </Button>
+          )}
+        </p>
+      )}
       {ending === 'interrupted' &&
         (onRetry ? (
           <div role="alert" className="assistant-error">

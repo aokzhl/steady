@@ -12,7 +12,8 @@ export type ReplyBlock =
 export function replyBlocks(text: string): ReplyBlock[] {
   const blocks: ReplyBlock[] = []
   let isParted = true
-  for (const line of parseNote(text)) {
+  // A note marks words with these signs, and a reply does not: they stay as they are.
+  for (const line of parseNote(text.replaceAll('==', '\\=='))) {
     const isEmpty = line.kind === 'text' && line.spans.every((span) => span.text.trim() === '')
     const last = blocks.at(-1)
     if (isEmpty) isParted = true

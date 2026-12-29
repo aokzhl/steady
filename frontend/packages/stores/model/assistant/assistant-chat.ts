@@ -9,6 +9,8 @@ type AssistantChatProps = {
   api: AssistantApi
   /** The chat the account left open on this device; null before its first message. */
   chat: string | null
+  /** What was typed before in another sign-in of the same account. */
+  draft?: string
   /** Keeps the id of the open chat for the next start. */
   remember: (chat: string) => void
   /** A new UUID. */
@@ -48,7 +50,7 @@ const lastAsked = (messages: readonly UIMessage[]) =>
  */
 export class AssistantChat {
   /** What is typed and not sent. */
-  draft = ''
+  draft: string
   private reading: 'not yet' | 'reading' | 'lost' | 'read' = 'not yet'
   private isOnline = true
   private isSignInNeeded = false
@@ -64,10 +66,13 @@ export class AssistantChat {
   private readonly props: AssistantChatProps
   private readonly retryReading = new Retry()
   private readonly retryStop = new Retry()
+  /** The window has closed it: what still comes changes nothing. */
+  private isEnded = false
 
   constructor(props: AssistantChatProps) {
     this.props = props
     this.id = props.chat
+    this.draft = props.draft ?? ''
     const listen = (feed: ReplyFeed, signal: AbortSignal | undefined) => {
       runInAction(() => (this.feed = feed))
       return feed.open(signal)
@@ -144,13 +149,16 @@ export class AssistantChat {
 
   /** Follows the network until the returned stop, which leaves the reply to the service. */
   start() {
+    this.isEnded = false
     const unwatch = this.props.api.watchOnline((isOnline) => {
       runInAction(() => (this.isOnline = isOnline))
       if (!isOnline) return
       this.retryReading.now()
+      this.retryStop.now()
       this.feed?.connectNow()
     })
     return () => {
+      this.isEnded = true
       unwatch()
       this.retryReading.cancel()
       this.retryStop.cancel()
@@ -199,18 +207,17 @@ export class AssistantChat {
   }
 
   private askToStop() {
-    const { feed, id } = this
-    if (!this.isStopping || !feed || id === null) return
-    if (!feed.hasBegun) {
-      // Until its first event the service may not know the reply. Without a connection the message may
-      // never have left, so it ends here; if it has, the next one gets a conflict and reads the chat.
-      if (feed.isLost) void this.assembler.stop()
-      return
-    }
-    // The connection that is back asks again.
-    if (feed.isLost) return
-    void this.props.api.stopReply(id, feed.reply).then((isDone) => {
-      if (!isDone && this.feed === feed) this.retryStop.later(() => this.askToStop())
+    const { feed } = this
+    if (!this.isStopping || !feed) return
+    // Nobody waits for the connection to be back: it ends here, and `finish` tells the service.
+    if (feed.isLost) void this.assembler.stop()
+    // Until its first event the service may not know the reply.
+    else if (feed.hasBegun) this.stopInService(feed.reply)
+  }
+  /** Tells the service until it has heard; a reply it never got, or one that is over, is nothing to stop. */
+  private stopInService(reply: string) {
+    void this.props.api.stopReply(this.id!, reply).then((isHeard) => {
+      if (!isHeard && !this.isEnded) this.retryStop.later(() => this.stopInService(reply))
     })
   }
 
@@ -232,8 +239,9 @@ export class AssistantChat {
     this.retryStop.cancel()
     if (!feed || !asked) return
     if (isAbort) {
-      if (isStopping) this.endings.set(asked.id, 'stopped')
-      return
+      if (!isStopping || this.isEnded) return
+      this.endings.set(asked.id, 'stopped')
+      return this.stopInService(feed.reply)
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
     if (!isError) return
@@ -242,6 +250,8 @@ export class AssistantChat {
     if (reason === 'conflict' || reason === 'gone' || reason === 'unknown')
       return void this.read(asked)
     this.isSignInNeeded = reason === 'signIn'
+    // The next sign-in opens the chat anew, without a message the service has not got.
+    if (this.isSignInNeeded && !feed.hasBegun) return this.takeBack(asked)
     this.endings.set(asked.id, 'interrupted')
   }
 
@@ -251,6 +261,7 @@ export class AssistantChat {
     runInAction(() => (this.reading = id === null ? 'read' : 'reading'))
     if (id === null) return
     const answer = await this.props.api.readChat(id)
+    if (this.isEnded) return
     if (answer.kind === 'read') {
       this.retryReading.worked()
       return this.show(answer.chat, asked)
@@ -262,14 +273,18 @@ export class AssistantChat {
     this.retryReading.later(() => void this.read(asked))
   }
 
+  /** Puts a message the service has no place for back into the field, before what is typed since. */
+  private takeBack(asked: UIMessage) {
+    this.messages.messages = this.messages.messages.filter(({ id }) => id !== asked.id)
+    this.draft = [textOf(asked), this.draft].filter((text) => text !== '').join('\n')
+  }
+
   private show(chat: StoredChat | null, asked?: UIMessage) {
     const messages = chat?.messages ?? []
     this.reading = 'read'
     this.messages.messages = messages
     this.endings.clear()
-    // The words of the person are not lost, wherever the chat has gone.
-    if (asked && this.draft === '' && !messages.some(({ id }) => id === asked.id))
-      this.draft = textOf(asked)
+    if (asked && !messages.some(({ id }) => id === asked.id)) this.takeBack(asked)
     if (!chat) return
     const { id, status } = chat.lastReply
     const last = lastAsked(messages)

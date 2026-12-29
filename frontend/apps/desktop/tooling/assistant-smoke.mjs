@@ -80,6 +80,13 @@ async function verifyPanel(page) {
   await rail.getByRole('button', { name: 'Отчёт' }).click()
   await page.keyboard.press('Meta+j')
   await expect(field(page)).toHaveValue('Черновик')
+  // Closed details leave the Assistant in front, and the keys stay where they were.
+  await rail.getByRole('button', { name: 'Задачи' }).click()
+  await inPanel(page, 'Детали').click()
+  await details(page).getByRole('button', { name: 'Закрыть панель' }).click()
+  await expect(field(page)).toBeVisible()
+  await expect(field(page)).not.toBeFocused()
+  await rail.getByRole('button', { name: 'Отчёт' }).click()
   // Without a task there are no details to go to; the new one takes the front.
   await page.keyboard.press('Meta+n')
   const title = page.getByRole('textbox', { name: 'Название' })
@@ -128,6 +135,7 @@ async function verifyStopAndRetry(page) {
   await expect(panel(page).getByText('Остановлено')).toBeVisible()
   await expect(replies(page).last()).toHaveText('Начну с начала.')
   expect(service.stopped).toHaveLength(1)
+  await expect(inPanel(page, 'Повторить')).toBeEnabled()
 
   service.answersWith('interrupted', 'interrupted')
   const asked = 'Перенеси всё просроченное на понедельник'
@@ -186,6 +194,29 @@ async function verifyOffline(page) {
   await field(page).fill('')
 }
 
+/** sso closes the session: the message is not sent, and waits in the field until the same account signs in. */
+async function verifyClosedSession(page, { email, password }) {
+  fixture.closeSessions()
+  const words = 'Не потеряйся'
+  const sent = service.asked.length
+  await field(page).fill(words)
+  await field(page).press('Enter')
+  await expect(panel(page).getByRole('status')).toContainText('Сессия завершилась.')
+  await expect(field(page)).toHaveValue(words)
+  await inPanel(page, 'Войти').click()
+  const form = page.getByRole('dialog', { name: 'Вход в Steady' })
+  await form.getByLabel('Email').fill(email)
+  await form.getByLabel('Пароль').fill(password)
+  await form.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(form).toBeHidden({ timeout: 15_000 })
+  await expect(button(page)).toBeVisible()
+  if (!(await field(page).isVisible())) await page.keyboard.press('Meta+j')
+  await expect(field(page)).toHaveValue(words)
+  await expect(inPanel(page, 'Отправить')).toBeEnabled()
+  expect(service.asked).toHaveLength(sent)
+  await field(page).fill('')
+}
+
 async function verifyNarrow(page) {
   await page.setViewportSize({ width: 900, height: 800 })
   const list = page.getByRole('region', { name: 'Задачи на сегодня' })
@@ -234,6 +265,7 @@ try {
   await verifyWindowIsClosed(page, env.STEADY_ASSISTANT_ORIGIN, requests, complaints)
   await verifyStopAndRetry(page)
   await verifyOffline(page)
+  await verifyClosedSession(page, { email, password })
   await verifyNarrow(page)
 
   // Steady is closed in the middle of a reply, and the next start shows all of it.

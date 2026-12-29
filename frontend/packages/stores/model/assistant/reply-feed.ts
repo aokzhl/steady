@@ -33,8 +33,8 @@ export class ReplyFeed {
   readonly reply: string
   /** Whether it waits for a connection. */
   isLost = false
-  /** Whether an event has come, so the service has the reply for sure. */
-  hasBegun = false
+  /** Whether the service has the reply for sure: it told so before, or an event has come. */
+  hasBegun: boolean
   /** Whether the service ended it on «Стоп». */
   wasStopped = false
   private last = 0
@@ -45,6 +45,7 @@ export class ReplyFeed {
   constructor(props: ReplyFeedProps) {
     this.props = props
     this.reply = props.reply
+    this.hasBegun = props.asked === null
     makeObservable(this, { isLost: observable })
   }
 

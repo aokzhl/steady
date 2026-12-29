@@ -182,6 +182,7 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
     closeSessions() {
       tokensByAccess.clear()
       tokensByRefresh.clear()
+      assistantTokens.clear()
     },
     acceptRevocations(accept) {
       canRevoke = accept

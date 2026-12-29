@@ -199,7 +199,7 @@ export class OpenSpace {
    */
   readonly openForm = (day?: string) =>
     this.afterTitle(() => {
-      this.panel.showDetails()
+      this.panel.bringDetailsForward()
       this.newTask.open(day)
     })
   /** Creates the task of the form and shows it; null if it was not created, which `newTask` tells. */

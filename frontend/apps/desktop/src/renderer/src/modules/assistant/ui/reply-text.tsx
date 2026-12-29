@@ -36,10 +36,9 @@ export const ReplyText = ({ text }: { text: string }) => (
 )
 
 const Spans = ({ spans }: { spans: NoteSpan[] }) =>
-  spans.map(({ text, bold, highlight, link }, index) => {
+  spans.map(({ text, bold, link }, index) => {
     const shown = link ? <ReplyLink key={index} text={text} address={link} /> : text
-    const marked = highlight ? <mark key={index}>{shown}</mark> : shown
-    return bold ? <b key={index}>{marked}</b> : marked
+    return bold ? <b key={index}>{shown}</b> : shown
   })
 
 /** The address as the browser goes to it: letters of other alphabets that look like Latin ones show. */

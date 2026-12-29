@@ -234,6 +234,38 @@ test('«Стоп» of a message that has not reached the service ends it here', 
   expect(said(opened)).toEqual([[question, null, 'stopped']])
   await vi.advanceTimersByTimeAsync(60_000)
   expect(service.connections).toHaveLength(1)
+  // It may have got there all the same: the service is told too. The words can be sent again.
+  expect(service.stopped).toEqual([service.last().reply])
+  opened.store.retry()
+  expect(service.last().asked!.message.text).toBe(question)
+})
+
+test('«Стоп» without a connection ends the reply at once here, and in the service once it is back', async () => {
+  const service = createService()
+  service.stores({
+    kind: 'read',
+    chat: {
+      messages: storedChat('answer').messages.slice(0, 1),
+      lastReply: { id: 'reply', status: 'running' },
+    },
+  })
+  const opened = createChat(service, 'chat')
+  const { store } = opened
+  await store.open()
+  await settled()
+  // The reply was asked for before the restart, and nothing of it has come yet.
+  service.last().send({ kind: 'lost' })
+  service.refusesStop(true)
+  store.stop()
+  await settled()
+  expect(said(opened)).toEqual([[question, null, 'stopped']])
+  expect(store.isReplying).toBe(false)
+  service.refusesStop(false)
+  service.goOnline(true)
+  await settled()
+  expect(service.stopped).toEqual(['reply', 'reply'])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(service.stopped).toHaveLength(2)
 })
 
 test('a reply that broke off is tried again as the same message', async () => {
@@ -360,6 +392,17 @@ test('a message the chat has no place for comes back into the field, beside what
   expect([store.draft, store.isReplying]).toEqual(['Второй вопрос', false])
 })
 
+test('a message that comes back does not take the place of what is typed since', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send('Второй вопрос')
+  store.type('Третий')
+  service.last().send({ kind: 'refused', reason: 'conflict' })
+  await settled()
+  expect(store.draft).toBe('Второй вопрос\nТретий')
+})
+
 test('events the service no longer has give way to the messages it keeps', async () => {
   const service = createService()
   const opened = createChat(service)
@@ -378,7 +421,7 @@ test('events the service no longer has give way to the messages it keeps', async
   expect(store.draft).toBe('')
 })
 
-test('a closed session asks to sign in and keeps the message to try again', async () => {
+test('a closed session asks to sign in, and the message waits in the field', async () => {
   const service = createService()
   const opened = createChat(service)
   await opened.store.open()
@@ -386,7 +429,7 @@ test('a closed session asks to sign in and keeps the message to try again', asyn
   service.last().send({ kind: 'refused', reason: 'signIn' })
   await settled()
   expect(opened.store.blocked).toBe('signIn')
-  expect(said(opened)).toEqual([[question, null, 'interrupted']])
+  expect([said(opened), opened.store.draft]).toEqual([[], question])
 })
 
 test('the chat of a window that is gone listens to nothing, and the reply is not stopped', async () => {
@@ -402,6 +445,17 @@ test('the chat of a window that is gone listens to nothing, and the reply is not
   service.last().send({ kind: 'lost' })
   await vi.advanceTimersByTimeAsync(60_000)
   expect(service.connections).toHaveLength(1)
+})
+
+test('a chat of a window that is gone does not go on with what it reads', async () => {
+  const service = createService()
+  service.stores({ kind: 'lost' })
+  const { store, stop } = createChat(service, 'chat')
+  const opening = store.open()
+  stop()
+  await opening
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(service.api.readChat).toHaveBeenCalledOnce()
 })
 
 test('what is observed is told of every word', async () => {

@@ -7,16 +7,23 @@ import { action, computed, makeObservable, observable, observableRef } from 'mob
 export class SidePanel {
   /** Whether the Assistant is open, in front of the details or behind them. */
   isAssistantOpen = false
+  /** Counts the requests of the user to type to the Assistant; one that only comes back takes no focus. */
+  focusRequest = 0
   private front: 'details' | 'assistant' = 'assistant'
   /** Opens the details the page has; null while it has none. */
   private details: (() => void) | null = null
 
   constructor() {
     makeObservable<this, 'front' | 'details'>(this, {
-      ...{ isAssistantOpen: observable, front: observable, details: observableRef },
+      ...{
+        focusRequest: observable,
+        isAssistantOpen: observable,
+        front: observable,
+        details: observableRef,
+      },
       ...{ isAssistantShown: computed, hasDetails: computed },
       ...{ toggleAssistant: action, showAssistant: action, closeAssistant: action },
-      ...{ showDetails: action, detailsGone: action, offerDetails: action },
+      ...{ bringDetailsForward: action, detailsGone: action, offerDetails: action },
     })
   }
 
@@ -34,13 +41,14 @@ export class SidePanel {
   readonly showAssistant = () => {
     this.isAssistantOpen = true
     this.front = 'assistant'
+    this.focusRequest += 1
   }
   readonly closeAssistant = () => {
     this.isAssistantOpen = false
   }
 
   /** The user opened a task or the form of a new one: it shows in front. */
-  readonly showDetails = () => {
+  readonly bringDetailsForward = () => {
     this.front = 'details'
   }
   /** The details are closed: the Assistant is not hidden behind an empty place. */
@@ -50,7 +58,7 @@ export class SidePanel {
   /** «Детали» of the panel. */
   readonly chooseDetails = () => {
     this.details?.()
-    this.showDetails()
+    this.bringDetailsForward()
   }
   /** The page tells what «Детали» opens. */
   readonly offerDetails = (open: (() => void) | null) => {

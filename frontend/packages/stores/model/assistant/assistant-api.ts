@@ -52,7 +52,7 @@ export type AssistantApi = {
     after: number,
     listener: (update: ReplyUpdate) => void,
   ): () => void
-  /** Ends a reply in the service; false if that did not get through. */
+  /** Ends a reply in the service; true once it has heard, also of a reply it does not know. */
   stopReply(chat: string, reply: string): Promise<boolean>
   /** Tells whether the device has a network, now and with every change. */
   watchOnline(listener: (isOnline: boolean) => void): () => void

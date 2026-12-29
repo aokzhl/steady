@@ -55,7 +55,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
           </div>
           <div className="top-actions">
             <SidebarToggle />
-            <PlacedAssistantButton />
+            <AssistantButton />
             <AccountMenu
               mayLeave={() => mayLeave('space')}
               waiting={<PlacedResults />}
@@ -84,8 +84,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
 const WindowFrame = observer(function WindowFrame({ children }: { children: ReactNode }) {
   const place = useRestoredPlace()
   const space = useOpenSpace()
-  const { state } = currentAccount
-  const isAccount = state.kind !== 'checking' && state.kind !== 'guest'
+  const { accountScope } = currentAccount
   const panel = space?.panel
   return (
     <div
@@ -97,9 +96,9 @@ const WindowFrame = observer(function WindowFrame({ children }: { children: Reac
       data-sidebar-hidden={place?.sidebarHidden || undefined}
     >
       <AssistantProvider
-        account={
-          space && isAccount ? { scope: space.opening.scope, place: space.stores.place } : null
-        }
+        account={currentAccount.accountId}
+        scope={space && space.opening.scope === accountScope ? accountScope : null}
+        place={space?.stores.place ?? null}
       >
         {children}
       </AssistantProvider>
@@ -134,16 +133,11 @@ const PlacedSearch = observer(function PlacedSearch() {
   )
 })
 
-const PlacedAssistantButton = observer(function PlacedAssistantButton() {
-  return <AssistantButton panel={useOpenSpace()?.panel ?? null} />
-})
-
 /** The Assistant of the open account, over every module. */
 const PlacedAssistant = observer(function PlacedAssistant() {
   const space = useOpenSpace()
   return (
     <AssistantPanel
-      panel={space?.panel ?? null}
       onSignIn={() => currentAccount.askSignIn(true)}
       focusBack={() => space?.focusList()}
     />

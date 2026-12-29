@@ -6,21 +6,29 @@ import { chatApi } from '../api/chat-api'
 import { ChatContext } from '../model/chat-context'
 
 type AssistantProviderProps = {
-  /** The open space of an account; null for a guest and until it is known. */
-  account: { scope: string; place: PlaceStore } | null
+  /** The id of the account; null for a guest. */
+  account: string | null
+  /** The scope of its open space; null for a guest and until the space is open. */
+  scope: string | null
+  /** Where the user is in the open space. */
+  place: PlaceStore | null
   children: ReactNode
 }
+
+/**
+ * What was typed to the Assistant, by the ids of the accounts: a new sign-in after a session that ended opens the
+ * space of the same account anew. It goes away with the window.
+ */
+const drafts = new Map<string, string>()
 
 /**
  * The chat of the account with the Assistant, one for the open space: a reply goes on and the draft stays
  * while the panel is closed. Without an account or an address of the Assistant there is none.
  */
-export const AssistantProvider = ({ account, children }: AssistantProviderProps) => {
+export const AssistantProvider = ({ account, scope, place, children }: AssistantProviderProps) => {
   const [chat, setChat] = useState<AssistantChat | null>(null)
-  const scope = account?.scope
-  const place = account?.place
   useEffect(() => {
-    if (scope === undefined || !place) return
+    if (account === null || scope === null || !place) return
     let stop = () => {}
     let isGone = false
     void hasAssistant().then((isThere) => {
@@ -28,6 +36,7 @@ export const AssistantProvider = ({ account, children }: AssistantProviderProps)
       const opened = new AssistantChat({
         api: chatApi(scope),
         chat: place.view?.chat ?? null,
+        draft: drafts.get(account) ?? '',
         remember: (id) => place.move({ chat: id }),
         newId: () => crypto.randomUUID(),
       })
@@ -35,6 +44,7 @@ export const AssistantProvider = ({ account, children }: AssistantProviderProps)
       setChat(opened)
       stop = () => {
         stopFollowing()
+        drafts.set(account, opened.draft)
         setChat(null)
       }
     })
@@ -42,6 +52,6 @@ export const AssistantProvider = ({ account, children }: AssistantProviderProps)
       isGone = true
       stop()
     }
-  }, [scope, place])
+  }, [account, scope, place])
   return <ChatContext value={chat}>{children}</ChatContext>
 }
