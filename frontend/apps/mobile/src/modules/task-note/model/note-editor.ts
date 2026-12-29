@@ -23,7 +23,7 @@ const readAfter = 400
 const readWithin = 2000
 /** Closing the note waits no longer for the editor. */
 const answerWithin = 3000
-/** The search for the highlights asks the editor again after this, and then ever more seldom. */
+/** The search for the highlights asks the editor again after this, then more seldom. */
 const askAgainAfter = 300
 
 /** How long the keyboard is away while the user changes it for another one. */
@@ -182,23 +182,26 @@ function createReader() {
   function findOtherHighlights(
     marker: () => string,
     take: (ranges: { start: number; end: number }[]) => void,
-    patience = askAgainAfter,
   ) {
     const asked = session
-    const at = told
     const search = (searches += 1)
     const isCurrent = () => asked === session && search === searches
-    // While Android draws another theme, the answer of the editor may be lost.
-    const silence = setTimeout(() => {
-      if (isCurrent()) findOtherHighlights(marker, take, patience * 2)
-    }, patience)
-    void put((html) => {
-      clearTimeout(silence)
-      if (!isCurrent()) return
-      // What is typed meanwhile moves them.
-      if (at === told) take(otherHighlights(html, noteMarkers, marker()))
-      else findOtherHighlights(marker, take)
-    })
+    let next: ReturnType<typeof setTimeout> | undefined
+    function look(patience: number) {
+      const at = told
+      // While Android draws another theme, the answer of the editor may be lost.
+      next = setTimeout(() => {
+        if (isCurrent()) look(Math.min(2 * patience, readWithin))
+      }, patience)
+      void put((html) => {
+        // What is typed meanwhile moves them.
+        if (!isCurrent() || at !== told) return
+        clearTimeout(next)
+        searches += 1
+        take(otherHighlights(html, noteMarkers, marker()))
+      })
+    }
+    look(askAgainAfter)
   }
 
   return {
@@ -402,6 +405,9 @@ export function useNoteEditor(edited: EditedNote) {
       setFormat(noFormat)
       setKeyboardHidden(false)
       caret.current = index === undefined ? null : lineEnd(note, index)
+      // The editor may tell nothing of a caret that stays where it is.
+      const at = lineEnd(note, index ?? Infinity)
+      selection.current = { start: at, end: at, text: '' }
       shownMarker.current = marker
       setOpened({ html: noteHtml(note, marker) })
     },

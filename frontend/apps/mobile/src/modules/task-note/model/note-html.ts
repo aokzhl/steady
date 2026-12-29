@@ -152,7 +152,9 @@ export function otherHighlights(html: string, markers: readonly string[], marker
   for (const { spans } of parseHtml(html, others)) {
     for (const { text, highlight } of spans) {
       const end = at + shown(text).length
-      if (highlight) ranges.push({ start: at, end })
+      const last = ranges.at(-1)
+      if (highlight && last?.end === at) last.end = end
+      else if (highlight) ranges.push({ start: at, end })
       at = end
     }
     at += 1

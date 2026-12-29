@@ -300,6 +300,8 @@ describe('an open note after the theme has changed', () => {
     )
     noteEditor.answers = 'now'
     await noteEditor.answer()
+    expect(noteEditor.commands).toEqual([])
+    await pause()
     expect(noteEditor.commands.slice(0, 2)).toEqual([
       ['setSelection', 14, 22],
       ['setStyle', dark],
@@ -325,6 +327,31 @@ describe('an open note after the theme has changed', () => {
     // The first answer comes after all.
     await noteEditor.answer()
     expect(noteEditor.commands).toEqual(commands)
+  })
+
+  test('takes the first answer of a slow editor, once', async () => {
+    await openTask('Проверить ==контраст **и** размер==')
+    await tap(/^Проверить/)
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    await change('dark')
+    await pause()
+    await noteEditor.answer()
+    // What touches is one highlight.
+    expect(noteEditor.commands).toEqual([
+      ['setSelection', 10, 27],
+      ['setStyle', dark],
+      ['setSelection', 0, 9],
+    ])
+  })
+
+  test('keeps the caret at the tapped line, of which the editor has told nothing', async () => {
+    await openTask('Проверить ==контраст==\nи размер')
+    await tap(/^Проверить/)
+    noteEditor.reset()
+    jest.mocked(useColorScheme).mockReturnValue('dark')
+    await keyboard('keyboardDidHide')
+    expect(noteEditor.commands.at(-1)).toEqual(['setSelection', 18, 18])
   })
 
   test('has nothing to save', async () => {
