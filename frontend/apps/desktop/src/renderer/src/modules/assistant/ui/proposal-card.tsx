@@ -1,28 +1,80 @@
 import { useEffect, useRef } from 'react'
 import { Check, CircleAlert } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { Proposal } from '@steady/stores/assistant'
+import type { Proposal, ProposalStatus } from '@steady/stores/assistant'
+import type { ProposedChange, TimerAction } from '@steady/task-sync'
+import { canUndoTimer, timerProblem } from '@steady/task-sync/proposal'
+import { timeToolName } from '@steady/task-sync/time-results'
+import { sessionTitle } from '@steady/task-sync/time-session'
+import { useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import { ProposedTasks } from './proposed-tasks'
+import { SettingsBody, TimerBody, type BusySession } from './proposed-tools'
 
-/** The title of the card, its button and the result, by the kind of what it changes. */
-const names = { create: ['Новые задачи', 'Добавить', 'Добавлено'] } as const
+const timerNames: Record<TimerAction, [verb: string, done: string]> = {
+  start: ['Начать', 'Запущено'],
+  pause: ['Поставить на паузу', 'На паузе'],
+  resume: ['Продолжить', 'Продолжено'],
+  stop: ['Остановить', 'Остановлено'],
+}
+
+/** The title of the card, its button and the result, by what it changes. */
+function namesOf(change: ProposedChange): [title: string, verb: string, done: string] {
+  if (change.kind === 'timer') return [timeToolName(change.tool), ...timerNames[change.action]]
+  if (change.kind === 'settings') return ['Настройки', 'Изменить', 'Изменено']
+  return ['Новые задачи', 'Добавить', 'Добавлено']
+}
+
+type Standing = {
+  status: ProposalStatus
+  /** Why the card is out of date; null for any other status. */
+  staleness: string | null
+  /** What a start waits for. */
+  busy: (BusySession & { hasTask: boolean }) | null
+  canUndo: boolean
+}
+
+/**
+ * How the card stands now. One of a time tool goes by the session of this Mac, which may end or stop by itself; while
+ * a decision is being kept, the session it makes is no news.
+ */
+function useStanding({ change, status, staleness, isDeciding }: Proposal): Standing {
+  const { focus } = useSpace()
+  const canUndo = change.kind !== 'settings' || change.before !== null
+  const standing = { status, staleness, busy: null, canUndo }
+  if (change.kind !== 'timer') return standing
+  const session = focus.session?.data ?? null
+  if (status === 'applied') return { ...standing, canUndo: canUndoTimer(change, session) }
+  if (status !== 'pending' || !focus.isKnown || isDeciding) return standing
+  if (change.action === 'start') {
+    const hasTask = session?.owner != null
+    const title = session && (hasTask ? sessionTitle(session) : session.title)
+    return { ...standing, busy: session && { tool: session.tool, title, hasTask } }
+  }
+  const problem = timerProblem(change, session)
+  return problem === null ? standing : { ...standing, status: 'stale', staleness: problem }
+}
 
 type ProposalCardProps = {
   proposal: Proposal
   /** Without the consent it only shows what was proposed and decided. */
   isReadOnly: boolean
+  /** Opens the task of the session. */
+  onOpenSession: () => void
 }
 
 /** A change that the Assistant proposes: the person corrects it, applies or declines it, and takes that back. */
 export const ProposalCard = observer(function ProposalCard({
   proposal,
   isReadOnly,
+  onOpenSession,
 }: ProposalCardProps) {
-  const { chosen, created, problem } = proposal
+  const { change, chosen, created, problem } = proposal
+  const { staleness, busy, canUndo, ...now } = useStanding(proposal)
   // Nobody can decide about it now, so it changes nothing.
-  const status = isReadOnly && proposal.status === 'pending' ? 'cancelled' : proposal.status
-  const [title, verb, done] = names[proposal.kind]
+  const status = isReadOnly && proposal.isUndecided ? 'cancelled' : now.status
+  const [title, verb, done] = namesOf(change)
+  const isOfTasks = change.kind === 'create'
   const card = useRef<HTMLElement>(null)
   const isPressed = useRef(false)
   /** The pressed button goes away with the decision, and the focus would go with it. */
@@ -44,12 +96,18 @@ export const ProposalCard = observer(function ProposalCard({
     >
       <header>
         <b>{title}</b>
-        <small>{proposal.items.length}</small>
+        {isOfTasks && <small>{proposal.items.length}</small>}
       </header>
-      <ul>
-        <ProposedTasks proposal={proposal} status={status} />
-      </ul>
-      {problem && (
+      {isOfTasks && (
+        <ul>
+          <ProposedTasks proposal={proposal} status={status} />
+        </ul>
+      )}
+      {change.kind === 'timer' && (
+        <TimerBody timer={change} busy={status === 'pending' ? busy : null} />
+      )}
+      {change.kind === 'settings' && <SettingsBody settings={change} />}
+      {problem && status !== 'stale' && (
         <p role="alert" className="assistant-card-problem">
           <CircleAlert aria-hidden />
           {problem}
@@ -57,26 +115,52 @@ export const ProposalCard = observer(function ProposalCard({
       )}
       {status === 'pending' && (
         <footer>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!proposal.canApply}
-            onClick={keepingFocus(proposal.apply)}
-          >
-            {verb + (chosen.length > 1 ? ' ' + chosen.length : '')}
-          </Button>
+          {!busy && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={!proposal.canApply}
+              onClick={keepingFocus(proposal.apply)}
+            >
+              {verb + (chosen.length > 1 ? ' ' + chosen.length : '')}
+            </Button>
+          )}
+          {busy?.hasTask && (
+            <Button type="button" size="sm" variant="secondary" onClick={onOpenSession}>
+              К текущей задаче
+            </Button>
+          )}
           <Button type="button" size="sm" variant="ghost" onClick={keepingFocus(proposal.decline)}>
             Не надо
           </Button>
+          {change.kind === 'timer' && change.action === 'stop' && (
+            <small>Время сохранится в отчёте</small>
+          )}
         </footer>
       )}
       {status === 'applied' && (
         <footer className="assistant-card-done">
           <Check aria-hidden />
-          {`${done}: ${created.length}`}
-          {!isReadOnly && (
+          {isOfTasks ? `${done}: ${created.length}` : done}
+          {!isReadOnly && canUndo && (
             <Button type="button" size="sm" variant="ghost" onClick={keepingFocus(proposal.undo)}>
               Отменить
+            </Button>
+          )}
+        </footer>
+      )}
+      {status === 'stale' && (
+        <footer className="assistant-card-stale">
+          <CircleAlert aria-hidden />
+          <span>{staleness}</span>
+          {proposal.staleness !== null && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={keepingFocus(proposal.refresh)}
+            >
+              Обновить
             </Button>
           )}
         </footer>

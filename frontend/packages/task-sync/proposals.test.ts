@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
 import type {
-  AcceptedChange,
+  AcceptedTasks,
   ProposalAnswer,
   ProposalResult,
   ProposedTask,
@@ -37,7 +37,7 @@ const task = (title: string, more: Partial<ProposedTask> = {}): ProposedTask => 
   ...{ title, day: null, time: null, project: null, labels: [], repeat: null, subtasks: [] },
   ...more,
 })
-const change = (...tasks: ProposedTask[]): AcceptedChange => ({
+const change = (...tasks: ProposedTask[]): AcceptedTasks => ({
   ...{ kind: 'create', tasks: tasks.map((each, index) => ({ ...each, index })) },
 })
 const phrase = change(
@@ -47,12 +47,12 @@ const phrase = change(
 )
 
 const stateOf = (answer: ProposalAnswer) => {
-  if ('problem' in answer) throw new Error(answer.problem)
-  return answer.state
+  if ('state' in answer) return answer.state
+  throw new Error('problem' in answer ? answer.problem : answer.stale)
 }
 const createdBy = (answer: ProposalAnswer) => {
   const { result } = stateOf(answer)
-  if (result?.status !== 'applied') throw new Error('Nothing was created')
+  if (result?.status !== 'applied' || !('tasks' in result)) throw new Error('Nothing was created')
   return result.tasks
 }
 const titles = async (tasks: TaskSpace) => outline(await itemsOf(tasks, today, 'all')).sort()
@@ -76,7 +76,7 @@ describe('a Proposal of new tasks', () => {
     })
     expect(await isEmpty(tasks)).toBe(true)
 
-    const change: AcceptedChange = { kind: 'create', tasks: [whole, documents!, gym!] }
+    const change: AcceptedTasks = { kind: 'create', tasks: [whole, documents!, gym!] }
     const answer = await tasks.applyProposal(proposal, change)
     // The model is told what there is now, by the ids of the tasks.
     const created = createdBy(answer)

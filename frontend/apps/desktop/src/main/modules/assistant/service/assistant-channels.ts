@@ -7,7 +7,7 @@ import {
   type ProposalDecision,
   type ReplyUpdate,
 } from '@steady/stores/assistant-api'
-import type { AcceptedChange, Repeat } from '@steady/task-sync'
+import type { AcceptedTasks, Repeat } from '@steady/task-sync'
 import { mostProposed } from '@steady/task-sync/proposal'
 import { z } from 'zod'
 import {
@@ -71,14 +71,17 @@ const acceptedTask = z.strictObject({
   },
   ...{ day: z.iso.date().nullable(), time: z.string().nullable(), labels: z.array(id) },
   ...{ repeat: repeat.nullable(), subtasks: z.array(z.string()) },
-} satisfies Record<keyof AcceptedChange['tasks'][number], z.ZodType>)
+} satisfies Record<keyof AcceptedTasks['tasks'][number], z.ZodType>)
 const decision: z.ZodType<ProposalDecision> = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('apply'),
-    change: z.strictObject({
-      kind: z.literal('create'),
-      tasks: z.array(acceptedTask).max(mostProposed),
-    }),
+    change: z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('create'),
+        tasks: z.array(acceptedTask).max(mostProposed),
+      }),
+      z.strictObject({ kind: z.enum(['timer', 'settings']) }),
+    ]),
   }),
   z.strictObject({ kind: z.literal('decline'), byMessage: z.boolean() }),
   z.strictObject({ kind: z.literal('undo') }),

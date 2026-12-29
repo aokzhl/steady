@@ -40,6 +40,7 @@ import {
   type TaskSearch,
   type TaskSpace,
   type TaskSyncPorts,
+  type ThemePort,
   type FirstLoad,
   type ReportRequest,
   type ResultsQueue,
@@ -68,11 +69,14 @@ export function createTaskSpaces({
   profile,
   endpoint,
   session,
+  theme,
 }: {
   /** The profile folder that holds the task files. */
   profile: string
   endpoint: string
   session: SessionPorts
+  /** The theme of this Mac, which the Assistant may propose to change. */
+  theme?: ThemePort
 }) {
   type Space = {
     owner: TaskOwner
@@ -176,6 +180,7 @@ export function createTaskSpaces({
             endpoint,
             newId: randomUUID,
             monotonic,
+            ...(theme && { theme }),
             ...session,
           })
     current = { owner, tasks, database: opened, workers }

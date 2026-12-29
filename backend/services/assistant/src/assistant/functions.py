@@ -129,6 +129,123 @@ def propose_create(arguments: ProposeCreate) -> TasksCreated | Cancelled:
     raise NotImplementedError("The client carries it out")
 
 
+class PlanValues(BaseModel):
+    """The settings of a pomodoro, the lengths in minutes."""
+
+    work: int
+    short_break: int
+    long_break: int
+    intervals: int
+    long_break_after: int
+    auto_break: bool
+    auto_next: bool
+
+
+class ProposeTimer(Arguments):
+    action: Annotated[
+        Literal["start", "pause", "resume", "stop"],
+        Field(
+            description="start – начать новую сессию, pause – поставить на паузу, resume – продолжить после паузы, "
+            "stop – остановить"
+        ),
+    ]
+    tool: Annotated[
+        Literal["pomodoro", "stopwatch"] | None,
+        Field(
+            description="Только для start: pomodoro – помодоро, stopwatch – секундомер. Инструмент не назван – pomodoro. "
+            "Таймера на произвольное время в Steady нет"
+        ),
+    ] = None
+    task: Annotated[
+        str | None,
+        Field(
+            max_length=60,
+            description="Только для start: id задачи из результата функции, слово в слово. null – без задачи",
+        ),
+    ] = None
+
+
+class TimerUsed(BaseModel):
+    action: Literal["start", "pause", "resume", "stop"]
+    tool: Literal["pomodoro", "stopwatch"]
+    task: str | None
+    title: str | None
+    project: UUID | None
+    plan: Annotated[
+        PlanValues | None, Field(description="What a pomodoro was started with")
+    ]
+
+
+class TimerApplied(BaseModel):
+    status: Literal["applied"]
+    timer: TimerUsed
+
+
+@webhooks.post("propose_timer", operation_id="proposeTimer")
+def propose_timer(arguments: ProposeTimer) -> TimerApplied | Cancelled:
+    """Предложить начать, поставить на паузу, продолжить или остановить помодоро или секундомер на этом Mac.
+
+    Человек видит карточку и нажимает кнопку сам, до этого ничего не происходит. Идущую сессию знает приложение:
+    для pause, resume и stop вызывай сразу, ничего не уточняя. Если ничего не запущено, вернётся ошибка – скажи об этом.
+    Вторую сессию начать нельзя: карточка сама назовёт ту, что идёт.
+    Помодоро идёт по параметрам задачи или по общим. Изменить их только на один запуск ты не можешь: скажи, что это
+    делается в меню задачи «Настроить помодоро…».
+    """
+    raise NotImplementedError("The client carries it out")
+
+
+class SettingsValues(Arguments):
+    """What is not named stays as it is."""
+
+    profile_name: Annotated[
+        str | None,
+        Field(
+            max_length=48,
+            description="Как зовут человека. Пустая строка убирает имя",
+        ),
+    ] = None
+    theme: Annotated[
+        Literal["light", "dark", "system"] | None,
+        Field(description="light – светлая, dark – тёмная, system – как в системе"),
+    ] = None
+    work: Annotated[
+        int | None, Field(ge=1, le=180, description="Рабочий интервал, минуты")
+    ] = None
+    short_break: Annotated[
+        int | None, Field(ge=1, le=60, description="Короткий отдых, минуты")
+    ] = None
+    long_break: Annotated[
+        int | None, Field(ge=1, le=120, description="Длинный отдых, минуты")
+    ] = None
+    intervals: Annotated[
+        int | None, Field(ge=1, le=99, description="Сколько интервалов в сессии")
+    ] = None
+    long_break_after: Annotated[
+        int | None,
+        Field(ge=1, le=12, description="После скольких интервалов длинный отдых"),
+    ] = None
+    auto_break: Annotated[bool | None, Field(description="Отдых начинается сам")] = None
+    auto_next: Annotated[
+        bool | None, Field(description="Следующий интервал начинается сам")
+    ] = None
+
+
+class SettingsApplied(BaseModel):
+    status: Literal["applied"]
+    settings: SettingsValues
+
+
+@webhooks.post("propose_settings", operation_id="proposeSettings")
+def propose_settings(arguments: SettingsValues) -> SettingsApplied | Cancelled:
+    """Предложить другую тему, имя профиля или общие параметры помодоро.
+
+    Указывай только то, о чём попросил человек. «Помодоро по 50 минут» – это work = 50 без остального.
+    Нынешних значений ты не знаешь: для «на пять минут длиннее» спроси, сколько минут поставить. Число за границами
+    не подменяй ближайшим: назови границы. Человек увидит «было → стало» и решит сам, до этого ничего не изменится.
+    """
+    raise NotImplementedError("The client carries it out")
+
+
 def described(route: APIRoute) -> ToolDefinition:
     arguments: type[BaseModel] = get_type_hints(route.endpoint)["arguments"]
     return ToolDefinition(

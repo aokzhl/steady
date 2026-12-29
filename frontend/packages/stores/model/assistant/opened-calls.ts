@@ -31,14 +31,14 @@ export class OpenedCalls {
     const opened = this.opened.get(keyOf({ message, call }))
     return opened instanceof Proposal ? opened : null
   }
-  /** What the model gets for a call; null while there is nothing to tell. */
   /** What the model gets for a call it has a result of: a decision that was taken back left nothing changed. */
   resultAgain({ call, result }: AnsweredCall): CallResult {
     const proposal = this.proposal(call.message, call.call)
-    if (proposal?.status === 'pending')
+    if (proposal?.isUndecided)
       return { call: call.call, output: { status: 'cancelled', closed_by_message: false } }
     return this.resultOf(call) ?? result
   }
+  /** What the model gets for a call; null while there is nothing to tell. */
   resultOf(call: FunctionCall): CallResult | null {
     const opened = this.opened.get(keyOf(call)) ?? null
     return opened instanceof Proposal ? opened.result : opened
@@ -59,6 +59,10 @@ export class OpenedCalls {
             ? answer.result
             : new Proposal({
                 ...{ call, opened: answer, onDecided },
+                reread: async () => {
+                  const [again] = await api.openCalls([call])
+                  return again?.kind === 'proposed' ? again : null
+                },
                 decide: (decision) => api.decide(call, decision),
                 keepTold: (version) => api.keepTold(call, version),
               }),
@@ -74,7 +78,7 @@ export class OpenedCalls {
     const kept = new Set(open.map(keyOf))
     for (const [key, opened] of this.opened) {
       if (opened instanceof Proposal) opened.reopen()
-      if (!kept.has(key) || !(opened instanceof Proposal) || opened.status !== 'pending')
+      if (!kept.has(key) || !(opened instanceof Proposal) || !opened.isUndecided)
         this.opened.delete(key)
     }
   }

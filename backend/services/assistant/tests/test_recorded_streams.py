@@ -10,6 +10,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -39,12 +40,16 @@ class Recording:
     after: str | None = None
 
 
-# The days, the project and the label are of the client, which replays it on another day.
+# The days, the project, the label and the task are of the client, which replays it on another day.
 PROPOSED = """{"tasks": [
   {"title": "Сходить к врачу", "day": "{tomorrow}", "time": "10:00", "project": "{project}", "labels": ["{label}"]},
   {"title": "Собрать документы", "day": "{wednesday}", "project": "{project}", "subtasks": ["Паспорт", "Справка"]},
   {"title": "Зал", "day": "{monday}", "project": "{project}", "repeat": {"kind": "days", "days": [1]}}
 ]}"""
+
+
+def proposing(asked: str, said: str, function: str, arguments: str) -> Recording:
+    return Recording(asked, [said, call(function, arguments, "call-1")])
 
 
 RECORDINGS: dict[str, Callable[[], Recording]] = {
@@ -77,6 +82,47 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
             call("propose_create", PROPOSED, "call-1"),
         ],
     ),
+    **{
+        name: partial(proposing, *of)
+        for name, of in {
+            "timer-start": (
+                "Запусти помодоро на лендинг",
+                "Всё готово к запуску.",
+                "propose_timer",
+                '{"action": "start", "tool": "pomodoro", "task": "{task}"}',
+            ),
+            "timer-free": (
+                "Запусти секундомер",
+                "Всё готово к запуску.",
+                "propose_timer",
+                '{"action": "start", "tool": "stopwatch"}',
+            ),
+            "timer-pause": (
+                "Поставь на паузу",
+                "Поставлю на паузу текущую сессию.",
+                "propose_timer",
+                '{"action": "pause"}',
+            ),
+            "timer-resume": (
+                "Продолжай",
+                "Продолжу с того же места.",
+                "propose_timer",
+                '{"action": "resume"}',
+            ),
+            "timer-stop": (
+                "Останови",
+                "Остановлю текущую сессию.",
+                "propose_timer",
+                '{"action": "stop"}',
+            ),
+            "settings": (
+                "Меня зовут Анна, тема тёмная, помодоро по 50 минут с отдыхом 10",
+                "Вот что изменится.",
+                "propose_settings",
+                '{"profile_name": "Анна", "theme": "dark", "work": 50, "short_break": 10}',
+            ),
+        }.items()
+    },
     "decided": lambda: Recording(
         None,
         ["Хорошо, ", Gate(), "учёл."],

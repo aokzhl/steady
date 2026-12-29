@@ -30,4 +30,4 @@ export {
   type RememberedAssistant,
 } from './model/assistant/assistant.ts'
 export { longestMessage } from './model/assistant/assistant-api.ts'
-export type { Proposal, ProposedItem } from './model/assistant/proposal.ts'
+export type { Proposal, ProposalStatus, ProposedItem } from './model/assistant/proposal.ts'

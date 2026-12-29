@@ -173,6 +173,10 @@ const proposalsTable = new Table(
     version: column.integer,
     /** The version the service of the Assistant has heard of. */
     told: column.integer,
+    /** The `ProposedChange` of the card as JSON, where the call of the model alone does not tell it. */
+    shown: column.text,
+    /** The theme before a change that is being made, with the new one, as JSON: see `service/theme-change.ts`. */
+    theme: column.text,
   },
   { localOnly: true },
 )

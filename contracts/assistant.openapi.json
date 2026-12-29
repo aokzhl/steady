@@ -481,6 +481,50 @@
         "title": "PastChats",
         "type": "object"
       },
+      "PlanValues": {
+        "description": "The settings of a pomodoro, the lengths in minutes.",
+        "properties": {
+          "auto_break": {
+            "title": "Auto Break",
+            "type": "boolean"
+          },
+          "auto_next": {
+            "title": "Auto Next",
+            "type": "boolean"
+          },
+          "intervals": {
+            "title": "Intervals",
+            "type": "integer"
+          },
+          "long_break": {
+            "title": "Long Break",
+            "type": "integer"
+          },
+          "long_break_after": {
+            "title": "Long Break After",
+            "type": "integer"
+          },
+          "short_break": {
+            "title": "Short Break",
+            "type": "integer"
+          },
+          "work": {
+            "title": "Work",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "work",
+          "short_break",
+          "long_break",
+          "intervals",
+          "long_break_after",
+          "auto_break",
+          "auto_next"
+        ],
+        "title": "PlanValues",
+        "type": "object"
+      },
       "ProposeCreate": {
         "additionalProperties": false,
         "properties": {
@@ -498,6 +542,56 @@
           "tasks"
         ],
         "title": "ProposeCreate",
+        "type": "object"
+      },
+      "ProposeTimer": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "start \u2013 \u043d\u0430\u0447\u0430\u0442\u044c \u043d\u043e\u0432\u0443\u044e \u0441\u0435\u0441\u0441\u0438\u044e, pause \u2013 \u043f\u043e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043d\u0430 \u043f\u0430\u0443\u0437\u0443, resume \u2013 \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u043f\u043e\u0441\u043b\u0435 \u043f\u0430\u0443\u0437\u044b, stop \u2013 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c",
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0422\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f start: id \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438, \u0441\u043b\u043e\u0432\u043e \u0432 \u0441\u043b\u043e\u0432\u043e. null \u2013 \u0431\u0435\u0437 \u0437\u0430\u0434\u0430\u0447\u0438",
+            "title": "Task"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pomodoro",
+                  "stopwatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0422\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f start: pomodoro \u2013 \u043f\u043e\u043c\u043e\u0434\u043e\u0440\u043e, stopwatch \u2013 \u0441\u0435\u043a\u0443\u043d\u0434\u043e\u043c\u0435\u0440. \u0418\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442 \u043d\u0435 \u043d\u0430\u0437\u0432\u0430\u043d \u2013 pomodoro. \u0422\u0430\u0439\u043c\u0435\u0440\u0430 \u043d\u0430 \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u043b\u044c\u043d\u043e\u0435 \u0432\u0440\u0435\u043c\u044f \u0432 Steady \u043d\u0435\u0442",
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ProposeTimer",
         "type": "object"
       },
       "ReadyStatus": {
@@ -603,6 +697,156 @@
         "title": "ReplyRequest",
         "type": "object"
       },
+      "SettingsApplied": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/SettingsValues"
+          },
+          "status": {
+            "const": "applied",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "settings"
+        ],
+        "title": "SettingsApplied",
+        "type": "object"
+      },
+      "SettingsValues": {
+        "additionalProperties": false,
+        "description": "What is not named stays as it is.",
+        "properties": {
+          "auto_break": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041e\u0442\u0434\u044b\u0445 \u043d\u0430\u0447\u0438\u043d\u0430\u0435\u0442\u0441\u044f \u0441\u0430\u043c",
+            "title": "Auto Break"
+          },
+          "auto_next": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0438\u043d\u0442\u0435\u0440\u0432\u0430\u043b \u043d\u0430\u0447\u0438\u043d\u0430\u0435\u0442\u0441\u044f \u0441\u0430\u043c",
+            "title": "Auto Next"
+          },
+          "intervals": {
+            "anyOf": [
+              {
+                "maximum": 99.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u0438\u043d\u0442\u0435\u0440\u0432\u0430\u043b\u043e\u0432 \u0432 \u0441\u0435\u0441\u0441\u0438\u0438",
+            "title": "Intervals"
+          },
+          "long_break": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0414\u043b\u0438\u043d\u043d\u044b\u0439 \u043e\u0442\u0434\u044b\u0445, \u043c\u0438\u043d\u0443\u0442\u044b",
+            "title": "Long Break"
+          },
+          "long_break_after": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041f\u043e\u0441\u043b\u0435 \u0441\u043a\u043e\u043b\u044c\u043a\u0438\u0445 \u0438\u043d\u0442\u0435\u0440\u0432\u0430\u043b\u043e\u0432 \u0434\u043b\u0438\u043d\u043d\u044b\u0439 \u043e\u0442\u0434\u044b\u0445",
+            "title": "Long Break After"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041a\u0430\u043a \u0437\u043e\u0432\u0443\u0442 \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430. \u041f\u0443\u0441\u0442\u0430\u044f \u0441\u0442\u0440\u043e\u043a\u0430 \u0443\u0431\u0438\u0440\u0430\u0435\u0442 \u0438\u043c\u044f",
+            "title": "Profile Name"
+          },
+          "short_break": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u041a\u043e\u0440\u043e\u0442\u043a\u0438\u0439 \u043e\u0442\u0434\u044b\u0445, \u043c\u0438\u043d\u0443\u0442\u044b",
+            "title": "Short Break"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light",
+                  "dark",
+                  "system"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "light \u2013 \u0441\u0432\u0435\u0442\u043b\u0430\u044f, dark \u2013 \u0442\u0451\u043c\u043d\u0430\u044f, system \u2013 \u043a\u0430\u043a \u0432 \u0441\u0438\u0441\u0442\u0435\u043c\u0435",
+            "title": "Theme"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u0420\u0430\u0431\u043e\u0447\u0438\u0439 \u0438\u043d\u0442\u0435\u0440\u0432\u0430\u043b, \u043c\u0438\u043d\u0443\u0442\u044b",
+            "title": "Work"
+          }
+        },
+        "title": "SettingsValues",
+        "type": "object"
+      },
       "ShownConsent": {
         "description": "The text to agree to. A client shows it as it is, under headings of its own.",
         "properties": {
@@ -671,6 +915,101 @@
           "tasks"
         ],
         "title": "TasksCreated",
+        "type": "object"
+      },
+      "TimerApplied": {
+        "properties": {
+          "status": {
+            "const": "applied",
+            "title": "Status",
+            "type": "string"
+          },
+          "timer": {
+            "$ref": "#/components/schemas/TimerUsed"
+          }
+        },
+        "required": [
+          "status",
+          "timer"
+        ],
+        "title": "TimerApplied",
+        "type": "object"
+      },
+      "TimerUsed": {
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanValues"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a pomodoro was started with"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tool": {
+            "enum": [
+              "pomodoro",
+              "stopwatch"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "tool",
+          "task",
+          "title",
+          "project",
+          "plan"
+        ],
+        "title": "TimerUsed",
         "type": "object"
       },
       "ToolResult": {
@@ -1870,6 +2209,100 @@
           }
         },
         "summary": "Propose Create"
+      }
+    },
+    "propose_settings": {
+      "post": {
+        "description": "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u0434\u0440\u0443\u0433\u0443\u044e \u0442\u0435\u043c\u0443, \u0438\u043c\u044f \u043f\u0440\u043e\u0444\u0438\u043b\u044f \u0438\u043b\u0438 \u043e\u0431\u0449\u0438\u0435 \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u043f\u043e\u043c\u043e\u0434\u043e\u0440\u043e.\n\n\u0423\u043a\u0430\u0437\u044b\u0432\u0430\u0439 \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u043e, \u043e \u0447\u0451\u043c \u043f\u043e\u043f\u0440\u043e\u0441\u0438\u043b \u0447\u0435\u043b\u043e\u0432\u0435\u043a. \u00ab\u041f\u043e\u043c\u043e\u0434\u043e\u0440\u043e \u043f\u043e 50 \u043c\u0438\u043d\u0443\u0442\u00bb \u2013 \u044d\u0442\u043e work = 50 \u0431\u0435\u0437 \u043e\u0441\u0442\u0430\u043b\u044c\u043d\u043e\u0433\u043e.\n\u041d\u044b\u043d\u0435\u0448\u043d\u0438\u0445 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0439 \u0442\u044b \u043d\u0435 \u0437\u043d\u0430\u0435\u0448\u044c: \u0434\u043b\u044f \u00ab\u043d\u0430 \u043f\u044f\u0442\u044c \u043c\u0438\u043d\u0443\u0442 \u0434\u043b\u0438\u043d\u043d\u0435\u0435\u00bb \u0441\u043f\u0440\u043e\u0441\u0438, \u0441\u043a\u043e\u043b\u044c\u043a\u043e \u043c\u0438\u043d\u0443\u0442 \u043f\u043e\u0441\u0442\u0430\u0432\u0438\u0442\u044c. \u0427\u0438\u0441\u043b\u043e \u0437\u0430 \u0433\u0440\u0430\u043d\u0438\u0446\u0430\u043c\u0438\n\u043d\u0435 \u043f\u043e\u0434\u043c\u0435\u043d\u044f\u0439 \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u043c: \u043d\u0430\u0437\u043e\u0432\u0438 \u0433\u0440\u0430\u043d\u0438\u0446\u044b. \u0427\u0435\u043b\u043e\u0432\u0435\u043a \u0443\u0432\u0438\u0434\u0438\u0442 \u00ab\u0431\u044b\u043b\u043e \u2192 \u0441\u0442\u0430\u043b\u043e\u00bb \u0438 \u0440\u0435\u0448\u0438\u0442 \u0441\u0430\u043c, \u0434\u043e \u044d\u0442\u043e\u0433\u043e \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u0438\u0442\u0441\u044f.",
+        "operationId": "proposeSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsValues"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsApplied"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Cancelled"
+                    }
+                  ],
+                  "title": "Response Proposesettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Settings"
+      }
+    },
+    "propose_timer": {
+      "post": {
+        "description": "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u043d\u0430\u0447\u0430\u0442\u044c, \u043f\u043e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043d\u0430 \u043f\u0430\u0443\u0437\u0443, \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0438\u043b\u0438 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043f\u043e\u043c\u043e\u0434\u043e\u0440\u043e \u0438\u043b\u0438 \u0441\u0435\u043a\u0443\u043d\u0434\u043e\u043c\u0435\u0440 \u043d\u0430 \u044d\u0442\u043e\u043c Mac.\n\n\u0427\u0435\u043b\u043e\u0432\u0435\u043a \u0432\u0438\u0434\u0438\u0442 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0443 \u0438 \u043d\u0430\u0436\u0438\u043c\u0430\u0435\u0442 \u043a\u043d\u043e\u043f\u043a\u0443 \u0441\u0430\u043c, \u0434\u043e \u044d\u0442\u043e\u0433\u043e \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043f\u0440\u043e\u0438\u0441\u0445\u043e\u0434\u0438\u0442. \u0418\u0434\u0443\u0449\u0443\u044e \u0441\u0435\u0441\u0441\u0438\u044e \u0437\u043d\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435:\n\u0434\u043b\u044f pause, resume \u0438 stop \u0432\u044b\u0437\u044b\u0432\u0430\u0439 \u0441\u0440\u0430\u0437\u0443, \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0443\u0442\u043e\u0447\u043d\u044f\u044f. \u0415\u0441\u043b\u0438 \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d\u043e, \u0432\u0435\u0440\u043d\u0451\u0442\u0441\u044f \u043e\u0448\u0438\u0431\u043a\u0430 \u2013 \u0441\u043a\u0430\u0436\u0438 \u043e\u0431 \u044d\u0442\u043e\u043c.\n\u0412\u0442\u043e\u0440\u0443\u044e \u0441\u0435\u0441\u0441\u0438\u044e \u043d\u0430\u0447\u0430\u0442\u044c \u043d\u0435\u043b\u044c\u0437\u044f: \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0430 \u0441\u0430\u043c\u0430 \u043d\u0430\u0437\u043e\u0432\u0451\u0442 \u0442\u0443, \u0447\u0442\u043e \u0438\u0434\u0451\u0442.\n\u041f\u043e\u043c\u043e\u0434\u043e\u0440\u043e \u0438\u0434\u0451\u0442 \u043f\u043e \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u0430\u043c \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u043b\u0438 \u043f\u043e \u043e\u0431\u0449\u0438\u043c. \u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u0438\u0445 \u0442\u043e\u043b\u044c\u043a\u043e \u043d\u0430 \u043e\u0434\u0438\u043d \u0437\u0430\u043f\u0443\u0441\u043a \u0442\u044b \u043d\u0435 \u043c\u043e\u0436\u0435\u0448\u044c: \u0441\u043a\u0430\u0436\u0438, \u0447\u0442\u043e \u044d\u0442\u043e\n\u0434\u0435\u043b\u0430\u0435\u0442\u0441\u044f \u0432 \u043c\u0435\u043d\u044e \u0437\u0430\u0434\u0430\u0447\u0438 \u00ab\u041d\u0430\u0441\u0442\u0440\u043e\u0438\u0442\u044c \u043f\u043e\u043c\u043e\u0434\u043e\u0440\u043e\u2026\u00bb.",
+        "operationId": "proposeTimer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeTimer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TimerApplied"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Cancelled"
+                    }
+                  ],
+                  "title": "Response Proposetimer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Timer"
       }
     }
   }

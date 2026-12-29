@@ -79,6 +79,13 @@ import {
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
 import type { CreatedTask } from '../model/proposal.ts'
+import {
+  changesPlan,
+  planValues,
+  readOccurrenceName,
+  withPlanValues,
+  type ThemePort,
+} from '../model/proposed-tools.ts'
 import { createRecords, type SpaceRequest, type SpaceSnapshot } from '../model/space-snapshot.ts'
 import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
@@ -108,6 +115,7 @@ import {
   seriesScheduleProblem,
   skipProblem,
   taskDeletedProblem,
+  taskDoneProblem,
   unknownRepeatProblem,
   weekDayProblem,
 } from '../model/task-refusal.ts'
@@ -118,7 +126,7 @@ import {
   type MovedOccurrence,
   type TaskSchedule,
 } from '../model/task-schedule.ts'
-import { hasOpen, isOpen, ofParent, restoreProblem } from '../model/subtask.ts'
+import { hasOpen, isOpen, ofParent, pathLabel, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
 import { formatPlannedTime } from '../model/task-row.ts'
@@ -145,7 +153,7 @@ import {
 } from '../model/time-session.ts'
 import { readView, storedView, type StoredView, type ViewState } from '../model/view-state.ts'
 import { insertResult, resultsQuery } from './time-results.ts'
-import { storedPlan, type PomodoroPlan } from '../model/pomodoro.ts'
+import { effectivePlan, storedPlan, type PomodoroPlan } from '../model/pomodoro.ts'
 import {
   assertPlan,
   pomodoroSettingsQuery,
@@ -847,6 +855,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   writer,
   listing: stored,
   timeZone = deviceTimeZone,
+  theme,
   ready = Promise.resolve(),
 }: {
   database: CommonPowerSyncDatabase
@@ -863,6 +872,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   listing: Listing<Row, EntityRow>
   /** The time zone of the device, which the rows of occurrences keep. */
   timeZone?: (() => string | null) | undefined
+  /** See `TaskSyncPorts.theme`. */
+  theme?: ThemePort | undefined
   ready?: Promise<unknown>
 }) {
   /** The items with the session of this device, which no row of theirs tells. */
@@ -904,6 +915,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     .waitForReady()
     .then(() => ready)
     .then(() => timeTools.open())
+    .then(() => proposals.recover().catch((error: unknown) => console.error('Steady theme', error)))
   opening.catch(() => {})
   function assertOpen() {
     if (closed) throw new Error('Пространство задач закрыто.')
@@ -1011,6 +1023,35 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     readCreated,
     isInSession,
     removeTask,
+    theme: theme ?? null,
+    readOwner,
+    async readSession(tx) {
+      return timeTools.shown(await timeTools.readTitle(tx)) ?? null
+    },
+    readPlan: async (tx) => (await readPomodoroSettings(tx)).plan,
+    startSession: ({ owner: of, ...start }, command) =>
+      timeTools.startWithin({ ...start, occurrence: of?.occurrence ?? null }, async (tx, begin) =>
+        command(tx, async () => {
+          if (of) {
+            const [shown] = await shownOwner(tx, of)
+            if (!shown) throw new Error(taskDeletedProblem)
+            if (shown.completed || shown.skipped) throw new Error(taskDoneProblem)
+          }
+          await begin()
+        }),
+      ),
+    changeSession: timeTools.changeWithin,
+    async readSettings(tx) {
+      const row = await tx.getOptional<EntityRow>(listing.profile)
+      const { plan } = await readPomodoroSettings(tx)
+      return { profile_name: row ? listing.toProfile(row).name : null, ...planValues(plan) }
+    },
+    async writeSettings(tx, values) {
+      if (values.profile_name !== undefined) await nameProfile(tx, values.profile_name)
+      if (!changesPlan(values)) return
+      const { plan } = await readPomodoroSettings(tx)
+      await storeGeneralPlan(tx, withPlanValues(plan, values))
+    },
   })
 
   const space: Omit<TaskSpace, 'discardRefused' | 'sendNow' | 'unsentChanges' | 'close'> = {
@@ -1607,19 +1648,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const problem = profileNameProblem(name)
       if (problem !== null) throw new Error(problem)
       await opening
-      await write((tx) =>
-        writer.change(tx, {
-          table: 'profiles',
-          rowId: profileId(owner),
-          group: 'display_name',
-          values: { display_name: normalProfileName(name) },
-          joinUnaccepted: true,
-          replacesUnaccepted: true,
-          basedOn,
-          // Two devices that give the first name offline make one row.
-          computed: { owner_id: owner, display_name: null },
-        }),
-      )
+      await write((tx) => nameProfile(tx, normalProfileName(name), basedOn))
     },
     watchReport(request, listener, onError) {
       assertDay(request.day)
@@ -1798,6 +1827,52 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         return created
       })
     },
+  }
+
+  const nameProfile = (tx: Transaction, name: string | null, basedOn?: number) =>
+    writer.change(tx, {
+      table: 'profiles',
+      rowId: profileId(owner),
+      group: 'display_name',
+      values: { display_name: name },
+      joinUnaccepted: true,
+      replacesUnaccepted: true,
+      basedOn,
+      // Two devices that give the first name offline make one row.
+      computed: { owner_id: owner, display_name: null },
+    })
+
+  /** What a session of the occurrence the model has named begins with, or why it does not. */
+  async function readOwner(tx: Transaction, name: string) {
+    const occurrence = await namedOccurrence(tx, name)
+    const catalog = await readCatalog(tx)
+    const shown =
+      occurrence &&
+      detailsOf(occurrence, await readOccurrence(tx, occurrence, { children: false }), catalog)
+    if (!shown) return { problem: `Задачи ${name} нет. Возьми id из результата функции.` }
+    const problem =
+      shown.completed || shown.skipped
+        ? taskDoneProblem
+        : isDeleted(shown)
+          ? taskDeletedProblem
+          : isArchived(shown)
+            ? projectArchivedProblem
+            : null
+    if (problem) return { problem }
+    const { plan } = await readPomodoroSettings(tx)
+    return {
+      ...{ title: pathLabel(shown), project: shown.project?.id ?? null },
+      ...{ owner: sessionOwner(shown), plan: effectivePlan(shown, plan) },
+    }
+  }
+  /** The id of an occurrence by its name for the model; of a repeating task without a day the current one. */
+  async function namedOccurrence(tx: Transaction, name: string) {
+    const named = readOccurrenceName(name)
+    if (!named) return null
+    const { task, source } = named
+    if (source) return occurrenceId(task, source)
+    const current = await currentOf(tx, task, await readCatalog(tx), localDay(now()))
+    return current?.id ?? (await shownTask(tx, task))[0]?.id ?? null
   }
 
   async function isInSession(tx: Transaction, tasks: readonly string[]) {

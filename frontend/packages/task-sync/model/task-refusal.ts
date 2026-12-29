@@ -6,6 +6,8 @@ import { activeSessionProblem } from './project.ts'
 import { sessionBusyProblem, sessionOwnerProblem, sessionSkipProblem } from './time-session.ts'
 
 export const taskDeletedProblem = 'Задача удалена. Восстановите её, чтобы изменить.'
+/** For a time tool: a done task has no time to spend on it. */
+export const taskDoneProblem = 'Задача уже выполнена.'
 export const projectArchivedProblem = 'Проект в архиве. Восстановите его, чтобы изменить задачу.'
 /** For a command that sets the time alone; «Расписание» changes the series from the occurrence on. */
 export const seriesScheduleProblem = 'Время повторяющейся задачи меняется в «Расписании».'
@@ -22,6 +24,7 @@ export const movedElsewhereProblem = 'День уже изменили посл�
 
 const refusals = [
   taskDeletedProblem,
+  taskDoneProblem,
   projectArchivedProblem,
   seriesScheduleProblem,
   unknownRepeatProblem,

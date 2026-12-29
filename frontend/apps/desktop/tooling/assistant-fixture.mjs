@@ -6,12 +6,13 @@ const recordings = join(import.meta.dirname, '../../../../contracts/assistant-st
 const dayAfter = (day, count) =>
   new Date(Date.parse(day + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
 
-/** What stands in the recordings for the days, the project and the label the client has told of. */
-function namesOf({ today, projects, labels }) {
+/** What stands in the recordings for the days, the project and the label the client has told of, and for `task`. */
+function namesOf({ today, projects, labels }, task) {
   const weekDay = new Date(today + 'T00:00:00Z').getUTCDay()
   const next = (day) => dayAfter(today, ((day - weekDay + 6) % 7) + 1)
   return {
     ...{ '{tomorrow}': dayAfter(today, 1), '{wednesday}': next(3), '{monday}': next(1) },
+    ...(task && { '{task}': task }),
     '"{project}"': JSON.stringify(projects[0]?.id ?? null),
     '["{label}"]': JSON.stringify(labels.slice(0, 1).map(({ id }) => id)),
   }
@@ -37,6 +38,8 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
   const asked = []
   const stopped = []
   let isReachable = true
+  /** The task the model has found, by its id. */
+  let task = null
 
   const read = async (name) => JSON.parse(await readFile(join(recordings, name + '.json'), 'utf8'))
   /** A recorded part with the ids of the reply, and the days, the project and the label of the client. */
@@ -90,7 +93,7 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     // A reply that goes on after results writes the message that has the calls.
     const answer = message ? id : replies.at(-1).answer
     const names = {
-      ...{ '{reply}': id, '{answer}': answer, ...namesOf(context) },
+      ...{ '{reply}': id, '{answer}': answer, ...namesOf(context, task) },
       ...(message && { '"id":"message"': JSON.stringify({ id: message.id }).slice(1, -1) }),
     }
     const reply = {
@@ -152,6 +155,8 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
 
   return {
     ...{ asked, stopped },
+    /** The model means this task from now on. */
+    meansTask: (id) => void (task = id),
     answersWith: (...names) => void next.push(...names),
     /** The team lets the account into the beta or out of it. */
     async setInBeta(account, isIn) {

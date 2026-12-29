@@ -2,6 +2,7 @@ import type { CommonPowerSyncDatabase } from '@powersync/common'
 import type { components } from '@steady/native-session/focus'
 
 import type { RefusalReason } from '../model/task-schema.ts'
+import type { ThemePort } from '../model/proposed-tools.ts'
 import type { OverRestart } from '../model/time-session.ts'
 import type { After } from '../service/time-tools.ts'
 
@@ -68,6 +69,8 @@ export type TaskSyncPorts = {
   after?: After
   /** The name of the time zone of the device; by default the one of the platform. */
   timeZone?: () => string | null
+  /** The theme of the device, for the Proposals of the Assistant; without it they cannot change it. */
+  theme?: ThemePort
   /**
    * Waits `ms` before the next upload attempt and returns early once `signal` aborts.
    * Defaults to a timer; tests replace it to observe the intervals.

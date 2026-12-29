@@ -24,8 +24,14 @@ const examples = [
 /** How far from the end, in px, the user still counts as reading it. */
 const nearEnd = 48
 
+type TalkProps = {
+  chat: AssistantChat
+  /** Opens the task of the session of a time tool. */
+  onOpenSession: () => void
+}
+
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
-export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
+export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
   const { turns, activity, isEmpty, blocked, isReadOnly } = chat
   const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
@@ -57,6 +63,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           {...turn}
           proposal={chat.proposal}
           isReadOnly={isReadOnly}
+          onOpenSession={onOpenSession}
           onRetry={index === turns.length - 1 && !isReadOnly ? chat.retry : null}
           canRetry={chat.isReady}
         />
@@ -86,15 +93,16 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
   </div>
 )
 
-type TurnViewProps = Turn & {
-  /** The card of a call in a message. */
-  proposal: AssistantChat['proposal']
-  /** Whether the cards only show what was proposed. */
-  isReadOnly: boolean
-  /** Null for any turn but the last one. */
-  onRetry: (() => void) | null
-  canRetry: boolean
-}
+type TurnViewProps = Turn &
+  Pick<TalkProps, 'onOpenSession'> & {
+    /** The card of a call in a message. */
+    proposal: AssistantChat['proposal']
+    /** Whether the cards only show what was proposed. */
+    isReadOnly: boolean
+    /** Null for any turn but the last one. */
+    onRetry: (() => void) | null
+    canRetry: boolean
+  }
 
 /** A message with the answer to it. Only the turn that is written now is drawn with each word. */
 const TurnView = observer(function TurnView({
@@ -104,6 +112,7 @@ const TurnView = observer(function TurnView({
   isApplied,
   proposal,
   isReadOnly,
+  onOpenSession,
   onRetry,
   canRetry,
 }: TurnViewProps) {
@@ -116,7 +125,16 @@ const TurnView = observer(function TurnView({
         if (part.type === 'text')
           return part.text !== '' && <ReplyText key={index} text={part.text} />
         const card = 'toolCallId' in part ? proposal(answer.id, part.toolCallId) : null
-        return card && <ProposalCard key={card.call.call} proposal={card} isReadOnly={isReadOnly} />
+        return (
+          card && (
+            <ProposalCard
+              key={card.call.call}
+              proposal={card}
+              isReadOnly={isReadOnly}
+              onOpenSession={onOpenSession}
+            />
+          )
+        )
       })}
       {ending === 'stopped' && (
         <p className="assistant-muted">

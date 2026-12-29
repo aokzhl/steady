@@ -3066,6 +3066,15 @@
 .assistant-card-done > button {
   margin-left: auto;
 }
+.assistant-card > footer > small {
+  color: var(--muted-foreground);
+}
+.assistant-card-stale > svg {
+  color: var(--priority-medium);
+}
+.assistant-card-stale > span {
+  flex: 1;
+}
 .assistant-card > .assistant-card-cancelled {
   color: var(--muted-foreground);
 }
@@ -3082,6 +3091,52 @@
   height: 14px;
   margin-top: 1px;
   color: var(--destructive);
+}
+.assistant-warning {
+  display: flex;
+  gap: 8px;
+  margin: 6px 12px 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--priority-medium) 15%, transparent);
+  font-size: 12px;
+  line-height: 1.42;
+}
+.assistant-warning > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  color: var(--priority-medium);
+}
+/* «Было → стало» of the settings. */
+.assistant-changes {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 14px;
+  padding: 6px 13px 11px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.assistant-changes dt {
+  color: var(--muted-foreground);
+}
+.assistant-changes dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-changes s {
+  color: var(--muted-foreground);
+}
+.assistant-changes svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
 }
 .assistant-row {
   display: flex;

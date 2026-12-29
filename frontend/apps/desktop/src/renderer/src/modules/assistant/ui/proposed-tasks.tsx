@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, Repeat } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { Proposal, ProposedItem } from '@steady/stores/assistant'
+import type { Proposal, ProposalStatus, ProposedItem } from '@steady/stores/assistant'
 import { projectLabel } from '@steady/task-sync/project'
 import { proposedDayLabel, proposedDays, repeatWords } from '@steady/task-sync/proposal'
 import { ProjectDot } from '@/modules/projects'
@@ -20,7 +20,7 @@ const inbox = 'Входящие'
 type ProposedTasksProps = {
   proposal: Proposal
   /** How the card shows it. */
-  status: Proposal['status']
+  status: ProposalStatus
 }
 
 /** The tasks of a Proposal: to correct while it waits, then what was created, or what was not. */

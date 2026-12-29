@@ -31,6 +31,29 @@ def test_the_model_gets_the_functions_of_the_client(serve):
     }
 
 
+def test_the_settings_are_offered_within_the_bounds_of_steady(serve):
+    script = Script(["Ответ"])
+    serve(model=script.model).chat().say("Привет")
+    functions = {each.name: each for each in script.functions}
+    settings = functions["propose_settings"].parameters_json_schema["properties"]
+    bounds = {
+        name: (number["minimum"], number["maximum"])
+        for name, value in settings.items()
+        for number in value["anyOf"]
+        if number["type"] == "integer"
+    }
+    # The same as `planLimits` of the client.
+    assert bounds == {
+        "work": (1, 180),
+        "short_break": (1, 60),
+        "long_break": (1, 120),
+        "intervals": (1, 99),
+        "long_break_after": (1, 12),
+    }
+    timer = functions["propose_timer"].parameters_json_schema
+    assert timer["required"] == ["action"]
+
+
 def test_the_model_is_told_the_day_the_projects_and_the_labels_of_the_device(serve):
     script = Script(["Ответ"])
     chat = serve(model=script.model).chat()

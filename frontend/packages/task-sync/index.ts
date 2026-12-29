@@ -39,13 +39,24 @@ export type {
 } from './model/space-snapshot.ts'
 export type {
   AcceptedChange,
+  AcceptedTasks,
+  AskedChange,
   CreatedTask,
+  NewTasks,
   ProposalAnswer,
   ProposalResult,
   ProposalState,
   ProposedChange,
   ProposedTask,
 } from './model/proposal.ts'
+export type {
+  ProposedSettings,
+  ProposedTimer,
+  SettingsValues,
+  Theme,
+  ThemePort,
+  TimerAction,
+} from './model/proposed-tools.ts'
 export type { AssignableCatalog, AssistantReads, ProposalCommands } from './service/proposals.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'

@@ -4,15 +4,24 @@ import type {
   ProposalAnswer,
   ProposalResult,
   ProposalState,
+  ProposedChange,
   ProposedTask,
 } from '@steady/task-sync'
-import { proposalStatus, type ProposalStatus } from '@steady/task-sync/proposal'
+import { proposalStatus, type ProposalStatus as DecisionStatus } from '@steady/task-sync/proposal'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import type { CallResult, FunctionCall, OpenedProposal, ProposalDecision } from './assistant-api.ts'
+
+/**
+ * How a card stands. A `stale` one waits too, but shows what is not so any more: nothing can be applied until it is
+ * read anew.
+ */
+export type ProposalStatus = DecisionStatus | 'stale'
 
 type ProposalProps = {
   call: FunctionCall
   opened: OpenedProposal
+  /** Reads anew what the card shows; null when there is nothing to show any more. */
+  reread: () => Promise<OpenedProposal | null>
   /** Carries the decision out; rejects when it cannot be kept. */
   decide: (decision: ProposalDecision) => Promise<ProposalAnswer>
   /** Keeps that the service has heard of the decision `version`. */
@@ -57,9 +66,14 @@ export class ProposedItem {
 /** The card of a call that proposes a change: the person corrects it, applies or declines it, and takes that back. */
 export class Proposal {
   readonly call: FunctionCall
+  /** What the card shows. */
+  change: ProposedChange
+  /** The proposed tasks; none in a card of anything else. */
   readonly items: readonly ProposedItem[]
   /** Why the last decision was not carried out, for the person. */
   problem: string | null = null
+  /** Why what the card shows is out of date; null while it is not known to be. */
+  staleness: string | null = null
   /** The decision that is being kept now. */
   private deciding: Promise<void> | null = null
   private state: ProposalState
@@ -74,40 +88,49 @@ export class Proposal {
     const { call, opened } = props
     this.props = props
     this.call = call
-    this.items = opened.change.tasks.map((task) => new ProposedItem(task))
+    const { change } = opened
+    this.change = change
+    this.items = change.kind === 'create' ? change.tasks.map((task) => new ProposedItem(task)) : []
     this.state = opened.state
     makeObservable<this, 'deciding' | 'state' | 'closing'>(this, {
       ...{ problem: observable, deciding: observableRef, state: observableRef },
+      ...{ change: observableRef, staleness: observable },
       ...{ closing: observableRef, reopen: action },
       ...{ status: computed, chosen: computed, canApply: computed },
     })
   }
 
-  /** What kind of change it is, by which the card is named. */
-  get kind() {
-    return this.props.opened.change.kind
-  }
   private get decision(): ProposalResult | null {
     return this.closing ?? this.state.result
   }
   get status(): ProposalStatus {
-    return proposalStatus({ result: this.decision })
+    const status = proposalStatus({ result: this.decision })
+    return status === 'pending' && this.staleness !== null ? 'stale' : status
+  }
+  /** Whether the person has not decided, also while the card is out of date. */
+  get isUndecided() {
+    return this.decision === null
   }
   /** The tasks «Добавить» creates: a chosen one without a title is not one yet. */
   get chosen(): readonly ProposedItem[] {
     return this.items.filter(({ isChosen, title }) => isChosen && title.trim() !== '')
   }
   get canApply() {
-    return this.status === 'pending' && this.chosen.length > 0 && !this.deciding
+    const isEmpty = this.change.kind === 'create' && this.chosen.length === 0
+    return this.status === 'pending' && !isEmpty && !this.deciding
   }
   /** Whether nothing is decided for sure: it waits for the person, or a decision is being kept. */
   get isOpen() {
-    return this.status === 'pending' || this.deciding !== null
+    return this.isUndecided || this.deciding !== null
+  }
+  /** Whether a decision is being kept. */
+  get isDeciding() {
+    return this.deciding !== null
   }
   /** What was created; empty unless it is applied. */
   get created(): readonly CreatedTask[] {
     const { decision } = this
-    return decision?.status === 'applied' ? decision.tasks : []
+    return decision?.status === 'applied' && 'tasks' in decision ? decision.tasks : []
   }
   /** Whether the next message took the place of a decision. */
   get isClosedByMessage() {
@@ -132,20 +155,27 @@ export class Proposal {
     return this.closing !== null || !this.state.isTold
   }
 
-  readonly apply = () => {
-    if (!this.canApply) return
+  private get accepted(): AcceptedChange {
+    const { kind } = this.change
+    if (kind !== 'create') return { kind }
     const tasks = this.items.flatMap((item, index) =>
       this.chosen.includes(item) ? [{ ...item.value, index }] : [],
     )
-    const change: AcceptedChange = { kind: 'create', tasks }
-    void this.decide({ kind: 'apply', change })
+    return { kind, tasks }
+  }
+  readonly apply = () => {
+    if (this.canApply) void this.decide({ kind: 'apply', change: this.accepted })
   }
   readonly decline = () => void this.decide({ kind: 'decline', byMessage: false })
   readonly undo = () => void this.decide({ kind: 'undo' })
+  /** «Обновить»: reads anew what the card shows, and it waits for the person again. */
+  readonly refresh = () => {
+    if (this.staleness !== null && !this.deciding) void this.hold(this.reread())
+  }
   /** The person has written on: the message goes with a refusal of a Proposal without a decision. */
   readonly close = async () => {
     await this.deciding
-    if (this.status !== 'pending') return
+    if (!this.isUndecided) return
     runInAction(() => (this.closing = { status: 'cancelled', closed_by_message: true }))
   }
   /** The message did not get through, and the card waits as before. */
@@ -161,7 +191,7 @@ export class Proposal {
       if (this.closing) {
         const answer = await decide({ kind: 'decline', byMessage: true })
         // Another device had applied it before the message.
-        if ('problem' in answer || answer.state.result?.status !== 'cancelled') return
+        if (!('state' in answer) || answer.state.result?.status !== 'cancelled') return
         heard = answer.state.version
         runInAction(() => {
           this.state = answer.state
@@ -178,21 +208,34 @@ export class Proposal {
   }
 
   private decide(decision: ProposalDecision) {
-    if (this.deciding) return this.deciding
-    const deciding = this.carryOut(decision)
+    return this.deciding ?? this.hold(this.carryOut(decision))
+  }
+  /** No other decision goes on beside `work`. */
+  private hold(work: Promise<void>) {
     runInAction(() => {
-      this.deciding = deciding
+      this.deciding = work
       this.problem = null
     })
-    return deciding
+    return work
   }
   private async carryOut(decision: ProposalDecision) {
     const answer = await this.props.decide(decision).catch(() => ({ problem: notKept }))
     runInAction(() => {
       this.deciding = null
       if ('problem' in answer) this.problem = answer.problem
+      else if ('stale' in answer) this.staleness = answer.stale
       else this.state = answer.state
     })
     this.props.onDecided()
+  }
+  private async reread() {
+    const opened = await this.props.reread().catch(() => null)
+    runInAction(() => {
+      this.deciding = null
+      if (!opened) return void (this.problem = 'Не удалось обновить. Попробуйте ещё раз.')
+      this.staleness = null
+      this.change = opened.change
+      this.state = opened.state
+    })
   }
 }

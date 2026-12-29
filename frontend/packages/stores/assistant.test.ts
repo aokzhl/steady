@@ -566,6 +566,55 @@ test('the next message closes an open card and tells the model so', async () => 
   expect(service.last().asked!.results).toBeUndefined()
 })
 
+test('a card that shows what is not so any more applies nothing until it is read anew', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  const { changesWork } = service.functions
+  await store.open()
+  store.send(recording('settings').asked)
+  const { reply } = service.last()
+  service.play('settings', 1)
+  await settled()
+  const card = store.proposal(reply, 'call-1')!
+  expect([card.status, card.items, card.canApply]).toEqual(['pending', [], true])
+  changesWork(30)
+  card.apply()
+  await settled()
+  expect([card.status, card.staleness]).toEqual(['stale', 'Настройки уже изменились'])
+  expect([card.canApply, card.isOpen, service.connections.length]).toEqual([false, true, 1])
+  card.apply()
+  card.refresh()
+  await settled()
+  expect([card.status, card.staleness]).toEqual(['pending', null])
+  expect(card.change).toMatchObject({ before: { work: 30 } })
+  card.apply()
+  await settled()
+  expect(card.status).toBe('applied')
+  expect(service.last().asked!.results).toEqual([
+    { call: 'call-1', output: { status: 'applied', settings: {} } },
+  ])
+})
+
+test('the next message closes a card that is out of date too', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send(recording('settings').asked)
+  const { reply } = service.last()
+  service.play('settings', 1)
+  await settled()
+  const card = store.proposal(reply, 'call-1')!
+  service.functions.changesWork(30)
+  card.apply()
+  await settled()
+  store.send('Не надо')
+  await settled()
+  expect([card.status, card.isClosedByMessage]).toEqual(['cancelled', true])
+  expect(service.last().asked!.results).toMatchObject([
+    { output: { status: 'cancelled', closed_by_message: true } },
+  ])
+})
+
 test('a decision made without a network is told once it is back', async () => {
   const { service, card } = await withCard()
   service.goOnline(false)

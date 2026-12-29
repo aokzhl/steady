@@ -411,32 +411,65 @@ export function openTimeTools({
     return inTurn(() => command({ name: action }, reading, session), reading)
   }
 
+  /** Starts a session in the transaction of `command`, once it calls `start`; without that nothing begins. */
+  async function startWithin<T>(
+    { tool, occurrence, plan, remember = false, basedOn }: SessionStart,
+    command: (tx: Transaction, start: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    const reading = clock.read()
+    if (plan) assertPlan(plan)
+    // A session whose last stage is over is not in the way, even if no timer has told it yet.
+    await checkpoint().catch(() => {})
+    async function start(tx: Transaction) {
+      if (unsaved || (await readSession(tx))) throw new Error(sessionBusyProblem)
+      const of = occurrence === null ? { owner: null, title: null } : await ownerOf(tx, occurrence)
+      if (of.owner) await keepOwner(tx, of.owner)
+      const begins = {
+        name: 'start',
+        id: newId(),
+        timeZone: timeZone() ?? 'UTC',
+        ...of,
+      } as const
+      if (tool === 'stopwatch') return carryOut(tx, { ...begins, tool }, reading)
+      const own = plan ?? (occurrence === null ? null : await planOf(tx, occurrence))
+      if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan, basedOn)
+      const { plan: general } = await readPomodoroSettings(tx)
+      await carryOut(tx, { ...begins, tool, plan: own ?? general }, reading)
+    }
+    return inTurn(() => write((tx) => command(tx, () => start(tx))))
+  }
+
+  /**
+   * Carries out an action on the session `id` in the transaction of `command`, which gets the session of the space
+   * as it is at this moment, once it calls `change`; without that nothing changes. What cannot be written stops the
+   * session in memory, as after `changeSession`.
+   */
+  async function changeWithin<T>(
+    id: string,
+    action: SessionAction,
+    command: (
+      tx: Transaction,
+      session: ActiveSession | null,
+      change: () => Promise<void>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const reading = clock.read()
+    await checkpoint().catch(() => {})
+    return inTurn(async () => {
+      const on = unsaved ?? stored
+      const at = momentOf(on.session, reading)
+      // The transaction may not even begin.
+      if (on.session?.id === id) attempt = { on, at, next: null }
+      return write((tx) => {
+        attempt = null
+        const session = on.session && shownSession(on.session, { title: null, at, unsaved: false })
+        return command(tx, session, () => carryOut(tx, { name: action }, reading))
+      })
+    }, reading)
+  }
+
   const commands: SessionCommands = {
-    async startSession({ tool, occurrence, plan, remember = false, basedOn }) {
-      const reading = clock.read()
-      if (plan) assertPlan(plan)
-      // A session whose last stage is over is not in the way, even if no timer has told it yet.
-      await checkpoint().catch(() => {})
-      return inTurn(() =>
-        write(async (tx) => {
-          if (unsaved || (await readSession(tx))) throw new Error(sessionBusyProblem)
-          const of =
-            occurrence === null ? { owner: null, title: null } : await ownerOf(tx, occurrence)
-          if (of.owner) await keepOwner(tx, of.owner)
-          const start = {
-            name: 'start',
-            id: newId(),
-            timeZone: timeZone() ?? 'UTC',
-            ...of,
-          } as const
-          if (tool === 'stopwatch') return carryOut(tx, { ...start, tool }, reading)
-          const own = plan ?? (occurrence === null ? null : await planOf(tx, occurrence))
-          if (plan && remember && of.owner) await setPlan(tx, of.owner.task, plan, basedOn)
-          const { plan: general } = await readPomodoroSettings(tx)
-          await carryOut(tx, { ...start, tool, plan: own ?? general }, reading)
-        }),
-      )
-    },
+    startSession: (start) => startWithin(start, (_tx, begin) => begin()),
     changeSession,
     adjustSession(session, minutes) {
       const reading = clock.read()
@@ -489,6 +522,8 @@ export function openTimeTools({
 
   return {
     commands,
+    startWithin,
+    changeWithin,
     read: clock.read,
     /** The task of the session, by its id. */
     task: () => current()?.owner?.task ?? null,

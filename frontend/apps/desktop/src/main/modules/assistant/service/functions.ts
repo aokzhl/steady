@@ -1,14 +1,15 @@
 import type { components, webhooks } from '@steady/native-session/assistant'
 import type { FunctionCall, OpenedCall, ProposalDecision } from '@steady/stores/assistant-api'
 import type {
+  AskedChange,
   AssistantReads,
   ProposalAnswer,
   ProposalCommands,
   ProposalResult,
-  ProposedChange,
   Repeat,
+  SettingsValues,
 } from '@steady/task-sync'
-import { mostProposed, proposalId, readChange } from '@steady/task-sync/proposal'
+import { mostProposed, proposalId, themes, timerActions } from '@steady/task-sync/proposal'
 import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
 
@@ -22,7 +23,7 @@ export type FunctionSpace = AssistantReads & ProposalCommands
  */
 type ClientFunction =
   | { kind: 'runs'; run: (space: FunctionSpace, input: unknown) => Promise<unknown> }
-  | { kind: 'proposes'; read: (input: unknown) => ProposedChange }
+  | { kind: 'proposes'; read: (input: unknown) => AskedChange }
 
 /** What the model can correct, in words for it. */
 export class FunctionProblem extends Error {}
@@ -55,6 +56,30 @@ const proposeCreate = z.strictObject({
     .max(mostProposed),
 } satisfies Record<keyof Schemas['ProposeCreate'], z.ZodType>)
 
+const tool = z.enum(['pomodoro', 'stopwatch'])
+const proposeTimer = z.strictObject({
+  ...{ action: z.enum(timerActions), tool: tool.nullable().default(null) },
+  task: z.string().nullable().default(null),
+} satisfies Record<keyof Schemas['ProposeTimer'], z.ZodType>)
+
+const plan = {
+  ...{ work: z.number(), short_break: z.number(), long_break: z.number() },
+  ...{ intervals: z.number(), long_break_after: z.number() },
+  ...{ auto_break: z.boolean(), auto_next: z.boolean() },
+} satisfies Record<keyof Schemas['PlanValues'], z.ZodType>
+const settings = z
+  .strictObject({
+    profile_name: z.string().nullable(),
+    theme: z.enum(themes),
+    ...plan,
+  } satisfies Record<keyof Schemas['SettingsValues'], z.ZodType>)
+  .partial()
+/** The settings the model has named: it may write the others as null. */
+const named = (input: unknown) =>
+  typeof input === 'object' && input !== null
+    ? Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null))
+    : input
+
 const functions: Record<keyof webhooks, ClientFunction> = {
   propose_create: {
     kind: 'proposes',
@@ -68,10 +93,21 @@ const functions: Record<keyof webhooks, ClientFunction> = {
       }
     },
   },
+  propose_timer: {
+    kind: 'proposes',
+    read: (input) => ({ kind: 'timer', ...proposeTimer.parse(input) }),
+  },
+  propose_settings: {
+    kind: 'proposes',
+    read: (input) => ({
+      kind: 'settings',
+      values: settings.parse(named(input)) as SettingsValues,
+    }),
+  },
 }
 
 /** What the service keeps as the decision about a Proposal: a client of this account has written it. */
-const proposalResult = z.discriminatedUnion('status', [
+const proposalResult = z.union([
   z.object({
     status: z.literal('applied'),
     tasks: z.array(
@@ -83,12 +119,23 @@ const proposalResult = z.discriminatedUnion('status', [
     ),
   } satisfies Record<keyof Schemas['TasksCreated'], z.ZodType>),
   z.object({
+    status: z.literal('applied'),
+    timer: z.object({
+      ...{ action: z.enum(timerActions), tool, task: z.string().nullable() },
+      ...{ title: z.string().nullable(), project: id.nullable(), plan: z.object(plan).nullable() },
+    } satisfies Record<keyof Schemas['TimerUsed'], z.ZodType>),
+  } satisfies Record<keyof Schemas['TimerApplied'], z.ZodType>),
+  z.object({ status: z.literal('applied'), settings } satisfies Record<
+    keyof Schemas['SettingsApplied'],
+    z.ZodType
+  >),
+  z.object({
     ...{ status: z.literal('cancelled'), closed_by_message: z.boolean().default(false) },
   } satisfies Record<keyof Schemas['Cancelled'], z.ZodType>),
 ])
 
 const readHeard = (output: unknown): ProposalResult | null =>
-  proposalResult.safeParse(output).data ?? null
+  (proposalResult.safeParse(output).data as ProposalResult | undefined) ?? null
 
 const functionOf = (name: string): ClientFunction | null =>
   Object.hasOwn(functions, name) ? functions[name as keyof webhooks] : null
@@ -124,7 +171,8 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
     const problems = await space.checkChange(proposal, change)
     if (problems.length > 0) throw new FunctionProblem(problems.join('\n'))
   }
-  return { kind: 'proposed', change: readChange(change), state }
+  const shown = await space.showChange(proposal, change, state)
+  return shown ? { kind: 'proposed', change: shown, state } : { kind: 'answered', result: null }
 }
 
 /** Carries a call out, or tells what it proposes. */
