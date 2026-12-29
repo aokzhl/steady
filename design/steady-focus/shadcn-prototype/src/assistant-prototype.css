@@ -98,6 +98,8 @@
 .as-chat[aria-current] > span { font-weight: 600; }
 .as-chat small { color: var(--muted-foreground); font-size: 12px; }
 .as-head-actions [aria-pressed="true"] { background: var(--active); color: var(--foreground); }
+.as-readonly { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 13px; border: 1px solid var(--border); border-radius: 14px; color: var(--muted-foreground); font-size: 12.5px; line-height: 1.42; }
+.as-readonly > span { flex: 1; }
 .as-setting-off { color: var(--muted-foreground); font-size: 13px; }
 .as-wipe { display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 9px; font-size: 13px; }
 .as-wipe > [data-slot="checkbox"] { margin-top: 2px; }

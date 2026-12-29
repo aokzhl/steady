@@ -177,13 +177,12 @@ export function useFocus() {
   }, [session, cycles]);
 
   function start(tool: Tool, owner: TaskRef | null = null, title = "Без задачи", sessionPlan = plan) {
-    if (ref.current) return undefined;
+    if (ref.current) return false;
     const time = Date.now();
-    const id = crypto.randomUUID();
-    commit({ id, tool, owner, title, plan: sessionPlan, start: time, since: time, phase: "work",
+    commit({ id: crypto.randomUUID(), tool, owner, title, plan: sessionPlan, start: time, since: time, phase: "work",
       ready: false, interval: 1, left: tool === "pomodoro" ? sessionPlan.settings.work * 60000 : 0,
       worked: 0, complete: 0, longBreak: false, resumeWork: null });
-    return id;
+    return true;
   }
 
   function toggle() {

@@ -184,13 +184,14 @@ export function applyChange(value: Proposal, world: World): Proposal["saved"] {
   if (value.timer) {
     const { action, tool, task: id, title } = value.timer;
     const { focus } = world;
+    if (action === "stop") return void focus.stop();
     if (action !== "start") {
-      if (action === "stop") focus.stop(); else focus.toggle();
-      return action === "stop" ? undefined : { previous: [], created: [], session: value.timer.session };
+      focus.toggle();
+      return { previous: [], created: [] };
     }
     const task = world.tasks.find(entry => entry.id === id);
-    const session = focus.start(tool, task ? { id: task.id, date: task.schedule.date } : null, title, task?.pomodoro ?? focus.plan);
-    return { previous: [], created: [], session };
+    focus.start(tool, task ? { id: task.id, date: task.schedule.date } : null, title, task?.pomodoro ?? focus.plan);
+    return undefined;
   }
   if (value.settings) {
     const { name, theme, plan } = value.settings;
@@ -230,8 +231,7 @@ function setSettings({ name, theme, plan }: SettingsPatch, world: World) {
 export function undoChange(value: Proposal, world: World) {
   const { saved } = value;
   if (!saved) return;
-  // Starting is undone by stopping: the time already worked is not lost.
-  if (value.timer) return value.timer.action === "start" ? world.focus.stop() : world.focus.toggle();
+  if (value.timer) return world.focus.toggle();
   if (saved.settings) setSettings(saved.settings, world);
   if (saved.projects) world.setProjects(() => saved.projects!);
   if (saved.labels) world.setLabels(() => saved.labels!);
@@ -239,10 +239,10 @@ export function undoChange(value: Proposal, world: World) {
   if (saved.previous.length) world.setTasks(all => all.map(task => saved.previous.find(old => old.id === task.id) ?? task));
 }
 
-// «Отменить» of a time tool acts on the session of the card only, in the state the card left it in.
+// Pausing and resuming can be undone while that session stays as the card left it. Starting and
+// stopping cannot: the time already worked is kept.
 export function canUndo(value: Proposal, session: Focus["session"]) {
   const timer = value.timer;
   if (!timer) return !!value.saved;
-  if (!session || session.id !== value.saved?.session) return false;
-  return timer.action === "start" || (session.since === null) === (timer.action === "pause");
+  return !!value.saved && session?.id === timer.session && (session?.since === null) === (timer.action === "pause");
 }

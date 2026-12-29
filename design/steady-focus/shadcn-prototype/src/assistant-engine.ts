@@ -34,7 +34,7 @@ export type Proposal = {
   // Closed by the next message instead of «Не надо».
   closed?: boolean;
   changes?: Change[]; task?: string; repeat?: Partial<Schedule>; timer?: TimerProposal; settings?: SettingsPatch;
-  saved?: { previous: Task[]; created: string[]; projects?: Project[]; labels?: string[]; view?: World["view"]; settings?: SettingsPatch; session?: string };
+  saved?: { previous: Task[]; created: string[]; projects?: Project[]; labels?: string[]; view?: World["view"]; settings?: SettingsPatch };
 };
 export type Part =
   | { kind: "text"; text: string }

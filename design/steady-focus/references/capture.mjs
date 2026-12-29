@@ -1384,6 +1384,16 @@ const assistantShots = {
       }
     },
   },
+  // A past chat without the consent is open for reading.
+  'history-off': {
+    steps: async (actions) => {
+      const { page, press, settle } = actions
+      await assistantSettings(actions)
+      for (const name of ['Отключить…', 'Отключить', 'Отмена', 'Прошлые чаты']) await press(name)
+      await page.locator('.as-chat').first().click()
+      await settle()
+    },
+  },
   // Projects and labels.
   'project-create': { scenario: 'Проект: создать' },
   'project-rename': { scenario: 'Проект: переименовать' },
