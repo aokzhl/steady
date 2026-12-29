@@ -1,7 +1,9 @@
 name: steady-dev
 services:
   postgres:
-    image: postgres:17.12-bookworm
+    build: &postgres-build
+      context: ./postgres
+      target: server
     # PowerSync reads Focus changes through logical replication.
     command: ["postgres", "-c", "wal_level=logical"]
     environment:
@@ -15,7 +17,7 @@ services:
       retries: 20
 
   postgres-setup:
-    image: postgres:17.12-bookworm
+    build: *postgres-build
     depends_on:
       postgres:
         condition: service_healthy

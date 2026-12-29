@@ -8,18 +8,18 @@ set -euo pipefail
 #            runs one half of `replication-smoke.ts`, for two machines at the same time
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
 #            it name the scenarios of `task-sync-smoke.mjs` to run instead of all
-# `images` alone downloads the images of the stand, all at once, for a machine that has none of them.
+# `images` alone gets the images of the stand, all at once, for a machine that has none of them.
 # Any other arguments run as a command against the stand.
-postgres_image=postgres:17.12-bookworm
 mailpit_image=axllent/mailpit:v1.35.1
 powersync_image=journeyapps/powersync-service:1.29.1
-images=("$postgres_image" "$mailpit_image" "$powersync_image")
+# PostgreSQL with pgvector, as in Compose; prints the name of the image.
+build_postgres() { docker build --quiet --target server infra/postgres; }
 usage='Usage: bash tooling/stand.sh {auth|sync [--part K/N]|desktop [scenario...]}... | bash tooling/stand.sh images | bash tooling/stand.sh command [args...]'
 case ${1:-} in
   '') echo "$usage" >&2; exit 2 ;;
   images)
-    pulls=()
-    for name in "${images[@]}"; do docker pull --quiet "$name" & pulls+=("$!"); done
+    build_postgres & pulls=("$!")
+    for name in "$mailpit_image" "$powersync_image"; do docker pull --quiet "$name" & pulls+=("$!"); done
     for pull in "${pulls[@]}"; do wait "$pull"; done
     exit
     ;;
@@ -57,6 +57,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+postgres_image=$(build_postgres)
 docker network create "$network" >/dev/null
 export POSTGRES_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
@@ -66,8 +67,8 @@ docker run -d --rm --name "$postgres" --network "$network" --network-alias postg
   -v "$root/infra/assistant/provision-database.sql:/docker-entrypoint-initdb.d/02.sql:ro" \
   "$postgres_image" -c wal_level=logical >/dev/null
 for ((i=0; i<60; i++)); do
-  # The init scripts restart the server once; wait for the last provisioned role.
-  if docker exec "$postgres" psql -U postgres -tAc "select 1 from pg_roles where rolname='assistant'" 2>/dev/null | grep -q 1 \
+  # The init scripts restart the server once; wait for the last thing they make.
+  if docker exec "$postgres" psql -U postgres -d assistant -tAc "select 1 from pg_extension where extname='vector'" 2>/dev/null | grep -q 1 \
      && docker exec "$postgres" pg_isready -h 127.0.0.1 >/dev/null 2>&1; then break; fi
   sleep 1
 done
