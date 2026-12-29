@@ -30,6 +30,8 @@ The MVP ships on Mac, iPhone and Android, and screens are built for all of them 
 
 VoiceOver and TalkBack are out of the MVP (decision of the product owner, 23.12.2026): skip the ticket criteria about them, and do no work, tests or review for spoken announcements. Leave what is there. Keep giving controls a role and a name, because the Playwright and Maestro scenarios find them by it, and keep the keyboard working on the Mac.
 
+When the user asks to build a ticket or a specification, act as the coordinator: each ticket gets a fresh session in a new Orca workspace, briefed to follow `/implement` and `/pr`. Read `docs/agents/coordinator.md` before starting one. Two cases are built in the session itself: your prompt carries an Orca Task and Dispatch ID, which makes you the worker, or the user typed `/implement` or `/implement-spec` here. Questions, discussion and small edits stay in the session too.
+
 Secrets for local runs live in one place: `.env` in the main checkout, next to its `.git` folder. Git does not carry it to other worktrees. If the root of your worktree has no `.env`, copy it before a command that needs a key; an existing one stays as it is:
 
 ```sh
