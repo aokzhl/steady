@@ -1,4 +1,5 @@
 import type {
+  Answered,
   AskedReply,
   ChatReading,
   FunctionCall,
@@ -31,7 +32,9 @@ const longestSilence = 40_000
 /** How long before its end a token is no longer used. */
 const tokenReserve = 30_000
 
-const refusals: Record<number, Refusal> = { 404: 'unknown', 409: 'conflict', 410: 'gone' }
+const refusals: Record<number, Refusal> = {
+  ...{ 403: 'access', 404: 'unknown', 409: 'conflict', 410: 'gone' },
+}
 
 function refusalOf(
   status: number | 'unreadable',
@@ -42,6 +45,7 @@ function refusalOf(
   return { kind: 'refused', reason: refusals[status] ?? 'failed' }
 }
 
+type AssistantHttp = ReturnType<typeof createAssistantHttp>
 export type Assistant = ReturnType<typeof createAssistant>
 
 /**
@@ -85,6 +89,24 @@ export function createAssistant({ origin, session, space }: AssistantProps) {
       if (isFresh || !('refused' in answer) || answer.refused !== 401) return answer
       if (kept?.token === token) kept = null
     }
+  }
+
+  /** Asks for something that is no reply. The scope has to be the same after the answer. */
+  async function answered<T>(
+    scope: unknown,
+    ask: (http: AssistantHttp, token: string) => Promise<Answer<T>>,
+  ): Promise<Answered<T>> {
+    const http = assertAccount(scope)
+    let answer
+    try {
+      answer = await authorized(scope, (token) => ask(http, token))
+    } catch {
+      return { kind: 'lost' }
+    } finally {
+      session.taskOwner(scope)
+    }
+    if (answer === null) return { kind: 'refused', reason: 'signIn' }
+    return 'data' in answer ? { kind: 'read', value: answer.data } : refusalOf(answer.refused)
   }
 
   /** Listens to one connection until it is over or the returned function is called. */
@@ -137,19 +159,19 @@ export function createAssistant({ origin, session, space }: AssistantProps) {
 
   return {
     isThere: origin !== null,
+    readAccess: (scope: unknown) => answered(scope, (http, token) => http.readAccess(token)),
+    giveConsent: (scope: unknown, version: string) =>
+      answered(scope, (http, token) => http.giveConsent(token, version)),
+    withdrawConsent: (scope: unknown, deleteChats: boolean) =>
+      answered(scope, (http, token) => http.withdrawConsent(token, deleteChats)),
+    listChats: (scope: unknown) => answered(scope, (http, token) => http.listChats(token)),
+    deleteChat: (scope: unknown, chat: string) =>
+      answered(scope, (http, token) => http.deleteChat(token, chat)),
     async readChat(scope: unknown, chat: string): Promise<ChatReading> {
-      const http = assertAccount(scope)
-      let answer
-      try {
-        answer = await authorized(scope, (token) => http.readChat(token, chat))
-      } catch {
-        return { kind: 'lost' }
-      } finally {
-        session.taskOwner(scope)
-      }
-      if (answer === null) return { kind: 'refused', reason: 'signIn' }
-      if ('data' in answer) return { kind: 'read', chat: answer.data }
-      return answer.refused === 404 ? { kind: 'read', chat: null } : refusalOf(answer.refused)
+      const answer = await answered(scope, (http, token) => http.readChat(token, chat))
+      if (answer.kind === 'read') return { kind: 'read', chat: answer.value }
+      const isUnknown = answer.kind === 'refused' && answer.reason === 'unknown'
+      return isUnknown ? { kind: 'read', chat: null } : answer
     },
     startReply(
       scope: unknown,

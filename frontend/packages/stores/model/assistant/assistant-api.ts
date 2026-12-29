@@ -14,9 +14,39 @@ export type ReplyEnding = 'stopped' | 'interrupted'
 
 /**
  * Why the service gives no reply: the chat has gone on without this device (`conflict`), the events are deleted
- * a day after the reply (`gone`), there is no such reply (`unknown`) or the session of the account is closed.
+ * a day after the reply (`gone`), there is no such reply (`unknown`), the account is not in the beta or has not
+ * consented (`access`) or its session is closed.
  */
-export type Refusal = 'conflict' | 'gone' | 'unknown' | 'signIn' | 'failed'
+export type Refusal = 'conflict' | 'gone' | 'unknown' | 'access' | 'signIn' | 'failed'
+
+/** What a request that is no reply came to. */
+export type Answered<T> =
+  | { kind: 'read'; value: T }
+  | { kind: 'lost' }
+  | { kind: 'refused'; reason: Refusal }
+
+/** What the person consents to, in the words of the service. Its version is what the consent holds for. */
+export type ConsentText = {
+  version: string
+  purpose: string
+  sent: string
+  recipientsNote: string
+  changes: string
+  /** All of it in a line, for the settings. */
+  summary: string
+}
+
+/** Whether the account may use the Assistant: it has consented, it has not, or it is not in the beta. */
+export type AccessState = 'on' | 'off' | 'closed'
+export type Access = { state: AccessState; consent: ConsentText }
+
+export type PastChat = {
+  id: string
+  /** The beginning of its first message. */
+  title: string
+  /** When the person last wrote in it, in ISO 8601. */
+  lastMessageAt: string
+}
 
 /** What is used up: the messages of the person for the day or the money of the whole service for the month. */
 export type Limit = {
@@ -101,6 +131,14 @@ export type ChatReading =
  * gives its own. Of the service nothing rejects.
  */
 export type AssistantApi = {
+  readAccess(): Promise<Answered<Access>>
+  /** Consents to the text of the version; refused with `conflict` when there is a newer one. */
+  giveConsent(version: string): Promise<Answered<Access>>
+  /** Takes the consent back, and deletes all chats if asked to. */
+  withdrawConsent(deleteChats: boolean): Promise<Answered<null>>
+  /** The chats of the account, the last used first. */
+  listChats(): Promise<Answered<PastChat[]>>
+  deleteChat(chat: string): Promise<Answered<null>>
   readChat(chat: string): Promise<ChatReading>
   /** Asks for a reply and listens to it until the returned stop, which leaves the reply going on. */
   startReply(chat: string, asked: AskedReply, listener: (update: ReplyUpdate) => void): () => void

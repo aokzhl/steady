@@ -147,8 +147,6 @@ def test_a_refused_request_costs_nothing(serve, router, expenses_of):
     ("changed", "named"),
     [
         ({"ASSISTANT_OPENROUTER_API_KEY": ""}, "ASSISTANT_OPENROUTER_API_KEY"),
-        ({"ASSISTANT_ISSUER": "https://sso.up.railway.app"}, "ASSISTANT_ISSUER"),
-        ({"ASSISTANT_ISSUER": ""}, "ASSISTANT_ISSUER"),
         ({"ASSISTANT_DAILY_MESSAGES": "many"}, "ASSISTANT_DAILY_MESSAGES"),
         ({"ASSISTANT_DAILY_MESSAGES": "1.5"}, "ASSISTANT_DAILY_MESSAGES"),
         ({"ASSISTANT_MONTHLY_BUDGET_USD": "-1"}, "ASSISTANT_MONTHLY_BUDGET_USD"),
@@ -165,6 +163,12 @@ def test_the_service_does_not_start_with_a_real_model_and_wrong_settings(
     with pytest.raises(ValueError, match=named) as error:
         create_app()
     assert KEY not in str(error.value)
+
+
+def test_a_real_model_starts_with_the_sso_of_production(router, monkeypatch):
+    # The consent and the beta decide who reaches it, not the address.
+    monkeypatch.setenv("ASSISTANT_ISSUER", "https://sso.up.railway.app")
+    create_app()
 
 
 def test_a_key_alone_leaves_the_scripted_model(serve, router, monkeypatch):

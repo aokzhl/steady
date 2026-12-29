@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import traceback
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -61,7 +61,7 @@ from assistant.history import (
 )
 from assistant.instructions import CALLS_DROPPED, CALLS_USED_UP
 from assistant.spending import Spending
-from assistant.tables import replies, reply_events
+from assistant.tables import chats, replies, reply_events
 from assistant.unique_calls import UniqueCalls
 
 log = logging.getLogger(__name__)
@@ -256,6 +256,24 @@ class Replies:
         async with self._engine.begin() as db:
             if await end_reply(db, reply_key, "stopped", ENDINGS["stopped"]):
                 await store_written_text(db, reply_key)
+
+    async def stop_all(self, owner: UUID) -> None:
+        """End every reply to the account."""
+        async with self._engine.connect() as db:
+            running = (
+                await db.scalars(
+                    select(replies.c.key)
+                    .join(chats)
+                    .where(chats.c.owner_id == owner, replies.c.status == "running")
+                )
+            ).all()
+        await asyncio.gather(*(self.stop(reply_key) for reply_key in running))
+
+    def drop(self, reply_keys: Iterable[int]) -> None:
+        """Let go of replies that are deleted; another process finds that out by itself."""
+        for reply_key in reply_keys:
+            if run := self._runs.get(reply_key):
+                run.token.cancel()
 
     async def follow(
         self, reply_key: int, after: int

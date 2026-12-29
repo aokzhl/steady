@@ -61,6 +61,8 @@ const viewStateTable = new Table(
     details_hidden: column.integer,
     // The id of the open chat with the Assistant.
     chat: column.text,
+    // Whether the account may use the Assistant and has consented, as the service last told: `on` or `off`.
+    assistant: column.text,
     // The ids of the tasks whose subtasks show, as a JSON array.
     expanded: column.text,
     // The month (`YYYY-MM`) and the open day of the calendar, null for the one of today and for none.

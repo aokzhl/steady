@@ -44,6 +44,8 @@ export class ReplyFeed {
   readonly isOfMessage: boolean
   /** Whether it waits for a connection. */
   isLost = false
+  /** Whether the service has accepted the request, though the reply may not have begun. */
+  isTaken: boolean
   /** Whether the service has the reply for sure: it told so before, or an event has come. */
   hasBegun: boolean
   /** Whether the service ended it on «Стоп». */
@@ -58,6 +60,7 @@ export class ReplyFeed {
     this.isOfMessage = props.asked === null || props.asked.message !== undefined
     this.reply = props.reply
     this.hasBegun = props.asked === null
+    this.isTaken = this.hasBegun
     makeObservable(this, { isLost: observable })
   }
 
@@ -89,7 +92,11 @@ export class ReplyFeed {
     let isOver = false
     const receive = (update: ReplyUpdate) => {
       if (isOver) return
-      if (update.kind === 'open') return this.setLost(false)
+      if (update.kind === 'open') {
+        this.isTaken = true
+        this.props.onChange()
+        return this.setLost(false)
+      }
       if (update.kind === 'event') return this.take(update, controller)
       isOver = true
       this.close()
@@ -125,6 +132,7 @@ export class ReplyFeed {
     controller.enqueue(chunk)
     if (this.hasBegun) return
     this.hasBegun = true
+    this.isTaken = true
     this.props.onChange()
   }
 

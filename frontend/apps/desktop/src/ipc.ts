@@ -1,9 +1,12 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  Access,
+  Answered,
   AskedReply,
   ChatReading,
   FunctionCall,
   OpenedCall,
+  PastChat,
   ProposalDecision,
   ReplyUpdate,
 } from '@steady/stores/assistant-api'
@@ -171,6 +174,11 @@ export const sendNowChannel = 'focus:sendNow'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // The chat with the Assistant of the account of a scope. A guest has none.
 export const hasAssistantChannel = 'assistant:has'
+export const readAccessChannel = 'assistant:readAccess'
+export const giveConsentChannel = 'assistant:giveConsent'
+export const withdrawConsentChannel = 'assistant:withdrawConsent'
+export const listChatsChannel = 'assistant:listChats'
+export const deleteChatChannel = 'assistant:deleteChat'
 export const readChatChannel = 'assistant:readChat'
 export const startReplyChannel = 'assistant:startReply'
 export const followReplyChannel = 'assistant:followReply'
@@ -436,6 +444,16 @@ export interface DesktopApi {
   createTaskFromDraft(scope: string): Promise<TaskOccurrence>
   /** Whether this build knows where the Assistant is. */
   hasAssistant(): Promise<boolean>
+  /** Whether the account of `scope` is in the beta and has consented, with the text to consent to. */
+  readAccess(scope: string): Promise<Answered<Access>>
+  /** Consents to the text of the version that was shown. */
+  giveConsent(scope: string, version: string): Promise<Answered<Access>>
+  /** Takes the consent back: nothing is sent from then on. Deletes all chats if asked to. */
+  withdrawConsent(scope: string, deleteChats: boolean): Promise<Answered<null>>
+  /** The chats of the account, the last used first. */
+  listChats(scope: string): Promise<Answered<PastChat[]>>
+  /** Deletes a chat for all devices. */
+  deleteChat(scope: string, chat: string): Promise<Answered<null>>
   /** Reads a chat of the account of `scope` as the service keeps it. */
   readChat(scope: string, chat: string): Promise<ChatReading>
   /**

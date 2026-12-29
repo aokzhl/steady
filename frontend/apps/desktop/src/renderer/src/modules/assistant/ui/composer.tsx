@@ -27,11 +27,7 @@ export const Composer = observer(function Composer({ ref, chat, onSignIn }: Comp
           isOffline={blocked === 'offline'}
           text={blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]}
         >
-          {blocked === 'signIn' && (
-            <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
-              Войти
-            </Button>
-          )}
+          {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
         </Reason>
       )}
       <form
@@ -83,4 +79,40 @@ const Reason = ({ isOffline, text, children }: ReasonProps) => (
     <span>{text}</span>
     {children}
   </div>
+)
+
+type ReadOnlyBarProps = { chat: AssistantChat; onTurnOn: () => void; onSignIn: () => void }
+
+/** In place of the field while a chat is read without the consent, and over it why the chat does not open. */
+export const ReadOnlyBar = observer(function ReadOnlyBar(props: ReadOnlyBarProps) {
+  const { chat, onTurnOn, onSignIn } = props
+  const { blocked, turns } = chat
+  return (
+    <div className="assistant-composer">
+      {blocked && turns.length === 0 && (
+        <Reason
+          isOffline={blocked === 'offline'}
+          text={
+            blocked === 'signIn'
+              ? 'Сессия завершилась. Войдите снова, чтобы открыть чат.'
+              : 'Чат откроется, когда появится связь с Ассистентом.'
+          }
+        >
+          {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
+        </Reason>
+      )}
+      <div className="assistant-readonly">
+        <span>Ассистент отключён. Чтобы писать, нужно ваше согласие.</span>
+        <Button type="button" variant="secondary" size="sm" onClick={onTurnOn}>
+          Включить…
+        </Button>
+      </div>
+    </div>
+  )
+})
+
+const SignIn = ({ onSignIn }: { onSignIn: () => void }) => (
+  <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
+    Войти
+  </Button>
 )

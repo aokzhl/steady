@@ -20,13 +20,18 @@ function namesOf({ today, projects, labels }) {
 /**
  * The service of the Assistant for the checks. What it says is not written here: it replays the streams that the
  * tests of the service recorded (`mise run assistant:record`), so it cannot drift from the service. A new
- * scenario records its stream there and names it with `answersWith`.
+ * scenario records its stream there and names it with `answersWith`. An account is in the beta and has consented
+ * unless `isInBeta` or `isConsentGiven` tells otherwise.
  */
-export function createAssistantFixture() {
+export function createAssistantFixture({ isInBeta = true, isConsentGiven = true } = {}) {
   /** The names of the recordings the next replies replay. */
   const next = []
-  /** By the id of the chat, the replies in their order. */
+  /** By the id of the chat, whose it is, when it was used and the replies in their order. */
   const chats = new Map()
+  /** By the id of the account, whether it is in the beta and the version of the text it has consented to. */
+  const accounts = new Map()
+  /** What the service adds to the recorded text: any change of it asks again. */
+  let revision = ''
   const listeners = new Set()
   /** The requests for a reply, to tell a repeated one from a new one. */
   const asked = []
@@ -43,8 +48,34 @@ export function createAssistantFixture() {
       ),
     )
 
-  async function start(chat, { id, message, tool_results: results = [], context }) {
-    const replies = chats.get(chat) ?? []
+  const shownAccess = async () => {
+    const access = await read('access')
+    access.consent.version += revision
+    access.consent.purpose += revision
+    return access
+  }
+  async function accountOf(id) {
+    if (!accounts.has(id)) {
+      const { version } = (await shownAccess()).consent
+      accounts.set(id, { isInBeta, consent: isConsentGiven ? version : null })
+    }
+    return accounts.get(id)
+  }
+  async function accessOf(account) {
+    const access = await shownAccess()
+    return {
+      ...{ ...access, in_beta: account.isInBeta },
+      consent_given: account.consent === access.consent.version,
+    }
+  }
+  /** Ends a reply that is written, as «Стоп», a withdrawal or a deletion do. */
+  function endReplies(kept) {
+    for (const reply of kept.replies) goOn(reply)
+  }
+
+  async function start(owner, chat, { id, message, tool_results: results = [], context }) {
+    const kept = chats.get(chat) ?? { owner, replies: [] }
+    const { replies } = kept
     const known = replies.find((reply) => reply.id === id)
     if (known) return known
     if (next.length === 0) throw new Error('The check has not named the next answer')
@@ -67,7 +98,8 @@ export function createAssistantFixture() {
       sent: recording.waits_after ?? recording.events.length,
     }
     replies.push(reply)
-    chats.set(chat, replies)
+    chats.set(chat, kept)
+    if (message) kept.usedAt = Date.now()
     return reply
   }
   /** The chat as the service keeps it: each result is at its call, whichever request has brought it. */
@@ -116,11 +148,22 @@ export function createAssistantFixture() {
     reply.sent = reply.recording.events.length
     for (const { tell } of [...listeners]) tell()
   }
-  const lastReply = () => [...chats.values()].flat().at(-1)
+  const lastReply = () => [...chats.values()].at(-1).replies.at(-1)
 
   return {
     ...{ asked, stopped },
     answersWith: (...names) => void next.push(...names),
+    /** The team lets the account into the beta or out of it. */
+    async setInBeta(account, isIn) {
+      ;(await accountOf(account)).isInBeta = isIn
+    },
+    /** The text of the consent is another one from now on. */
+    changesConsent: (added) => void (revision = added),
+    /** The chat that begins with `text` was last used `days` ago. */
+    ages(text, days) {
+      const kept = [...chats.values()].find(({ replies }) => replies[0].message.text === text)
+      kept.usedAt -= days * 86_400_000
+    },
     /** The model writes the rest of the last reply, whether or not anybody listens. */
     writeOn: () => goOn(lastReply()),
     /** Cuts every connection, and takes no new one until it is reachable again. */
@@ -128,23 +171,59 @@ export function createAssistantFixture() {
       isReachable = reachable
       if (!reachable) for (const { res } of [...listeners]) res.destroy()
     },
-    /** Answers a request under `/assistant` of an account; `url` is what follows it. */
-    async handle(req, res, url, body) {
+    /** Answers a request under `/assistant` of the account with the id `account`; `url` is what follows it. */
+    async handle(req, res, { account: owner, url, body }) {
       if (!isReachable) return res.destroy()
+      const account = await accountOf(owner)
       const json = (status, data) =>
         res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+      const done = () => res.writeHead(204).end()
+      if (url.pathname === '/access') return json(200, await accessOf(account))
+      const own = [...chats].filter(([, kept]) => kept.owner === owner)
+      if (url.pathname === '/consent') {
+        if (req.method === 'DELETE') {
+          account.consent = null
+          for (const [key, kept] of own) {
+            endReplies(kept)
+            if (url.searchParams.get('delete_chats') === 'true') chats.delete(key)
+          }
+          return done()
+        }
+        if (!account.isInBeta) return json(403, { detail: 'not_in_beta' })
+        const { consent } = await shownAccess()
+        if (body.version !== consent.version) return json(409, { detail: 'consent_changed' })
+        account.consent = body.version
+        return json(200, await accessOf(account))
+      }
+      if (url.pathname === '/chats') {
+        const past = own.toSorted(([, a], [, b]) => b.usedAt - a.usedAt)
+        const listed = past.map(([key, { replies, usedAt }]) => ({
+          ...{ id: key, title: replies[0].message.text },
+          last_message_at: new Date(usedAt).toISOString(),
+        }))
+        return json(200, { chats: listed })
+      }
       const [, chat, , id, action] = url.pathname.split('/').slice(1)
       if (req.method === 'POST' && !id) {
+        const access = await accessOf(account)
+        if (!access.in_beta) return json(403, { detail: 'not_in_beta' })
+        if (!access.consent_given) return json(403, { detail: 'consent_required' })
         asked.push(body)
-        const started = await start(chat, body)
+        const started = await start(owner, chat, body)
         if (!started.refused) return follow(started, 0, res)
         const { refused } = started
         // The recorded moment is long past.
         const midnight = new Date(new Date().setHours(24, 0, 0, 0)).toISOString()
         return json(refused.status, { ...refused.body, answers_again_at: midnight })
       }
-      const replies = chats.get(chat)
-      if (!replies) return json(404, { detail: 'Not found' })
+      const kept = chats.get(chat)
+      if (kept?.owner !== owner) return json(404, { detail: 'Not found' })
+      const { replies } = kept
+      if (req.method === 'DELETE') {
+        endReplies(kept)
+        chats.delete(chat)
+        return done()
+      }
       if (!id) {
         const last = replies.at(-1)
         const status = isOver(last) ? last.recording.chat.last_reply.status : 'running'
@@ -156,7 +235,7 @@ export function createAssistantFixture() {
       if (action === 'events') return follow(reply, Number(url.searchParams.get('after') ?? 0), res)
       stopped.push(id)
       goOn(reply)
-      res.writeHead(204).end()
+      done()
     },
   }
 }

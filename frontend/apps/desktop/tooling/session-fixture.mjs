@@ -39,7 +39,8 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
   const letters = []
   const tokensByAccess = new Map()
   const tokensByRefresh = new Map()
-  const assistantTokens = new Set()
+  /** The ids of the accounts by their tokens for the Assistant. */
+  const assistantTokens = new Map()
   const refreshes = []
   const logoutAttempts = []
   const revoked = []
@@ -104,7 +105,8 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
         let input = ''
         for await (const chunk of req) input += chunk
         const url = new URL(req.url.slice('/assistant'.length), 'https://steady.test')
-        return assistant.handle(req, res, url, input ? JSON.parse(input) : null)
+        const account = assistantTokens.get(token)
+        return assistant.handle(req, res, { account, url, body: input ? JSON.parse(input) : null })
       }
       if (req.method === 'GET') {
         if (req.url.endsWith('/health/ready')) return json(200, { status: 'ready' })
@@ -116,7 +118,7 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
       if (req.url === '/sso/assistant-tokens') {
         if (!tokensByAccess.has(token)) return json(401, {})
         const issued = 'assistant-' + randomUUID()
-        assistantTokens.add(issued)
+        assistantTokens.set(issued, tokensByAccess.get(token).id)
         return json(200, { token: issued, expires_in: 600 })
       }
       let input = ''

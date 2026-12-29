@@ -18,8 +18,9 @@ def chat(serve):
     return serve(model=Script(["Ответ"]).model).chat()
 
 
-def test_only_a_current_token_for_the_assistant_is_accepted(chat, keys):
-    account = str(uuid4())
+def test_only_a_current_token_for_the_assistant_is_accepted(serve, keys):
+    owner = serve(model=Script(["Ответ"]).model).account()
+    account, chat = owner.id, owner.chat()
     refused = {
         "no token": {},
         "an access token of Focus": headers(
@@ -37,11 +38,22 @@ def test_only_a_current_token_for_the_assistant_is_accepted(chat, keys):
         ("GET", "", {}),
         ("GET", f"/replies/{uuid4()}/events", {}),
         ("POST", f"/replies/{uuid4()}/stop", {}),
+        ("DELETE", "", {}),
+    ]
+    of_account = [
+        ("GET", "/access", {}),
+        ("PUT", "/consent", {"json": {"version": "1"}}),
+        ("DELETE", "/consent", {}),
+        ("GET", "/chats", {}),
     ]
     for case, authorization in refused.items():
         chat.authorization = authorization
         for method, path, options in paths:
             response = chat.request(method, path, **options)
+            assert response.status_code == 401, (case, method, path)
+        owner.authorization = authorization
+        for method, path, options in of_account:
+            response = owner.request(method, path, **options)
             assert response.status_code == 401, (case, method, path)
     chat.authorization = headers(keys[0], sub=account)
     assert chat.request("GET").status_code == 404
@@ -107,7 +119,8 @@ def test_without_the_keys_of_sso_the_service_says_so(serve, keys, monkeypatch):
     endpoint = KeyEndpoint([])
     endpoint.available = False
     monkeypatch.setattr(auth, "build_opener", lambda *_: endpoint)
-    assert serve().chat().request("GET").status_code == 503
+    account = serve().account(consents=False)
+    assert account.chat().request("GET").status_code == 503
 
 
 def test_a_retired_key_is_dropped_without_client_traffic(

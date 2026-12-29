@@ -12,15 +12,20 @@ import { mostProposed } from '@steady/task-sync/proposal'
 import { z } from 'zod'
 import {
   decideProposalChannel,
+  deleteChatChannel,
   followReplyChannel,
+  giveConsentChannel,
   hasAssistantChannel,
   keepProposalToldChannel,
   leaveReplyChannel,
+  listChatsChannel,
   openCallsChannel,
+  readAccessChannel,
   readChatChannel,
   replyUpdateChannel,
   startReplyChannel,
   stopReplyChannel,
+  withdrawConsentChannel,
 } from '../../../../ipc'
 import type { Assistant } from './assistant'
 
@@ -103,6 +108,15 @@ export function handleAssistantChannels(
     if (!sender.isDestroyed()) sender.send(replyUpdateChannel, watch, update)
   }
   handle(hasAssistantChannel, () => assistant.isThere)
+  handle(readAccessChannel, (_sender, scope) => assistant.readAccess(scope))
+  handle(giveConsentChannel, (_sender, scope, version) =>
+    assistant.giveConsent(scope, z.string().max(64).parse(version)),
+  )
+  handle(withdrawConsentChannel, (_sender, scope, deleteChats) =>
+    assistant.withdrawConsent(scope, z.boolean().parse(deleteChats)),
+  )
+  handle(listChatsChannel, (_sender, scope) => assistant.listChats(scope))
+  handle(deleteChatChannel, (_sender, scope, chat) => assistant.deleteChat(scope, id.parse(chat)))
   handle(readChatChannel, (_sender, scope, chat) => assistant.readChat(scope, id.parse(chat)))
   handle(startReplyChannel, (sender, scope, ...rest) => {
     const [chat, request, watch] = start.parse(rest)
