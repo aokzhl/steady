@@ -64,16 +64,36 @@ def authenticate(engine: Engine, email: str, password: str) -> Account | None:
     return None
 
 
+def existing_account(email: str) -> uuid.UUID | None:
+    engine = open_database(database_url())
+    try:
+        with Session(engine) as db:
+            return db.scalar(select(Account.id).where(Account.email == email))
+    finally:
+        engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Provision a confirmed Steady account")
     parser.add_argument("email")
     parser.add_argument(
         "--password-stdin", action="store_true", help="Read one password from a pipe"
     )
+    parser.add_argument(
+        "--id",
+        action="store_true",
+        help="Print the id of an existing account and change nothing",
+    )
     args = parser.parse_args()
     email = normalized_email(args.email)
     if "@" not in email or len(email) > 320:
         parser.error("Expected an email address")
+    if args.id:
+        account_id = existing_account(email)
+        if account_id is None:
+            parser.exit(1, "The email has no account\n")
+        print(account_id)
+        return
     password = (
         sys.stdin.readline().rstrip("\r\n")
         if args.password_stdin

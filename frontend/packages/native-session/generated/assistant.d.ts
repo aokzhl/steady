@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Access */
+        get: operations["getAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chats */
+        get: operations["listChats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chats/{chat_id}": {
         parameters: {
             query?: never;
@@ -15,7 +49,11 @@ export interface paths {
         get: operations["getChat"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Chat
+         * @description Delete a chat with everything in it. A reply that is being written ends.
+         */
+        delete: operations["deleteChat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -78,6 +116,30 @@ export interface paths {
          */
         post: operations["stopReply"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give Consent
+         * @description Agree to the text of the given version. From then on the account may send messages.
+         */
+        put: operations["giveConsent"];
+        post?: never;
+        /**
+         * Withdraw Consent
+         * @description Stop sending anything at once, the replies that are being written as well.
+         */
+        delete: operations["withdrawConsent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -266,6 +328,17 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
+        /** Access */
+        Access: {
+            consent: components["schemas"]["ShownConsent"];
+            /**
+             * Consent Given
+             * @description Whether the account has agreed to exactly this text
+             */
+            consent_given: boolean;
+            /** In Beta */
+            in_beta: boolean;
+        };
         /**
          * Answered
          * @description The next message of the person is the answer: an option, or words of their own.
@@ -394,7 +467,7 @@ export interface components {
             first_day?: string | null;
             /**
              * Labels
-             * @description id меток из списка выше. Пусто – любые
+             * @description id меток из <app_data>. Пусто – любые
              * @default []
              */
             labels: string[];
@@ -412,7 +485,7 @@ export interface components {
             last_day?: string | null;
             /**
              * Project
-             * @description id проекта из списка выше; "inbox" – «Входящие», задачи без проекта; для проекта в архиве, которого в списке нет, – его название. null – все проекты
+             * @description id проекта из <app_data>; "inbox" – «Входящие», задачи без проекта; для проекта в архиве, которого там нет, – его название. null – все проекты
              */
             project?: string | null;
             /**
@@ -448,7 +521,7 @@ export interface components {
             found_in_note: boolean;
             /**
              * Id
-             * @description id задачи из результата функции или из открытого на экране, слово в слово. После @ – день или неделя повтора
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
              */
             id: string;
             /**
@@ -512,7 +585,7 @@ export interface components {
             day: string;
             /**
              * Labels
-             * @description id меток из списка выше. Пусто – любые
+             * @description id меток из <app_data>. Пусто – любые
              * @default []
              */
             labels: string[];
@@ -531,7 +604,7 @@ export interface components {
             period: "day" | "week" | "month";
             /**
              * Project
-             * @description id проекта из списка выше; "inbox" – «Входящие», задачи без проекта; для проекта в архиве, которого в списке нет, – его название. null – все проекты
+             * @description id проекта из <app_data>; "inbox" – «Входящие», задачи без проекта; для проекта в архиве, которого там нет, – его название. null – все проекты
              */
             project?: string | null;
             /**
@@ -544,9 +617,17 @@ export interface components {
         GetTask: {
             /**
              * Id
-             * @description id задачи из результата функции или из открытого на экране, слово в слово. После @ – день или неделя повтора
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
              */
             id: string;
+        };
+        /** GivenConsent */
+        GivenConsent: {
+            /**
+             * Version
+             * @description The version the person was shown
+             */
+            version: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -658,6 +739,33 @@ export interface components {
              */
             status: "opened";
         };
+        /** PastChat */
+        PastChat: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Message At
+             * Format: date-time
+             * @description When the person last wrote in it
+             */
+            last_message_at: string;
+            /**
+             * Title
+             * @description The beginning of its first message
+             */
+            title: string;
+        };
+        /** PastChats */
+        PastChats: {
+            /**
+             * Chats
+             * @description The last used first
+             */
+            chats: components["schemas"]["PastChat"][];
+        };
         /** ProposeCreate */
         ProposeCreate: {
             /** Tasks */
@@ -669,7 +777,7 @@ export interface components {
             done: boolean;
             /**
              * Id
-             * @description id задачи из результата функции или из открытого на экране, слово в слово. После @ – день или неделя повтора
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
              */
             id: string;
             /** Title */
@@ -809,6 +917,29 @@ export interface components {
              */
             status: "shown";
         };
+        /**
+         * ShownConsent
+         * @description The text to agree to. A client shows it as it is, under headings of its own.
+         */
+        ShownConsent: {
+            /** Changes */
+            changes: string;
+            /** Purpose */
+            purpose: string;
+            /** Recipients */
+            recipients: string[];
+            /** Recipients Note */
+            recipients_note: string;
+            /** Sent */
+            sent: string;
+            /**
+             * Summary
+             * @description All of it in a line, for the settings
+             */
+            summary: string;
+            /** Version */
+            version: string;
+        };
         /** SubtaskCount */
         SubtaskCount: {
             /** Done */
@@ -898,6 +1029,94 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    listChats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PastChats"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
     getChat: {
         parameters: {
             query?: never;
@@ -917,6 +1136,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Chat"];
                 };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description The account has none */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    deleteChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Missing or invalid access token */
             401: {
@@ -1001,6 +1285,21 @@ export interface operations {
                     };
                 };
             };
+            /** @description The account may not use the model */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @enum {string}
+                         */
+                        detail: "not_in_beta" | "consent_required";
+                    };
+                };
+            };
             /** @description The request does not fit the chat */
             409: {
                 headers: {
@@ -1012,7 +1311,7 @@ export interface operations {
                          * Detail
                          * @enum {string}
                          */
-                        detail: "reply_id_reused" | "reply_in_progress" | "message_already_answered" | "tool_results_not_requested";
+                        detail: "reply_id_reused" | "reply_in_progress" | "message_already_answered" | "tool_results_not_requested" | "chat_deleted";
                     };
                 };
             };
@@ -1188,6 +1487,147 @@ export interface operations {
             };
             /** @description The account has none */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    giveConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GivenConsent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+            /** @description The account is not in the beta */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @constant
+                         */
+                        detail: "not_in_beta";
+                    };
+                };
+            };
+            /** @description Another text is to be agreed to now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Detail
+                         * @constant
+                         */
+                        detail: "consent_changed";
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Identity provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Detail */
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    withdrawConsent: {
+        parameters: {
+            query?: {
+                /** @description Delete all chats as well */
+                delete_chats?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid access token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

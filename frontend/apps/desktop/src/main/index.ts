@@ -41,6 +41,7 @@ import {
 import { noteLink } from '@steady/task-sync/task-note'
 import { isAdjustment, sessionActionLabels } from '@steady/task-sync/time-session'
 import { taskPriorities } from '@steady/task-sync/task-priority'
+import { mostFound, readTaskReference } from '@steady/task-sync/asked-tasks'
 import type {
   BasedOn,
   CalendarGroup,
@@ -57,6 +58,7 @@ import type {
   SpaceRequest,
   SessionAction,
   SessionTool,
+  TaskReference,
   TaskSchedule,
   ViewModule,
   ViewState,
@@ -104,6 +106,7 @@ import {
   setTaskScheduleChannel,
   moveTaskChannel,
   undoTaskMoveChannel,
+  watchReferredChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -434,6 +437,23 @@ function startApplication() {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, details)
     })
   })
+  const references = z
+    .array(
+      z
+        .string()
+        .transform((text) => readTaskReference(text))
+        .pipe(z.custom<TaskReference>(Boolean)),
+    )
+    .max(mostFound)
+  ipcMain.handle(watchReferredChannel, (event, scope: unknown, asked: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([references, z.uuid()]).parse([asked, id])
+    const sender = event.sender
+    spaces.watchReferred(owner, shown, watch, (tasks) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, tasks)
+    })
+  })
   ipcMain.handle(watchSessionChannel, (event, scope: unknown, id: unknown) => {
     assertTrustedSender(event)
     const owner = account.taskOwner(scope)
@@ -632,6 +652,7 @@ function startApplication() {
       } satisfies Record<keyof ReportPlace, z.ZodType>)
       .exactOptional(),
     chat: z.uuid().nullable().exactOptional(),
+    assistant: z.enum(['on', 'off']).nullable().exactOptional(),
   } satisfies Record<keyof ViewState, z.ZodType>)
   ipcMain.handle(saveViewStateChannel, (event, scope: unknown, change: unknown) => {
     assertTrustedSender(event)

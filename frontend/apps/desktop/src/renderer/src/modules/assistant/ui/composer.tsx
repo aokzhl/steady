@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react'
-import { ArrowUp, CircleAlert, Square, WifiOff } from 'lucide-react'
+import { ArrowUp, CircleAlert, Square, WifiOff, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { longestMessage, type AssistantChat, type Blocked } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
@@ -20,6 +20,7 @@ type ComposerProps = {
 /** The field for a message with «Отправить» or «Остановить», and over it why nothing can be sent. */
 export const Composer = observer(function Composer({ ref, chat, onSignIn }: ComposerProps) {
   const { blocked, limit, isReplying } = chat
+  const { shown: seen, hide } = chat.context
   return (
     <div className="assistant-composer">
       {blocked && (
@@ -27,11 +28,7 @@ export const Composer = observer(function Composer({ ref, chat, onSignIn }: Comp
           isOffline={blocked === 'offline'}
           text={blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]}
         >
-          {blocked === 'signIn' && (
-            <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
-              Войти
-            </Button>
-          )}
+          {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
         </Reason>
       )}
       <form
@@ -40,6 +37,21 @@ export const Composer = observer(function Composer({ ref, chat, onSignIn }: Comp
           chat.send()
         }}
       >
+        {seen && (
+          <span className="assistant-seen">
+            <span title={seen.name}>
+              Вижу: {seen.kind === 'task' ? `задача «${seen.name}»` : seen.name}
+            </span>
+            <button
+              type="button"
+              aria-label="Не показывать Ассистенту"
+              title="Не показывать Ассистенту"
+              onClick={hide}
+            >
+              <X aria-hidden />
+            </button>
+          </span>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -83,4 +95,40 @@ const Reason = ({ isOffline, text, children }: ReasonProps) => (
     <span>{text}</span>
     {children}
   </div>
+)
+
+type ReadOnlyBarProps = { chat: AssistantChat; onTurnOn: () => void; onSignIn: () => void }
+
+/** In place of the field while a chat is read without the consent, and over it why the chat does not open. */
+export const ReadOnlyBar = observer(function ReadOnlyBar(props: ReadOnlyBarProps) {
+  const { chat, onTurnOn, onSignIn } = props
+  const { blocked, turns } = chat
+  return (
+    <div className="assistant-composer">
+      {blocked && turns.length === 0 && (
+        <Reason
+          isOffline={blocked === 'offline'}
+          text={
+            blocked === 'signIn'
+              ? 'Сессия завершилась. Войдите снова, чтобы открыть чат.'
+              : 'Чат откроется, когда появится связь с Ассистентом.'
+          }
+        >
+          {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
+        </Reason>
+      )}
+      <div className="assistant-readonly">
+        <span>Ассистент отключён. Чтобы писать, нужно ваше согласие.</span>
+        <Button type="button" variant="secondary" size="sm" onClick={onTurnOn}>
+          Включить…
+        </Button>
+      </div>
+    </div>
+  )
+})
+
+const SignIn = ({ onSignIn }: { onSignIn: () => void }) => (
+  <Button type="button" variant="secondary" size="xs" onClick={onSignIn}>
+    Войти
+  </Button>
 )

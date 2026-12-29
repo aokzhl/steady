@@ -73,6 +73,9 @@ trap stop EXIT
 )
 created=$(compose exec -T -e PYTHONPATH=src sso python -m sso.accounts --password-stdin "$email" <<<"$password" 2>&1) \
   || [[ $created == *'already has an account'* ]] || { echo "$created" >&2; exit 1; }
+# Into the beta, like any account the team lets in. Nobody consents for the user: Steady asks at the first start.
+account=$(compose exec -T -e PYTHONPATH=src sso python -m sso.accounts --id "$email")
+compose exec -T -e PYTHONPATH=src assistant python -m assistant.beta add "$account"
 
 echo
 echo "Вход: $email, пароль $password. Ассистент открывается по ⌘J."

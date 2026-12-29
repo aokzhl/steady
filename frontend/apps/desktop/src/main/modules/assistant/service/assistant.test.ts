@@ -309,3 +309,82 @@ test('functions work with the tasks of the current account alone', async () => {
   await expect(assistant.decide('guest', call, { kind: 'undo' })).rejects.toThrow('в аккаунте')
   expect(opened).not.toHaveBeenCalled()
 })
+
+const consent = {
+  ...{ version: 'v1', purpose: 'Зачем', sent: 'Что', changes: 'Ничего', summary: 'Коротко' },
+}
+const shown = { ...consent, recipients: ['OpenRouter'], recipients_note: 'Кому' }
+
+test.each([
+  [false, false, 'closed'],
+  [false, true, 'closed'],
+  [true, false, 'off'],
+  [true, true, 'on'],
+] as const)('in the beta: %s, consented: %s – it is %s', async (isInBeta, isGiven, state) => {
+  const body = JSON.stringify({ in_beta: isInBeta, consent_given: isGiven, consent: shown })
+  createNetwork([{ body }])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  expect(await assistant.readAccess('scope')).toEqual({
+    kind: 'read',
+    value: {
+      state,
+      consent: {
+        ...shown,
+        recipients: undefined,
+        recipients_note: undefined,
+        recipientsNote: 'Кому',
+      },
+    },
+  })
+})
+
+test('a consent is to a version, and what the service refuses is told by its reason', async () => {
+  const requests = createNetwork([{ status: 409 }, { status: 403 }, { status: 500 }, {}])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  const answers = []
+  for (const version of ['v1', 'v2', 'v3'])
+    answers.push(await assistant.giveConsent('scope', version))
+  expect(answers).toEqual([
+    { kind: 'refused', reason: 'conflict' },
+    { kind: 'refused', reason: 'access' },
+    { kind: 'lost' },
+  ])
+  expect(requests[0]).toMatchObject({ method: 'PUT', body: { version: 'v1' } })
+})
+
+test('the consent is taken back with the chats or without them', async () => {
+  const requests = createNetwork([{ status: 204 }, { status: 204 }])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  for (const deleteChats of [false, true])
+    expect(await assistant.withdrawConsent('scope', deleteChats)).toEqual({
+      kind: 'read',
+      value: null,
+    })
+  expect(requests.map(({ method, path }) => method + ' ' + path)).toEqual([
+    'DELETE /assistant/consent?delete_chats=false',
+    'DELETE /assistant/consent?delete_chats=true',
+  ])
+})
+
+test('the past chats are listed and deleted, and none of them for a scope that is gone', async () => {
+  const past = { id: chat, title: 'Привет', last_message_at: '2026-12-28T10:00:00Z' }
+  const requests = createNetwork([
+    { body: JSON.stringify({ chats: [past] }) },
+    { status: 204 },
+    { status: 404 },
+    { body: JSON.stringify({ chats: [past] }) },
+  ])
+  const account = createAccount()
+  const assistant = createAssistant({ origin, session: account.session, space })
+  expect(await assistant.listChats('scope')).toEqual({
+    kind: 'read',
+    value: [{ id: chat, title: 'Привет', lastMessageAt: past.last_message_at }],
+  })
+  expect(await assistant.deleteChat('scope', chat)).toEqual({ kind: 'read', value: null })
+  expect(await assistant.deleteChat('scope', chat)).toEqual({ kind: 'refused', reason: 'unknown' })
+  expect(requests[1]).toMatchObject({ method: 'DELETE', path: '' })
+  // The answer comes after another account has signed in.
+  const late = assistant.listChats('scope')
+  account.changeTo('other')
+  await expect(late).rejects.toThrow()
+})

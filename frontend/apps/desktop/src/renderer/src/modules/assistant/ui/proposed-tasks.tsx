@@ -17,9 +17,18 @@ import {
 
 const inbox = 'Входящие'
 
+type ProposedTasksProps = {
+  proposal: Proposal
+  /** How the card shows it. */
+  status: Proposal['status']
+}
+
 /** The tasks of a Proposal: to correct while it waits, then what was created, or what was not. */
-export const ProposedTasks = observer(function ProposedTasks({ proposal }: { proposal: Proposal }) {
-  const { status, items, created } = proposal
+export const ProposedTasks = observer(function ProposedTasks({
+  proposal,
+  status,
+}: ProposedTasksProps) {
+  const { items, created } = proposal
   if (status === 'pending')
     return items.map((item, index) => <EditedTask key={index} item={item} />)
   if (status === 'applied')

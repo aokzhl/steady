@@ -14,10 +14,12 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant.access import router as access_router
 from assistant.auth import SigningKeys
 from assistant.chat_model import ChatModel
 from assistant.chats import refuse_over_limit
 from assistant.chats import router as chats_router
+from assistant.consent import CONSENT, ConsentText
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
 from assistant.functions import CLIENT_FUNCTIONS, webhooks
@@ -45,6 +47,7 @@ def create_app(
     model: Model | None = None,
     tools: Sequence[ToolDefinition] = CLIENT_FUNCTIONS,
     limits: Limits | None = None,
+    consent: ConsentText = CONSENT,
 ) -> FastAPI:
     """`tools` are the functions the client carries out: a reply ends on a call of one.
 
@@ -70,6 +73,7 @@ def create_app(
         app.state.signing_keys = keys
         spending = Spending(engine, chat_model, limits)
         app.state.spending = spending
+        app.state.consent = consent
         replies = Replies(engine, agent, spending)
         app.state.replies = replies
 
@@ -100,6 +104,7 @@ def create_app(
         webhooks=webhooks,
     )
 
+    app.include_router(access_router)
     app.include_router(chats_router)
     app.add_exception_handler(LimitReached, refuse_over_limit)
 

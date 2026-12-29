@@ -23,6 +23,8 @@ const eventually = (read) => expect.poll(read, { timeout: 30_000 })
 export async function checkAssistant({ openToday, accountA }) {
   let page = await openToday('online')
   await openAssistant(page)
+  // The stand has let the account into the beta, and the consent is asked of everybody (#335).
+  await panel(page).getByRole('button', { name: 'Разрешить' }).click()
   // The first example of the empty chat.
   await panel(page).getByRole('button', { name: phrase }).click()
   await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled()

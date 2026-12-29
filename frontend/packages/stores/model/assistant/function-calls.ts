@@ -69,6 +69,6 @@ export function hasWordsSinceResults({ parts }: UIMessage): boolean {
 
 /** The function whose call ends the message; null when words end it. */
 export function lastCall({ parts }: UIMessage): Pick<FunctionCall, 'name' | 'input'> | null {
-  const last = parts.findLast((part) => part.type !== 'step-start')
+  const last = parts.filter((part) => part.type !== 'step-start').at(-1)
   return last && isToolUIPart(last) ? { name: getToolName(last), input: last.input } : null
 }

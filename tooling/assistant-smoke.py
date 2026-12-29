@@ -43,15 +43,20 @@ def tokens(suffix=""):
     )
 
 
-access, sync, token_a = tokens()
+focus_token, sync, token_a = tokens()
 token_b = tokens("_B")[-1]
 chat = f"{assistant}/chats/{uuid4()}"
 
-for foreign in (access, sync):
+for foreign in (focus_token, sync):
     call("GET", chat, token=foreign, status=401)
 call("GET", focus + "/account", token=token_a, status=401)
 
+access = json.loads(call("GET", assistant + "/access", token=token_a))
+assert access["in_beta"], access
 asked = {"id": str(uuid4()), "message": {"id": "m1", "text": "Проверка стенда"}}
+call("POST", chat + "/replies", token=token_a, body=asked, status=403)
+agreed = {"version": access["consent"]["version"]}
+call("PUT", assistant + "/consent", token=token_a, body=agreed)
 stream = call("POST", chat + "/replies", token=token_a, body=asked)
 assert stream.rstrip().split("\n\n")[-1].startswith("data: [DONE]"), stream
 events = f"{chat}/replies/{asked['id']}/events"
@@ -62,4 +67,7 @@ assert shown["last_reply"]["status"] == "completed", shown
 assert "Проверка стенда" in shown["messages"][-1]["parts"][-1]["text"], shown
 for hidden in (chat, events):
     call("GET", hidden, token=token_b, status=404)
-print("The Assistant answered on the stand, for its own token and account only.")
+assert json.loads(call("GET", assistant + "/chats", token=token_b)) == {"chats": []}
+call("DELETE", assistant + "/consent?delete_chats=true", token=token_a, status=204)
+call("GET", chat, token=token_a, status=404)
+print("The Assistant answered on the stand after a consent, for its own token and account only.")

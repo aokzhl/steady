@@ -1,4 +1,4 @@
-import { addDays, deviceDayAndTime, monthAndDate } from './calendar-day.ts'
+import { addDays, deviceDay, deviceDayAndTime, monthAndDate } from './calendar-day.ts'
 import { deliveryNote } from './delivery-note.ts'
 import type { SeriesPlace } from './series.ts'
 import type { TaskDelivery, TaskOccurrence } from './task-schema.ts'
@@ -34,6 +34,12 @@ export function dayLabel(day: string | null, today: string): string {
   if (day === today) return 'Сегодня'
   if (day === addDays(today, 1)) return 'Завтра'
   return dayAndMonth(day, today)
+}
+
+/** The day of a moment that has passed, by the clock of the device: «Сегодня», «Вчера», «17 нояб.». */
+export function pastDayLabel(moment: string, today: string): string {
+  const day = deviceDay(moment)
+  return day === addDays(today, -1) ? 'Вчера' : dayLabel(day, today)
 }
 
 /**

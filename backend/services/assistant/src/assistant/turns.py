@@ -15,7 +15,7 @@ from pydantic import (
 from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart, ToolReturnPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import TextUIPart, UIMessage
-from sqlalchemy import Row, delete, exists, select
+from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -30,6 +30,7 @@ from assistant.history import (
     store_messages,
     stored_messages,
 )
+from assistant.past_chats import title_of
 from assistant.replies import Turn, lease_end
 from assistant.spending import Spending
 from assistant.tables import chats, messages, replies
@@ -153,6 +154,7 @@ Conflict = Literal[
     "reply_in_progress",
     "message_already_answered",
     "tool_results_not_requested",
+    "chat_deleted",
 ]
 
 
@@ -172,16 +174,24 @@ async def accept(
 ) -> Row | Turn:
     """Store the request and return the turn to run, or the reply that the same request got before."""
     await db.execute(
-        insert(chats).values(owner_id=owner, id=chat_id).on_conflict_do_nothing()
+        insert(chats)
+        .values(
+            owner_id=owner,
+            id=chat_id,
+            title=title_of(asked.message.text if asked.message else ""),
+        )
+        .on_conflict_do_nothing()
     )
     # Requests of one chat take their turns here.
-    chat_key = (
+    chat_key, deleted_at = (
         await db.execute(
-            select(chats.c.key)
+            select(chats.c.key, chats.c.deleted_at)
             .where(chats.c.owner_id == owner, chats.c.id == chat_id)
             .with_for_update()
         )
-    ).scalar_one()
+    ).one()
+    if deleted_at:
+        raise DoesNotFit("chat_deleted")
     in_chat = select(replies).where(replies.c.chat_key == chat_key)
     earlier = (await db.execute(in_chat.where(replies.c.id == asked.id))).one_or_none()
     if earlier:
@@ -226,6 +236,12 @@ async def accept(
             .returning(replies.c.key)
         )
     ).scalar_one()
+    if message:
+        await db.execute(
+            update(chats)
+            .where(chats.c.key == chat_key)
+            .values(last_message_at=func.now())
+        )
     # Before the reply, so that they stay whatever happens to the reply.
     await store_messages(db, chat_key, reply_key, added)
     shown = shortened([*history, *added])

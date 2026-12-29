@@ -26,6 +26,7 @@ import {
   setTaskScheduleChannel,
   moveTaskChannel,
   undoTaskMoveChannel,
+  watchReferredChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -79,6 +80,11 @@ import {
   leaveGuestChannel,
   importGuestChannel,
   hasAssistantChannel,
+  readAccessChannel,
+  giveConsentChannel,
+  withdrawConsentChannel,
+  listChatsChannel,
+  deleteChatChannel,
   readChatChannel,
   startReplyChannel,
   followReplyChannel,
@@ -157,6 +163,8 @@ const api: DesktopApi = {
   watchSearched: (scope, listener) => watch(watchSearchedChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
+  watchReferred: (scope, references, listener) =>
+    watch(watchReferredChannel, [scope, references], listener),
   renameTask: (scope, task, title, basedOn) =>
     ipcRenderer.invoke(renameTaskChannel, scope, task, title, basedOn),
   setTaskPriority: (scope, task, priority) =>
@@ -184,6 +192,12 @@ const api: DesktopApi = {
   deleteDraft: (scope) => ipcRenderer.invoke(deleteDraftChannel, scope),
   createTaskFromDraft: (scope) => ipcRenderer.invoke(createTaskFromDraftChannel, scope),
   hasAssistant: () => ipcRenderer.invoke(hasAssistantChannel),
+  readAccess: (scope) => ipcRenderer.invoke(readAccessChannel, scope),
+  giveConsent: (scope, version) => ipcRenderer.invoke(giveConsentChannel, scope, version),
+  withdrawConsent: (scope, deleteChats) =>
+    ipcRenderer.invoke(withdrawConsentChannel, scope, deleteChats),
+  listChats: (scope) => ipcRenderer.invoke(listChatsChannel, scope),
+  deleteChat: (scope, chat) => ipcRenderer.invoke(deleteChatChannel, scope, chat),
   readChat: (scope, chat) => ipcRenderer.invoke(readChatChannel, scope, chat),
   startReply: (scope, chat, asked, listener) =>
     watchReply(startReplyChannel, [scope, chat, asked], listener),

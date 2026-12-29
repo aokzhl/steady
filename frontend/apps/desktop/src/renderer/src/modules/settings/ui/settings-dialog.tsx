@@ -10,6 +10,7 @@ import {
   profileLabel,
 } from '@steady/task-sync/profile'
 import { currentAccount } from '@/modules/account'
+import { AssistantSettings } from '@/modules/assistant'
 import { GeneralPlanDialog } from '@/modules/focus'
 import { Button } from '@/shared/ui/button'
 import {
@@ -32,7 +33,7 @@ type SettingsDialogProps = {
   opening: number
 }
 
-/** «Настройки»: the profile of the space, the theme of this Mac, the pomodoro and the account. */
+/** «Настройки»: the profile of the space, the theme of this Mac, the pomodoro, the Assistant and the account. */
 export const SettingsDialog = observer(function SettingsDialog(props: SettingsDialogProps) {
   return settings.shown && <OpenedSettings {...props} />
 })
@@ -84,7 +85,7 @@ const OpenedSettings = observer(function OpenedSettings({ stores, opening }: Set
       >
         <DialogTitle>Настройки</DialogTitle>
         <DialogDescription className="sr-only">
-          Профиль, внешний вид, помодоро и аккаунт
+          Профиль, внешний вид, помодоро, Ассистент и аккаунт
         </DialogDescription>
         <form
           id={id}
@@ -153,6 +154,7 @@ const OpenedSettings = observer(function OpenedSettings({ stores, opening }: Set
               </p>
             )}
           </section>
+          <AssistantSettings isGuest={isGuest} onLeave={(next) => void leave(next)} />
           <section aria-labelledby={id + 'account'}>
             <h3 id={id + 'account'}>Аккаунт</h3>
             <div className="settings-line">

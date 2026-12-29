@@ -12,7 +12,7 @@ vi.mock('../../tasks/api/powersync-worker', () => ({
   openPowerSyncWorker: (...args: ConstructorParameters<typeof Worker>) => new Worker(...args),
 }))
 
-import { createTaskSpaces } from '../../tasks/service/task-spaces'
+import { createTaskSpaces } from '../../tasks'
 import { openCall } from './functions'
 
 // The functions that read, over a file of an account as the app opens it.
@@ -157,7 +157,9 @@ test('the report has the numbers of «Отчёт», with a card for a period tha
 
   const task = await space.createTask({ title: 'Макет', day: today })
   await space.startSession({ tool: 'stopwatch', occurrence: task.id })
-  await new Promise((resolve) => setTimeout(resolve, 1100))
+  // The report counts whole seconds.
+  const begun = Date.now()
+  await expect.poll(() => Date.now() - begun, { timeout: 3000 }).toBeGreaterThan(1050)
   await space.setCompleted(task.id, true)
   const asked = { period: 'week', day: today } as const
   const report = await new Promise<{ seconds: number }>((resolve, reject) => {

@@ -17,6 +17,7 @@ import {
   emptyReport,
   markLabel,
   reportDays,
+  reportDaysTitle,
   reportRangeLabel,
   sessionLabel,
   sessionRestLabel,
@@ -613,4 +614,14 @@ test('a result of another device whose task is not here keeps its last title', a
     const { groups } = await watched(tasks)
     expect(groups.tasks).toMatchObject([{ title: 'Макет', seconds: 600 }])
   }
+})
+
+test('a title names the days of a report once', () => {
+  const title = (from: string, through: string) => reportDaysTitle(from, through, '2026-11-20')
+  expect(title('2026-11-16', '2026-11-20')).toBe('16–20 ноября')
+  expect(title('2026-11-20', '2026-11-20')).toBe('20 ноября')
+  expect(title('2026-11-30', '2026-12-06')).toBe('30 ноября – 6 декабря')
+  expect(title('2026-12-28', '2027-01-03')).toBe('28 декабря – 3 января 2027')
+  expect(title('2025-11-03', '2025-11-09')).toBe('3–9 ноября 2025')
+  expect(title('2025-09-29', '2025-10-05')).toBe('29 сентября – 5 октября 2025')
 })

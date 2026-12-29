@@ -1,179 +1,23 @@
-import { readFileSync } from 'node:fs'
 import { observable, when } from 'mobx'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { ProposalResult, ProposalState, ProposedTask } from '@steady/task-sync'
 import {
   AssistantChat,
   SeenContext,
-  type AskedReply,
   type AskedScreen,
-  type AssistantApi,
-  type ChatReading,
   type FunctionCall,
-  type OpenedCall,
-  type ReplyUpdate,
   type Seen,
   type StoredChat,
 } from './assistant.ts'
-
-type Recording = {
-  asked: string
-  waits_after: number
-  events: unknown[]
-  chat: { messages: StoredChat['messages']; last_reply: StoredChat['lastReply'] }
-}
-
-/** What the service itself has sent: its tests write these files. */
-function recording(
-  name: string,
-  reply = '{reply}',
-  message = 'message',
-  answer = '{answer}',
-): Recording {
-  const file = new URL(`../../../contracts/assistant-streams/${name}.json`, import.meta.url)
-  const text = readFileSync(file, 'utf8')
-    .replaceAll('{reply}', reply)
-    .replaceAll('{answer}', answer)
-  return JSON.parse(text.replaceAll('"id": "message"', `"id": ${JSON.stringify(message)}`))
-}
-
-type Decision = ProposalState & { id: string }
-/** What the recorded calls always have. */
-type Named = Pick<ProposedTask, 'title' | 'day' | 'project'>
-
-/** The functions of a device: it keeps what was decided, as the file of the account does, also over a restart. */
-function createFunctions() {
-  const decisions = new Map<string, Decision>()
-  /** What the functions that read and ask give, by their names. */
-  const readings = new Map<string, (call: FunctionCall) => OpenedCall>()
-  const heard: string[] = []
-  let isBroken = false
-  let writing = Promise.resolve()
-  const waiting = { result: null, version: 0, isTold: true }
-  const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
-    openCalls: vi.fn(async (calls: readonly FunctionCall[]) =>
-      calls.map((each): OpenedCall => {
-        const { call, name, input, output } = each
-        const reading = readings.get(name)
-        if (reading) return reading(each)
-        const { tasks } = input as { tasks?: (Partial<ProposedTask> & Named)[] }
-        if (name !== 'propose_create' || !tasks)
-          return {
-            kind: 'answered',
-            result:
-              output !== undefined ? null : tasks ? { call, output: 1 } : { call, error: 'no' },
-          }
-        const kept = decisions.get(call)
-        const told = { result: (output ?? null) as ProposalResult | null, version: 0, isTold: true }
-        const change = {
-          ...{ kind: 'create' as const },
-          tasks: tasks.map((task) => ({
-            ...{ time: null, labels: [], repeat: null, subtasks: [], ...task },
-          })),
-        }
-        return { kind: 'proposed', change, state: kept && !kept.isTold ? kept : told }
-      }),
-    ),
-    async decide({ call }, decision) {
-      await writing
-      if (isBroken) throw new Error('disk')
-      const { version } = decisions.get(call) ?? waiting
-      const result: ProposalResult | null =
-        decision.kind === 'undo'
-          ? null
-          : decision.kind === 'decline'
-            ? { status: 'cancelled', closed_by_message: decision.byMessage }
-            : {
-                status: 'applied',
-                tasks: decision.change.tasks.map(({ index, ...task }) => ({
-                  ...{ ...task, id: 'task-' + index, subtasks: [] },
-                })),
-              }
-      const state = { id: call, result, version: version + 1, isTold: false }
-      decisions.set(call, state)
-      return { state }
-    },
-    async keepTold({ call }, version) {
-      heard.push(`${call}/${version}`)
-      const kept = decisions.get(call)
-      if (kept?.version === version) kept.isTold = true
-    },
-  }
-  return {
-    ...{ api, heard, decisions, readings },
-    breaks: (broken: boolean) => void (isBroken = broken),
-    /** Holds the decisions back until the returned function. */
-    holds() {
-      let release = () => {}
-      writing = new Promise((resolve) => (release = resolve))
-      return release
-    },
-  }
-}
-
-/** A service whose connections the test opens, cuts and feeds with recorded events. */
-function createService() {
-  type Connection = {
-    chat: string
-    /** The request that opened it; null for one that goes on with `reply` after a number. */
-    asked: AskedReply | null
-    reply: string
-    after: number
-    send: (update: ReplyUpdate) => void
-    isOpen: boolean
-  }
-  const connections: Connection[] = []
-  const stopped: string[] = []
-  let stored: ChatReading = { kind: 'read', chat: null }
-  let canStop = true
-  let tellOnline: (isOnline: boolean) => void = () => {}
-  const connect = (more: Pick<Connection, 'chat' | 'asked' | 'reply' | 'after' | 'send'>) => {
-    const connection = { ...more, isOpen: true }
-    connections.push(connection)
-    return () => void (connection.isOpen = false)
-  }
-  const functions = createFunctions()
-  const api: AssistantApi = {
-    ...functions.api,
-    readChat: vi.fn(async () => stored),
-    startReply: (chat, asked, send) => connect({ chat, asked, reply: asked.id, after: 0, send }),
-    followReply: (chat, reply, after, send) => connect({ chat, asked: null, reply, after, send }),
-    async stopReply(_chat, reply) {
-      stopped.push(reply)
-      return canStop
-    },
-    watchTasks: () => () => {},
-    watchOnline(listener) {
-      tellOnline = listener
-      listener(true)
-      return () => {}
-    },
-  }
-  const last = () => connections.at(-1)!
-  return {
-    ...{ api, connections, stopped, last, functions },
-    stores: (chat: ChatReading) => void (stored = chat),
-    refusesStop: (refuses: boolean) => void (canStop = !refuses),
-    goOnline: (isOnline: boolean) => tellOnline(isOnline),
-    /** Sends the events of a recorded reply with the numbers `from` to `to`, both included. */
-    play(name: string, from: number, to = Infinity, answer?: string) {
-      const connection = last()
-      recording(name, connection.reply, 'message', answer).events.forEach((event, index) => {
-        if (index + 1 < from || index + 1 > to) return
-        const data = typeof event === 'string' ? event : JSON.stringify(event)
-        connection.send({ kind: 'event', number: index + 1, data })
-      })
-    },
-  }
-}
+import { createService, recording } from './tooling/fake-assistant.ts'
 
 function createChat(service: ReturnType<typeof createService>, chat: string | null = null) {
   let ids = 0
-  const remembered: string[] = []
+  const remembered: (string | null)[] = []
   const screens: AskedScreen[] = []
   const place = observable({ seen: null as Seen | null })
   const store = new AssistantChat({
     ...{ api: service.api, chat, newId: () => `id-${++ids}` },
+    ...{ isAllowed: () => true, onDenied: () => {} },
     context: new SeenContext(() => place.seen),
     openScreen: (screen) => void screens.push(screen),
     remember: (id) => void remembered.push(id),

@@ -278,10 +278,8 @@ describe('an occurrence by its name', () => {
     const none = [`${gym.taskId}@2026-12-20`, `${gym.taskId}@week-${monday}`, randomUUID()]
     expect(await read(tasks, ...none)).toEqual([null, null, null])
     // The day it was moved to is not the one it is of.
-    const [moved] = (await tasks.readTasks([readTaskReference(`${gym.taskId}@${today}`)!])) as [
-      { item: { id: string } },
-    ]
-    await tasks.setSchedule(moved.item.id, { day: sunday, plannedTime: null })
+    const [moved] = await tasks.readTasks([readTaskReference(`${gym.taskId}@${today}`)!])
+    await tasks.setSchedule(moved!.item.id, { day: sunday, plannedTime: null })
     expect(await read(tasks, `${gym.taskId}@${today}`)).toEqual([['Зал', sunday, 'open', null]])
   })
 

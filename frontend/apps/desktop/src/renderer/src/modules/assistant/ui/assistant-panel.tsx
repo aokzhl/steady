@@ -1,12 +1,14 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { X } from 'lucide-react'
+import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react'
+import { History, Plus, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { AssistantChat } from '@steady/stores/assistant'
+import type { Assistant } from '@steady/stores/assistant'
 import { PanelTabs, usePlaceMotion, useSidePanel, type SidePanel } from '@/modules/side-panel'
 import { moving } from '@/shared/lib/motion'
 import { Button } from '@/shared/ui/button'
-import { useChat } from '../model/chat-context'
-import { Composer } from './composer'
+import { useAssistant } from '../model/assistant-context'
+import { Composer, ReadOnlyBar } from './composer'
+import { Consent } from './consent'
+import { PastChats } from './past-chats'
 import { Talk } from './talk'
 
 const slides = moving({
@@ -27,24 +29,35 @@ type AssistantPanelProps = {
  */
 export const AssistantPanel = observer(function AssistantPanel(props: AssistantPanelProps) {
   const panel = useSidePanel()
-  const chat = useChat()
-  const isOpen = Boolean(chat && panel?.isAssistantOpen)
+  const { assistant } = useAssistant()
+  const isOpen = Boolean(assistant?.isThere && panel?.isAssistantOpen)
+  const isClosed = assistant?.access === 'closed'
+  useEffect(() => {
+    // The account has left the beta while it was open.
+    if (isClosed) panel?.closeAssistant()
+  }, [isClosed, panel])
   const place = usePlaceMotion(isOpen)
   return (
     <div ref={place} className="assistant-place">
-      {isOpen && chat && panel && <ChatPanel {...props} chat={chat} panel={panel} />}
+      {isOpen && assistant && panel && <OpenPanel {...props} assistant={assistant} panel={panel} />}
     </div>
   )
 })
 
-const ChatPanel = observer(function ChatPanel({
-  chat,
+const OpenPanel = observer(function OpenPanel({
+  assistant,
   panel,
   onSignIn,
   focusBack,
-}: AssistantPanelProps & { chat: AssistantChat; panel: SidePanel }) {
+}: AssistantPanelProps & { assistant: Assistant; panel: SidePanel }) {
+  const { chat, isListShown, asksConsent } = assistant
   const { isAssistantShown, focusRequest } = panel
+  const sheet = useRef<HTMLElement | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const place = useCallback((element: HTMLElement | null) => {
+    sheet.current = element
+    return slides(element)
+  }, [])
   /** Where the focus was before the panel took it, and how to give it back. */
   const before = useRef<Element | null>(null)
   const back = useRef(focusBack)
@@ -53,9 +66,15 @@ const ChatPanel = observer(function ChatPanel({
   })
   useEffect(() => void chat.open(), [chat])
   useEffect(() => {
+    // Another device or the team may have changed the access.
+    void assistant.refresh()
+    return () => assistant.showList(false)
+  }, [assistant])
+  useEffect(() => {
     before.current ??= document.activeElement
-    field.current?.focus({ preventScroll: true })
-  }, [focusRequest])
+    // The list leaves the focus at its button. A question never gives it to «Разрешить».
+    if (!isListShown) (field.current ?? sheet.current)?.focus({ preventScroll: true })
+  }, [focusRequest, chat, isListShown, asksConsent])
   // Closed: only the focus that goes away with it is given back.
   useEffect(
     () => () => {
@@ -76,7 +95,8 @@ const ChatPanel = observer(function ChatPanel({
   }
   return (
     <aside
-      ref={slides}
+      ref={place}
+      tabIndex={-1}
       aria-label="Ассистент"
       className="assistant-sheet"
       data-behind={!isAssistantShown || undefined}
@@ -84,18 +104,53 @@ const ChatPanel = observer(function ChatPanel({
     >
       <header className="assistant-head">
         <PanelTabs panel={panel} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Закрыть Ассистента"
-          onClick={panel.closeAssistant}
-        >
-          <X />
-        </Button>
+        <div className="assistant-head-actions">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Прошлые чаты"
+            title="Прошлые чаты"
+            aria-pressed={isListShown}
+            onClick={() => assistant.showList(!isListShown)}
+          >
+            <History />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Новый чат"
+            title="Новый чат"
+            onClick={() => assistant.newChat()}
+          >
+            <Plus />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Закрыть Ассистента"
+            onClick={panel.closeAssistant}
+          >
+            <X />
+          </Button>
+        </div>
       </header>
-      <Talk chat={chat} />
-      <Composer ref={field} chat={chat} onSignIn={onSignIn} />
+      {isListShown ? (
+        <PastChats assistant={assistant} />
+      ) : asksConsent ? (
+        <Consent assistant={assistant} onLater={panel.closeAssistant} onSignIn={onSignIn} />
+      ) : (
+        <>
+          <Talk chat={chat} />
+          {chat.isReadOnly ? (
+            <ReadOnlyBar chat={chat} onTurnOn={() => assistant.askConsent()} onSignIn={onSignIn} />
+          ) : (
+            <Composer ref={field} chat={chat} onSignIn={onSignIn} />
+          )}
+        </>
+      )}
     </aside>
   )
 })

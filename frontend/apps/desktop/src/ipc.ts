@@ -1,9 +1,12 @@
 import type { Account, Credentials } from '@steady/native-session'
 import type {
+  Access,
+  Answered,
   AskedReply,
   ChatReading,
   FunctionCall,
   OpenedCall,
+  PastChat,
   ProposalDecision,
   ReplyUpdate,
 } from '@steady/stores/assistant-api'
@@ -28,6 +31,7 @@ import type {
   SpaceSnapshot,
   TaskSearch,
   TaskLabel,
+  TaskListItem,
   TaskOccurrence,
   TaskPriority,
   TaskProject,
@@ -121,6 +125,7 @@ export const searchTasksChannel = 'tasks:search'
 export const watchSearchedChannel = 'tasks:watchSearched'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
+export const watchReferredChannel = 'tasks:watchReferred'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
@@ -171,6 +176,11 @@ export const sendNowChannel = 'focus:sendNow'
 export const unsentTaskChangesChannel = 'account:unsentTaskChanges'
 // The chat with the Assistant of the account of a scope. A guest has none.
 export const hasAssistantChannel = 'assistant:has'
+export const readAccessChannel = 'assistant:readAccess'
+export const giveConsentChannel = 'assistant:giveConsent'
+export const withdrawConsentChannel = 'assistant:withdrawConsent'
+export const listChatsChannel = 'assistant:listChats'
+export const deleteChatChannel = 'assistant:deleteChat'
 export const readChatChannel = 'assistant:readChat'
 export const startReplyChannel = 'assistant:startReply'
 export const followReplyChannel = 'assistant:followReply'
@@ -239,6 +249,12 @@ export interface DesktopApi {
     scope: string,
     occurrence: string,
     listener: (details: TaskDetails | null) => void,
+  ): () => void
+  /** Watches tasks by their references for a card of the Assistant, see `AssistantApi.watchTasks`. */
+  watchReferred(
+    scope: string,
+    references: readonly string[],
+    listener: (tasks: (TaskListItem | null)[] | null) => void,
   ): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after
@@ -436,6 +452,16 @@ export interface DesktopApi {
   createTaskFromDraft(scope: string): Promise<TaskOccurrence>
   /** Whether this build knows where the Assistant is. */
   hasAssistant(): Promise<boolean>
+  /** Whether the account of `scope` is in the beta and has consented, with the text to consent to. */
+  readAccess(scope: string): Promise<Answered<Access>>
+  /** Consents to the text of the version that was shown. */
+  giveConsent(scope: string, version: string): Promise<Answered<Access>>
+  /** Takes the consent back: nothing is sent from then on. Deletes all chats if asked to. */
+  withdrawConsent(scope: string, deleteChats: boolean): Promise<Answered<null>>
+  /** The chats of the account, the last used first. */
+  listChats(scope: string): Promise<Answered<PastChat[]>>
+  /** Deletes a chat for all devices. */
+  deleteChat(scope: string, chat: string): Promise<Answered<null>>
   /** Reads a chat of the account of `scope` as the service keeps it. */
   readChat(scope: string, chat: string): Promise<ChatReading>
   /**

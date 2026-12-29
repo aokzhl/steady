@@ -1,5 +1,13 @@
 import { AbstractChat, type ChatInit, type ChatTransport, type UIMessage } from 'ai/ui'
-import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
+import {
+  action,
+  computed,
+  makeObservable,
+  observable,
+  observableRef,
+  reaction,
+  runInAction,
+} from 'mobx'
 import {
   mostResults,
   type AskedReply,
@@ -32,8 +40,14 @@ type AssistantChatProps = {
   chat: string | null
   /** What was typed before in another sign-in of the same account. */
   draft?: string
-  /** Keeps the id of the open chat for the next start. */
-  remember: (chat: string) => void
+  /** What was used up when the account left another chat. */
+  limit?: Limit | null
+  /** Whether the account may send anything to the Assistant; without it the chat can only be read. */
+  isAllowed: () => boolean
+  /** The service has refused a request, because the account may not send any. */
+  onDenied: () => void
+  /** Keeps the id of the open chat for the next start; null when the service does not have it any more. */
+  remember: (chat: string | null) => void
   /** What the user has open, for the messages. */
   context: SeenContext
   /** Opens a screen the user has asked for. */
@@ -88,6 +102,8 @@ export class AssistantChat {
   private limitTimer: ReturnType<typeof setTimeout> | undefined
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
+  /** The message that was sent and that the service has not taken yet. */
+  private unsent: string | null = null
   /** The functions the last reply has called are carried out, or the open cards are closed. */
   private isSettling = false
   private readonly calls: OpenedCalls
@@ -99,7 +115,8 @@ export class AssistantChat {
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
   private readonly endings = observable.map<string, ReplyEnding>()
-  private id: string | null
+  /** The id of the chat; null until its first message. */
+  id: string | null
   private readonly messages = new ChatMessages()
   private readonly assembler: Assembler
   private readonly props: AssistantChatProps
@@ -137,7 +154,8 @@ export class AssistantChat {
     >(this, {
       ...{ draft: observable, reading: observable, isOnline: observable },
       ...{ isSignInNeeded: observable, isStopping: observable, feed: observableRef },
-      ...{ isSettling: observable, limit: observableRef },
+      ...{ isSettling: observable, limit: observableRef, id: observable },
+      isReadOnly: computed,
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
       ...{ calling: computed, isCarryingOut: computed },
       ...{
@@ -218,17 +236,22 @@ export class AssistantChat {
     if (this.limit) return 'limit'
     return this.reading === 'lost' ? 'unreachable' : null
   }
+  /** Whether nothing in it may be sent or applied. */
+  get isReadOnly() {
+    return !this.props.isAllowed()
+  }
   /** Whether a message can be sent, if there is one. */
   get isReady() {
     return this.canAsk && !this.isSettling
   }
   private get canAsk() {
-    return this.blocked === null && this.reading === 'read' && !this.isReplying
+    return !this.isReadOnly && this.blocked === null && this.reading === 'read' && !this.isReplying
   }
   /** Whether the results of functions can be sent: they are no messages, so the limit of the day is not theirs. */
   private get canAnswer() {
     const isOfDay = this.blocked === 'limit' && this.limit?.of === 'day'
-    return (this.blocked === null || isOfDay) && this.reading === 'read' && !this.isReplying
+    if (this.isReadOnly || (this.blocked !== null && !isOfDay)) return false
+    return this.reading === 'read' && !this.isReplying
   }
   get canSend() {
     return this.isReady && this.draft.trim() !== ''
@@ -237,6 +260,11 @@ export class AssistantChat {
   /** Follows the network until the returned stop, which leaves the reply to the service. */
   start() {
     this.isEnded = false
+    if (this.props.limit) runInAction(() => this.keepLimit(this.props.limit!))
+    // What was decided before the consent waits to be told.
+    const unfollow = reaction(this.props.isAllowed, (isAllowed) => {
+      if (isAllowed) void this.settle()
+    })
     const unwatch = this.props.api.watchOnline((isOnline) => {
       runInAction(() => (this.isOnline = isOnline))
       if (!isOnline) return
@@ -247,6 +275,9 @@ export class AssistantChat {
     })
     return () => {
       this.isEnded = true
+      // The service may never have got it.
+      if (this.unsent !== null) this.putBack(this.unsent)
+      unfollow()
       unwatch()
       this.retryReading.cancel()
       this.retryStop.cancel()
@@ -270,6 +301,7 @@ export class AssistantChat {
     const message = (text ?? this.draft).trim()
     if (!this.isReady || message === '') return
     if (text === undefined) this.type('')
+    this.unsent = message
     const undecided = this.calls.proposals.filter(({ isOpen }) => isOpen)
     if (undecided.length === 0) return this.ask(message)
     // The model must not count on a decision nobody has made: the message closes the open cards.
@@ -281,8 +313,9 @@ export class AssistantChat {
   }
   private ask(text: string) {
     if (this.id === null) {
-      this.id = this.props.newId()
-      this.props.remember(this.id)
+      const id = this.props.newId()
+      runInAction(() => (this.id = id))
+      this.props.remember(id)
     }
     const id = this.props.newId()
     this.seen = this.context.shown
@@ -424,6 +457,7 @@ export class AssistantChat {
       ...{ api, chat: this.id!, reply, asked },
       onChange: () => {
         this.askToStop()
+        if (feed.isTaken) this.unsent = null
         if (!feed.hasBegun) return
         for (const { proposal, version } of told.splice(0)) void proposal.wasHeard(version)
       },
@@ -455,8 +489,10 @@ export class AssistantChat {
       return void this.read(feed.isOfMessage ? asked : undefined)
     }
     const reason = error instanceof ReplyRefused ? error.reason : null
+    // Told first: what is read now must not ask again.
+    if (reason === 'access') this.props.onDenied()
     // The service knows more about the chat than this device.
-    if (reason === 'conflict' || reason === 'gone' || reason === 'unknown')
+    if (reason === 'access' || reason === 'conflict' || reason === 'gone' || reason === 'unknown')
       return void this.read(feed.isOfMessage ? asked : undefined)
     this.isSignInNeeded = reason === 'signIn'
     // The next sign-in opens the chat anew, without a message the service has not got.
@@ -502,8 +538,13 @@ export class AssistantChat {
   /** Puts a message the service has no place for back into the field, before what is typed since. */
   private takeBack(asked: UIMessage) {
     this.messages.messages = this.messages.messages.filter(({ id }) => id !== asked.id)
-    this.draft = [textOf(asked), this.draft].filter((text) => text !== '').join('\n')
+    this.putBack(textOf(asked))
     for (const proposal of this.calls.proposals) proposal.reopen()
+  }
+
+  private putBack(message: string) {
+    this.unsent = null
+    this.type([message, this.draft].filter((text) => text !== '').join('\n'))
   }
 
   private show(chat: StoredChat | null, asked?: UIMessage) {
@@ -515,7 +556,12 @@ export class AssistantChat {
     const last = messages.at(-1)
     this.calls.forget(last?.role === 'assistant' ? callsOf(last).open : [])
     if (asked && !messages.some(({ id }) => id === asked.id)) this.takeBack(asked)
-    if (!chat) return
+    this.unsent = null
+    if (!chat) {
+      // It was deleted, perhaps on another device: the next message begins a chat of its own.
+      this.id = null
+      return this.props.remember(null)
+    }
     const { id, status } = chat.lastReply
     const answered = lastAsked(messages)
     if (answered && (status === 'stopped' || status === 'interrupted'))

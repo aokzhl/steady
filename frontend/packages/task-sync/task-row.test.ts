@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import {
   completionLabel,
   dayLabel,
+  pastDayLabel,
   isOverdue,
   formatPlannedTime,
   minutesOfDay,
@@ -162,4 +163,13 @@ test('a phone row label carries its state for Maestro', () => {
   expect(
     phoneCompletionLabel({ title: 'A', completed: true, delivery: { state: 'pending' } }),
   ).toBe('A, выполнено, Ожидает отправки')
+})
+
+test('a moment that has passed is told by the day of the device', () => {
+  const noonOf = (day: string) => new Date(day + 'T12:00:00').toISOString()
+  expect(
+    ['2026-12-29', '2026-12-28', '2026-12-17', '2025-12-28'].map((day) =>
+      pastDayLabel(noonOf(day), '2026-12-29'),
+    ),
+  ).toEqual(['Сегодня', 'Вчера', '17 дек.', '28 дек. 2025'])
 })

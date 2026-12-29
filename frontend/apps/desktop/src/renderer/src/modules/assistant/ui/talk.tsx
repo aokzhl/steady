@@ -3,8 +3,12 @@ import { CircleAlert, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
+import { functionWords } from '../model/function-words'
+import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
+import { ShownReport } from './shown-report'
+import { ShownTasks } from './shown-tasks'
 
 /** While it writes, the words tell so themselves. */
 const activities: Record<Activity, string | null> = {
@@ -26,7 +30,7 @@ const nearEnd = 48
 
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
 export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
-  const { turns, activity, isEmpty, blocked } = chat
+  const { turns, activity, isEmpty, blocked, isReadOnly } = chat
   const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
   const asked = turns.at(-1)?.asked.id
@@ -38,7 +42,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
     const { current } = region
     if (current && follows.current) current.scrollTop = current.scrollHeight
   })
-  const doing = activity && activities[activity]
+  const doing = activity && (functionWords(chat.calling) ?? activities[activity])
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
     <section
@@ -55,9 +59,9 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
         <TurnView
           key={turn.asked.id}
           {...turn}
-          proposal={chat.proposal}
-          onRetry={index === turns.length - 1 ? chat.retry : null}
-          canRetry={chat.isReady}
+          chat={chat}
+          isLast={index === turns.length - 1}
+          onRetry={index === turns.length - 1 && !isReadOnly ? chat.retry : null}
         />
       ))}
       {(doing || isOpening) && (
@@ -86,12 +90,17 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
 )
 
 type TurnViewProps = Turn & {
-  /** The card of a call in a message. */
-  proposal: AssistantChat['proposal']
+  chat: AssistantChat
+  isLast: boolean
   /** Null for any turn but the last one. */
   onRetry: (() => void) | null
-  canRetry: boolean
 }
+
+const wordsBefore = ({ parts }: NonNullable<Turn['answer']>, index: number) =>
+  parts
+    .slice(0, index)
+    .map((part) => (part.type === 'text' ? part.text : ''))
+    .join('')
 
 /** A message with the answer to it. Only the turn that is written now is drawn with each word. */
 const TurnView = observer(function TurnView({
@@ -99,10 +108,13 @@ const TurnView = observer(function TurnView({
   answer,
   ending,
   isApplied,
-  proposal,
+  chat,
+  isLast,
   onRetry,
-  canRetry,
 }: TurnViewProps) {
+  const { isReadOnly } = chat
+  // Only the last turn waits for anything: the others are not drawn again as the chat goes on.
+  const canRetry = isLast && chat.isReady
   return (
     <article>
       <div className="assistant-asked">
@@ -111,8 +123,25 @@ const TurnView = observer(function TurnView({
       {answer?.parts.map((part, index) => {
         if (part.type === 'text')
           return part.text !== '' && <ReplyText key={index} text={part.text} />
-        const card = 'toolCallId' in part ? proposal(answer.id, part.toolCallId) : null
-        return card && <ProposalCard key={card.call.call} proposal={card} />
+        if (!('toolCallId' in part)) return null
+        const { toolCallId: call } = part
+        const proposal = chat.proposal(answer.id, call)
+        if (proposal) return <ProposalCard key={call} proposal={proposal} isReadOnly={isReadOnly} />
+        const shown = chat.shown(answer.id, call)
+        if (shown?.kind === 'tasks')
+          return <ShownTasks key={call} shown={shown} watchTasks={chat.watchTasks} />
+        if (shown?.kind === 'report') return <ShownReport key={call} report={shown.report} />
+        return (
+          shown && (
+            <Choices
+              key={call}
+              asked={shown}
+              before={wordsBefore(answer, index)}
+              onChoose={isLast && !isReadOnly ? chat.send : null}
+              isReady={chat.isReady}
+            />
+          )
+        )
       })}
       {ending === 'stopped' && (
         <p className="assistant-muted">

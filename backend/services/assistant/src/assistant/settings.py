@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr
@@ -57,11 +56,6 @@ def limits_from(environ: Mapping[str, str]) -> Limits:
     )
 
 
-def _is_on_this_machine(issuer: str | None) -> bool:
-    host = urlsplit(issuer or "").hostname or ""
-    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".test")
-
-
 def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
     """The model that `ASSISTANT_CHAT_MODEL` names, by its id in OpenRouter; without one, the scripted model."""
     name = environ.get("ASSISTANT_CHAT_MODEL")
@@ -70,11 +64,6 @@ def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
     key = environ.get("ASSISTANT_OPENROUTER_API_KEY")
     if not key:
         raise ValueError("ASSISTANT_CHAT_MODEL requires ASSISTANT_OPENROUTER_API_KEY")
-    # Nobody is asked for consent yet, and anyone with an account gets in. #335 brings both and drops this.
-    if not _is_on_this_machine(environ.get("ASSISTANT_ISSUER")):
-        raise ValueError(
-            "ASSISTANT_CHAT_MODEL requires an ASSISTANT_ISSUER on this machine until there is consent (#335)"
-        )
     return openrouter_model(
         name,
         SecretStr(key),

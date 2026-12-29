@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from '@steady/native-session/assistant'
-import type { AskedReply, Limit, StoredChat } from '@steady/stores/assistant-api'
+import type { Access, AskedReply, Limit, PastChat, StoredChat } from '@steady/stores/assistant-api'
 import { createParser } from 'eventsource-parser'
 import { z } from 'zod'
 
@@ -19,6 +19,18 @@ const storedChat = z.object({
   }),
 })
 
+const access = z.object({
+  in_beta: z.boolean(),
+  consent_given: z.boolean(),
+  consent: z.object({
+    ...{ version: z.string(), purpose: z.string(), sent: z.string() },
+    ...{ recipients_note: z.string(), changes: z.string(), summary: z.string() },
+  }),
+})
+const pastChats = z.object({
+  chats: z.array(z.object({ id: z.uuid(), title: z.string(), last_message_at: z.iso.datetime() })),
+})
+
 const usedUp = z.object({
   detail: z.enum(['daily_messages', 'monthly_budget']),
   answers_again_at: z.iso.datetime(),
@@ -35,7 +47,68 @@ export function createAssistantHttp(baseUrl: string) {
     fetch: (request) => fetch(request),
   })
   const authorized = (token: string) => ({ Authorization: 'Bearer ' + token })
+  const accessOf = (response: Response, data: unknown): Answer<Access> => {
+    if (!response.ok) return { refused: response.status }
+    const parsed = access.safeParse(data)
+    if (!parsed.success) return { refused: 'unreadable' }
+    const { in_beta: isInBeta, consent_given: isGiven, consent } = parsed.data
+    const { recipients_note: recipientsNote, ...text } = consent
+    return {
+      data: {
+        state: !isInBeta ? 'closed' : isGiven ? 'on' : 'off',
+        consent: { ...text, recipientsNote },
+      },
+    }
+  }
+  /** Of a request with nothing to read in its answer. */
+  const doneOf = (response: Response): Answer<null> =>
+    response.ok ? { data: null } : { refused: response.status }
   return {
+    async readAccess(token: string) {
+      const { data, response } = await http.GET('/access', {
+        headers: authorized(token),
+        signal: AbortSignal.timeout(20_000),
+      })
+      return accessOf(response, data)
+    },
+    async giveConsent(token: string, version: string) {
+      const { data, response } = await http.PUT('/consent', {
+        ...{ headers: authorized(token), body: { version } },
+        signal: AbortSignal.timeout(20_000),
+      })
+      return accessOf(response, data)
+    },
+    async withdrawConsent(token: string, deleteChats: boolean) {
+      const { response } = await http.DELETE('/consent', {
+        params: { query: { delete_chats: deleteChats } },
+        headers: authorized(token),
+        // It waits for the replies that are being written to end.
+        signal: AbortSignal.timeout(20_000),
+      })
+      return doneOf(response)
+    },
+    async listChats(token: string): Promise<Answer<PastChat[]>> {
+      const { data, response } = await http.GET('/chats', {
+        headers: authorized(token),
+        signal: AbortSignal.timeout(20_000),
+      })
+      if (!response.ok) return { refused: response.status }
+      const parsed = pastChats.safeParse(data)
+      if (!parsed.success) return { refused: 'unreadable' }
+      return {
+        data: parsed.data.chats.map(({ last_message_at: lastMessageAt, ...chat }) => ({
+          ...{ ...chat, lastMessageAt },
+        })),
+      }
+    },
+    async deleteChat(token: string, chat: string) {
+      const { response } = await http.DELETE('/chats/{chat_id}', {
+        params: { path: { chat_id: chat } },
+        headers: authorized(token),
+        signal: AbortSignal.timeout(20_000),
+      })
+      return doneOf(response)
+    },
     async readChat(token: string, chat: string): Promise<Answer<StoredChat>> {
       const { data, response } = await http.GET('/chats/{chat_id}', {
         params: { path: { chat_id: chat } },
@@ -94,7 +167,7 @@ export function createAssistantHttp(baseUrl: string) {
         headers: authorized(token),
         signal: AbortSignal.timeout(10_000),
       })
-      return response.ok ? { data: null } : { refused: response.status }
+      return doneOf(response)
     },
   }
 }
