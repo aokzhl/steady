@@ -13,7 +13,7 @@ import { projectPalette, projects, tags, type Project } from "./model";
 // Projects and labels of the data space (#157–#159): what the sidebar, the menus and the pickers
 // change. App keeps them in storage and the live catalog of model.ts in step.
 export type CatalogActions = {
-  createProject: (name: string) => void;
+  createProject: (name: string, color?: string | null) => void;
   renameProject: (id: string, name: string) => void;
   setProjectColor: (id: string, color: string | null) => void;
   archiveProject: (id: string, archived: boolean) => void;

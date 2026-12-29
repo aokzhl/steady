@@ -5,9 +5,10 @@
 //   node design/steady-focus/references/capture.mjs today        # Today on Mac, iPhone and Android
 //   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
-//   node design/steady-focus/references/capture.mjs assistant    # «Ассистент» on Mac, variant A (#329)
+//   node design/steady-focus/references/capture.mjs assistant [id...]
+//                                                                 # «Ассистент» on Mac, variant A (#329, #332)
 //
-// CAPTURE_OUT=<dir> writes the MVP shots to another folder, CAPTURE_THEMES=light takes one theme only.
+// CAPTURE_OUT=<dir> writes the MVP and «Ассистент» shots to another folder, CAPTURE_THEMES=light takes one theme only.
 //
 // Needs `npm ci` in shadcn-prototype and `pnpm install` in frontend (Playwright comes from there).
 // The Mac prototype is built from the current sources, because the approved steady.html has no
@@ -1330,8 +1331,10 @@ async function mvp(theme) {
   }
 }
 
-// «Ассистент» on Mac: variant A of its throwaway prototype (#329). `scenario` and `state` are the
-// menus of the yellow prototype bar, which the reference leaves out.
+// «Ассистент» on Mac: variant A of its throwaway prototype (#329, #332). `state` and `scenario` are
+// the menus of the yellow prototype bar, which the reference leaves out; a list of scenarios is a talk
+// of several messages, and `press` is the button of the last card. `steps` go on from there. `clock`
+// freezes the time, so that a running session shows the same seconds in every capture.
 const assistantShots = {
   empty: {},
   create: { scenario: 'Текст → задачи' },
@@ -1351,30 +1354,112 @@ const assistantShots = {
   limit: { state: 'Дневной лимит' },
   error: { state: 'Ответ оборвался', scenario: 'Перенос пачкой' },
   'narrow-create': { scenario: 'Текст → задачи', size: [900, 800] },
+  // #332: the card that the next message closed.
+  'closed-by-message': { scenario: ['Текст → задачи', 'Уточнение'] },
+  // The section of «Настройки».
+  'settings-on': { steps: assistantSettings },
+  'settings-disable': { steps: async (actions) => (await assistantSettings(actions), await actions.press('Отключить…')) },
+  'settings-disable-history': {
+    steps: async (actions) => (await assistantSettings(actions), await actions.press('Отключить…'), await actions.page.getByText('Удалить историю чатов').click()),
+  },
+  'settings-off': {
+    steps: async (actions) => {
+      await assistantSettings(actions)
+      await actions.press('Отключить…')
+      await actions.press('Отключить')
+    },
+  },
+  'settings-guest': { state: 'Гость', steps: (actions) => assistantSettings(actions, 'Войти') },
+  'settings-beta': { state: 'Аккаунт не из беты', steps: assistantSettings },
+  // The past chats.
+  history: { scenario: 'Вопрос по датам', steps: ({ press }) => press('Прошлые чаты') },
+  'history-delete': { steps: async ({ press }) => (await press('Прошлые чаты'), await press('Удалить чат «Что купить к празднику?»')) },
+  'history-empty': {
+    steps: async ({ page, press }) => {
+      await press('Прошлые чаты')
+      const remove = page.getByRole('button', { name: /^Удалить чат/ })
+      while (await remove.count()) {
+        await remove.first().click()
+        await press('Удалить')
+      }
+    },
+  },
+  // A past chat without the consent is open for reading.
+  'history-off': {
+    steps: async (actions) => {
+      const { page, press, settle } = actions
+      await assistantSettings(actions)
+      for (const name of ['Отключить…', 'Отключить', 'Отмена', 'Прошлые чаты']) await press(name)
+      await page.locator('.as-chat').first().click()
+      await settle()
+    },
+  },
+  // Projects and labels.
+  'project-create': { scenario: 'Проект: создать' },
+  'project-rename': { scenario: 'Проект: переименовать' },
+  'project-color': { scenario: 'Проект: цвет' },
+  'project-archive': { scenario: 'Проект: архив' },
+  'project-restore': { scenario: ['Проект: архив', 'Проект: восстановить'], between: 'В архив' },
+  'label-create': { scenario: 'Метка: создать' },
+  'label-taken': { scenario: 'Метка: название занято' },
+  'label-rename': { scenario: 'Метка: переименовать' },
+  'label-delete': { scenario: 'Метка: удалить' },
+  'catalog-many': { scenario: 'Проекты и метки сразу' },
+  // The repeat of a series.
+  repeat: { scenario: 'Повтор: новое правило' },
+  'repeat-new': { scenario: 'Повтор: сделать серией' },
+  'repeat-end': { scenario: 'Повтор: конец серии' },
+  // The time tools.
+  'timer-start': { scenario: 'Инструмент: начать' },
+  'timer-free': { scenario: 'Инструмент: без задачи' },
+  'timer-started': { clock: true, scenario: 'Инструмент: начать', press: 'Начать' },
+  'timer-pause': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза'], between: 'Начать' },
+  'timer-resume': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза', 'Инструмент: продолжить'], between: ['Начать', 'Поставить на паузу'] },
+  'timer-stop': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: остановить'], between: 'Начать' },
+  'timer-stopped': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: остановить'], between: 'Начать', press: 'Остановить' },
+  'timer-busy': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: начать другой'], between: 'Начать' },
+  // The session ended elsewhere while the card waited.
+  'timer-gone': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза'], between: 'Начать', press: 'Стоп' },
+  // The settings.
+  'change-settings': { scenario: 'Настройки' },
+}
+
+async function assistantSettings({ page, press, settle }, account = 'Аккаунт') {
+  await press(account)
+  await page.getByRole('menuitem', { name: 'Настройки…' }).click()
+  await settle()
 }
 
 async function assistant(theme) {
-  const shoot = ([id, { scenario, state, press, size = [1440, 900] }]) =>
+  const shoot = ([id, { scenario = [], state, press: last, between = [], steps, clock, size = [1440, 900] }]) =>
     capture({
       file: join(prototype, 'assistant-prototype-mac.html'),
       query: `?variant=A&theme=${theme}`,
       size,
       theme,
+      clock,
       scale: 1,
       out: join(process.env.CAPTURE_OUT ?? join(here, 'assistant'), `mac-${theme}-${id}.png`),
-      steps: async ({ page, settle, shot }) => {
+      steps: async (actions) => {
+        const { page, settle, shot } = actions
         const bar = page.getByRole('toolbar', { name: 'Управление прототипом' })
+        const press = async (name) => (await page.getByRole('button', { name, exact: true }).last().click(), await settle())
         const choose = async (menu, name) => {
           await bar.getByRole('button', { name: menu }).click()
           await page.getByRole('menuitem', { name, exact: true }).click()
           await settle()
         }
+        if (clock) await actions.freeze()
         if (state) await choose('Обычная работа', state)
-        if (scenario) {
-          await choose('Сценарий', scenario)
-          await page.getByRole('button', { name: 'Остановить' }).waitFor({ state: 'detached' })
+        const messages = [scenario].flat()
+        for (const [at, name] of messages.entries()) {
+          await choose('Сценарий', name)
+          if (clock) await actions.tick(5_000)
+          await page.getByRole('button', { name: 'Остановить', exact: true }).and(page.locator('.as-composer button')).waitFor({ state: 'detached' })
+          const answer = at < messages.length - 1 ? [between].flat()[at] : last
+          if (answer) await press(answer)
         }
-        if (press) await page.getByRole('button', { name: press, exact: true }).click()
+        await steps?.({ ...actions, press })
         await page.addStyleTag({ content: '.as-switcher { display: none !important }' })
         await page.evaluate(() => document.activeElement?.blur())
         await page.mouse.move(0, 0)
@@ -1382,7 +1467,8 @@ async function assistant(theme) {
         await shot()
       },
     })
-  const all = Object.entries(assistantShots)
+  for (const id of only) if (!assistantShots[id]) throw new Error(`Unknown reference ${id} of «Ассистент»`)
+  const all = Object.entries(assistantShots).filter(([id]) => !only.length || only.includes(id))
   for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(shoot))
 }
 

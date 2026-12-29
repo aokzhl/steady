@@ -4,14 +4,15 @@
 // The answers are scripted; the cards really change the tasks of the mockup, in memory only.
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "date-fns";
+import { answerChange, applyChange, changeScenarios, isChange, undoChange, type CatalogOp, type Change, type SettingsPatch, type TimerProposal, type World } from "./assistant-changes";
 import type { FocusRecord } from "./focus-state";
-import { emptySchedule, keyOf, newTask, today, todayKey, type Task } from "./model";
+import { emptySchedule, keyOf, newTask, today, todayKey, type Project, type Schedule, type Task } from "./model";
 
 export const variants = { A: "Чат с карточками", B: "Чат и рабочая область", C: "Строка ⌘J" } as const;
 export type Variant = keyof typeof variants;
 export const states = {
   ready: "Обычная работа", consent: "Первый запуск: согласие", offline: "Нет сети", limit: "Дневной лимит",
-  error: "Ответ оборвался", stale: "Карточка устарела",
+  error: "Ответ оборвался", stale: "Карточка устарела", guest: "Гость", beta: "Аккаунт не из беты",
 } as const;
 export type AssistantState = keyof typeof states;
 
@@ -24,11 +25,16 @@ export const dayOptions: [string, string][] = [
 export type Item = {
   id: string; on: boolean; task?: string; title: string; date: string; before?: string; time?: string;
   project: string; repeat?: boolean; children?: string[];
+  // A project or a label (#332): what happens to which one, and its colour.
+  op?: CatalogOp; target?: string; color?: string | null; beforeColor?: string | null;
 };
 export type Proposal = {
-  kind: "proposal"; verb: "create" | "move" | "delete" | "subtasks"; items: Item[]; parent?: string;
+  kind: "proposal"; verb: "create" | "move" | "delete" | "subtasks" | "catalog" | "repeat" | "timer" | "settings"; items: Item[]; parent?: string;
   status: "pending" | "applied" | "cancelled" | "stale"; source?: string;
-  saved?: { previous: Task[]; created: string[] };
+  // Closed by the next message instead of «Не надо».
+  closed?: boolean;
+  changes?: Change[]; task?: string; repeat?: Partial<Schedule>; timer?: TimerProposal; settings?: SettingsPatch;
+  saved?: { previous: Task[]; created: string[]; projects?: Project[]; labels?: string[]; view?: World["view"]; settings?: SettingsPatch };
 };
 export type Part =
   | { kind: "text"; text: string }
@@ -39,7 +45,8 @@ export type Part =
   | { kind: "error"; text: string }
   | Proposal;
 export type Turn = { id: string; user: string; parts: Part[]; stopped?: boolean };
-type Step = { status: string; ms: number } | { say: string } | { part: Part };
+export type Chat = { id: string; title: string; date: string; turns: Turn[] };
+export type Step = { status: string; ms: number } | { say: string } | { part: Part };
 
 export const scenarios = [
   ["create", "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал", "Текст → задачи"],
@@ -51,7 +58,15 @@ export const scenarios = [
   ["split", "Разбей «Отправить прототип команде» на шаги", "Подзадачи"],
   ["delete", "Удали задачу про лекцию", "Удаление"],
   ["injection", "Перескажи заметку «Разобрать заметки с курса»", "Prompt injection"],
+  ...changeScenarios,
 ] as const;
+
+const talk = (id: string, user: string, text: string): Turn => ({ id, user, parts: [{ kind: "text", text }] });
+const demoChats: Chat[] = [
+  { id: "plan", title: "Что у меня на следующей неделе?", date: "Вчера", turns: [talk("plan-1", "Что у меня на следующей неделе?", "Две задачи: в понедельник обновить библиотеку иконок, во вторник разобрать заметки с курса.")] },
+  { id: "party", title: "Что купить к празднику?", date: "17 нояб.", turns: [talk("party-1", "Что купить к празднику?", "В задачах есть только «Составить список покупок», самого списка в заметке пока нет.")] },
+  { id: "interviews", title: "Сколько времени ушло на интервью?", date: "12 нояб.", turns: [talk("interviews-1", "Сколько времени ушло на интервью?", "На прошлой неделе – 1 ч 20 мин.")] },
+];
 
 // Notes the demo data lacks: one to find by meaning, one with a planted command.
 export const assistantTasks = (tasks: Task[]) => tasks.map(task =>
@@ -121,15 +136,18 @@ function answer(text: string, tasks: Task[], records: FocusRecord[]): Step[] {
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-export function useAssistant({ tasks, setTasks, records }: {
-  tasks: Task[]; setTasks: (change: (tasks: Task[]) => Task[]) => void; records: FocusRecord[];
-}) {
-  const live = useRef(tasks);
-  live.current = tasks;
+// `closes`: a new message closes the card that still waits for a decision (#329). The rejected
+// variants B and C keep it open.
+export function useAssistant({ world, closes }: { world: () => World; closes: boolean }) {
+  // Read when it is needed: App declares its catalog actions after this hook.
+  const live = useRef(world);
+  live.current = world;
   const run = useRef(0);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [state, setStateValue] = useState<AssistantState>("ready");
+  const [saved, setSaved] = useState(demoChats);
+  const [chat, setChat] = useState<string | null>(null);
   useEffect(() => () => { run.current++; }, []);
 
   const change = (id: string, patch: (turn: Turn) => Turn) => setTurns(all => all.map(turn => turn.id === id ? patch(turn) : turn));
@@ -138,7 +156,7 @@ export function useAssistant({ tasks, setTasks, records }: {
   async function play(id: string, text: string, broken: boolean) {
     const mine = ++run.current;
     const stopped = () => run.current !== mine;
-    for (const step of answer(text, live.current, records)) {
+    for (const step of answerChange(text, live.current()) ?? answer(text, live.current().tasks, live.current().focus.records)) {
       if ("status" in step) {
         setStatus(step.status);
         await pause(step.ms);
@@ -166,7 +184,9 @@ export function useAssistant({ tasks, setTasks, records }: {
   function send(text: string) {
     if (!text.trim() || status || state === "offline" || state === "limit" || state === "consent") return;
     const id = crypto.randomUUID();
-    setTurns(all => [...all.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind === "choices" && !part.chosen ? { ...part, chosen: part.options.includes(text) ? text : "" } : part) })),
+    const settle = (part: Part): Part => part.kind === "choices" && !part.chosen ? { ...part, chosen: part.options.includes(text) ? text : "" } :
+      closes && part.kind === "proposal" && (part.status === "pending" || part.status === "stale") ? { ...part, status: "cancelled", closed: true } : part;
+    setTurns(all => [...all.map(turn => ({ ...turn, parts: turn.parts.map(settle) })),
       { id, user: text.trim(), parts: [] }]);
     void play(id, text.trim(), state === "error");
   }
@@ -190,19 +210,24 @@ export function useAssistant({ tasks, setTasks, records }: {
   function apply(id: string) {
     const value = turns.find(turn => turn.id === id)?.parts.find(part => part.kind === "proposal");
     if (!value || value.status === "applied") return;
-    if (state === "stale" && value.status === "pending") {
+    if (state === "stale" && value.status === "pending" && !value.timer) {
       editProposal(id, entry => ({ ...entry, status: "stale" }));
+      return;
+    }
+    if (isChange(value)) {
+      const done = applyChange(value, live.current());
+      editProposal(id, entry => ({ ...entry, status: "applied", saved: done }));
       return;
     }
     const chosen = value.items.filter(entry => entry.on && entry.title.trim());
     const ids = new Set(value.parent ? [value.parent] : chosen.flatMap(entry => entry.task ?? []));
-    const previous = live.current.filter(task => ids.has(task.id));
+    const previous = live.current().tasks.filter(task => ids.has(task.id));
     const created = value.verb !== "create" ? [] : chosen.map(entry => ({
       ...newTask(entry.title.trim()), project: entry.project,
       schedule: { ...emptySchedule(), date: entry.date, time: entry.time ?? "", ...(entry.repeat ? { repeat: "days" as const, weekdays: [1] } : {}) },
       subtasks: (entry.children ?? []).map(title => ({ id: crypto.randomUUID(), title, done: false })),
     }));
-    setTasks(all => [...all.map(task => {
+    live.current().setTasks(all => [...all.map(task => {
       if (!ids.has(task.id)) return task;
       if (value.verb === "subtasks") return { ...task, subtasks: [...task.subtasks, ...chosen.map(entry => ({ id: crypto.randomUUID(), title: entry.title.trim(), done: false }))] };
       if (value.verb === "delete") return { ...task, deleted: true, deletedAt: Date.now() };
@@ -212,15 +237,42 @@ export function useAssistant({ tasks, setTasks, records }: {
     editProposal(id, entry => ({ ...entry, status: "applied", saved: { previous, created: created.map(task => task.id) } }));
   }
   function undo(id: string) {
-    const saved = turns.find(turn => turn.id === id)?.parts.find(part => part.kind === "proposal")?.saved;
+    const value = turns.find(turn => turn.id === id)?.parts.find(part => part.kind === "proposal");
+    const saved = value?.saved;
     if (!saved) return;
-    setTasks(all => all.filter(task => !saved.created.includes(task.id)).map(task => saved.previous.find(old => old.id === task.id) ?? task));
+    if (isChange(value)) undoChange(value, live.current());
+    else live.current().setTasks(all => all.filter(task => !saved.created.includes(task.id)).map(task => saved.previous.find(old => old.id === task.id) ?? task));
     editProposal(id, entry => ({ ...entry, status: "pending", saved: undefined }));
   }
-  function reset() { run.current++; setStatus(null); setTurns([]); }
+  function reset() { run.current++; setStatus(null); setTurns([]); setChat(null); }
   function setState(next: AssistantState) { reset(); setStateValue(next); }
 
+  // The past chats with the open one in its place, or on top while it is new.
+  const chats: Chat[] = !turns.length ? saved : saved.some(entry => entry.id === chat) ? saved.map(entry => entry.id === chat ? { ...entry, turns } : entry) :
+    [{ id: chat ?? "now", title: turns[0].user, date: "Сегодня", turns }, ...saved];
+  // Leaves the open chat among the past ones and shows another or an empty one.
+  function openChat(id: string | null) {
+    const kept = chats.map(entry => entry.id === "now" ? { ...entry, id: crypto.randomUUID() } : entry);
+    const next = chats.findIndex(entry => entry.id === id);
+    reset();
+    setSaved(kept);
+    if (next < 0) return;
+    setChat(kept[next].id);
+    setTurns(kept[next].turns);
+  }
+  function deleteChat(id: string) {
+    setSaved(all => all.filter(entry => entry.id !== id));
+    if (id === (chat ?? "now")) reset();
+  }
+  // Off is the state before the consent: nothing is sent until it is given again.
+  function disable(deleteHistory: boolean) {
+    openChat(null);
+    if (deleteHistory) setSaved([]);
+    setStateValue("consent");
+  }
+
   return {
+    get world() { return live.current(); }, chats, chat: turns.length ? chat ?? "now" : null, openChat, deleteChat, disable,
     turns, status, state, setState, accept: () => setStateValue("ready"), send, stop, retry, apply, undo, reset, editItem,
     cancel: (id: string) => editProposal(id, entry => ({ ...entry, status: "cancelled" })),
     refresh: (id: string) => { setStateValue("ready"); editProposal(id, entry => ({ ...entry, status: "pending" })); },
