@@ -1,0 +1,155 @@
+import type { components, webhooks } from '@steady/native-session/assistant'
+import type { FunctionCall, OpenedCall, ProposalDecision } from '@steady/stores/assistant-api'
+import type {
+  AssistantReads,
+  ProposalAnswer,
+  ProposalCommands,
+  ProposalResult,
+  ProposedChange,
+  Repeat,
+} from '@steady/task-sync'
+import { mostProposed, proposalId, readChange } from '@steady/task-sync/proposal'
+import { localDay } from '@steady/task-sync/task-list'
+import { z } from 'zod'
+
+/** The open space of the account, as far as the functions need it. */
+export type FunctionSpace = AssistantReads & ProposalCommands
+
+/**
+ * A function of the model. The service describes it (`functions.py`), and `functions` below does not compile until
+ * the new one is here. One that `runs` gives its result at once: what it throws as `FunctionProblem` the model gets
+ * as an error. One that `proposes` reads the change that a card shows and the person decides about.
+ */
+type ClientFunction =
+  | { kind: 'runs'; run: (space: FunctionSpace, input: unknown) => Promise<unknown> }
+  | { kind: 'proposes'; read: (input: unknown) => ProposedChange }
+
+/** What the model can correct, in words for it. */
+export class FunctionProblem extends Error {}
+
+type Schemas = components['schemas']
+
+const repeat = z
+  .strictObject({
+    kind: z.enum(['daily', 'weekdays', 'days', 'weekly']),
+    days: z.array(z.int().min(1).max(7)).max(7).default([]),
+  } satisfies Record<keyof Schemas['Repeat'], z.ZodType>)
+  .transform(({ kind, days }): Repeat => (kind === 'days' ? { kind, days } : { kind }))
+const id = z.uuid()
+
+// The space tells what is wrong in the values, in words the model understands.
+const proposeCreate = z.strictObject({
+  tasks: z
+    .array(
+      z.strictObject({
+        title: z.string(),
+        day: z.string().nullable().default(null),
+        time: z.string().nullable().default(null),
+        project: id.nullable().default(null),
+        labels: z.array(id).max(50).default([]),
+        repeat: repeat.nullable().default(null),
+        subtasks: z.array(z.string()).max(50).default([]),
+      } satisfies Record<keyof Schemas['NewTask'], z.ZodType>),
+    )
+    .min(1)
+    .max(mostProposed),
+} satisfies Record<keyof Schemas['ProposeCreate'], z.ZodType>)
+
+const functions: Record<keyof webhooks, ClientFunction> = {
+  propose_create: {
+    kind: 'proposes',
+    read: (input) => {
+      const { tasks } = proposeCreate.parse(input)
+      // A repeat without a day begins today, as in «Расписание».
+      const today = localDay(new Date())
+      return {
+        kind: 'create',
+        tasks: tasks.map((task) => (task.repeat ? { ...task, day: task.day ?? today } : task)),
+      }
+    },
+  },
+}
+
+/** What the service keeps as the decision about a Proposal: a client of this account has written it. */
+const proposalResult = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('applied'),
+    tasks: z.array(
+      z.object({
+        ...{ id, title: z.string(), day: z.string().nullable(), time: z.string().nullable() },
+        ...{ project: id.nullable(), labels: z.array(id), repeat: repeat.nullable() },
+        subtasks: z.array(z.object({ id, title: z.string() })),
+      } satisfies Record<keyof Schemas['CreatedTask'], z.ZodType>),
+    ),
+  } satisfies Record<keyof Schemas['TasksCreated'], z.ZodType>),
+  z.object({
+    ...{ status: z.literal('cancelled'), closed_by_message: z.boolean().default(false) },
+  } satisfies Record<keyof Schemas['Cancelled'], z.ZodType>),
+])
+
+const readHeard = (output: unknown): ProposalResult | null =>
+  proposalResult.safeParse(output).data ?? null
+
+const functionOf = (name: string): ClientFunction | null =>
+  Object.hasOwn(functions, name) ? functions[name as keyof webhooks] : null
+
+const idOf = ({ message, call }: FunctionCall) => proposalId(message, call)
+
+/** Works with the arguments the model wrote: it is told which of them are wrong. */
+async function readInput<T>(read: () => T | Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    if (error instanceof z.ZodError) throw new FunctionProblem(z.prettifyError(error))
+    throw error
+  }
+}
+
+async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCall> {
+  const { name, input, output } = call
+  const isAnswered = output !== undefined
+  const known = functionOf(name)
+  if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
+  if (known.kind === 'runs') {
+    if (isAnswered) return { kind: 'answered', result: null }
+    const result = await readInput(() => known.run(space, input))
+    return { kind: 'answered', result: { call: call.call, output: result } }
+  }
+  const change = await readInput(() => known.read(input))
+  const heard = readHeard(output)
+  if (isAnswered && heard === null) return { kind: 'answered', result: null }
+  const proposal = idOf(call)
+  const state = await space.readProposal(proposal, heard)
+  if (state.version === 0 && state.result === null) {
+    const problems = await space.checkChange(proposal, change)
+    if (problems.length > 0) throw new FunctionProblem(problems.join('\n'))
+  }
+  return { kind: 'proposed', change: readChange(change), state }
+}
+
+/** Carries a call out, or tells what it proposes. */
+export async function openCall(space: FunctionSpace, call: FunctionCall): Promise<OpenedCall> {
+  try {
+    return await open(space, call)
+  } catch (error) {
+    if (!(error instanceof FunctionProblem)) throw error
+    const result = { call: call.call, error: error.message }
+    return { kind: 'answered', result: call.output === undefined ? result : null }
+  }
+}
+
+/** Carries out what the person has decided about a Proposal. */
+export async function decide(
+  space: FunctionSpace,
+  call: FunctionCall,
+  decision: ProposalDecision,
+): Promise<ProposalAnswer> {
+  if (functionOf(call.name)?.kind !== 'proposes') throw new Error('Здесь нечего решать.')
+  const proposal = idOf(call)
+  if (decision.kind === 'apply') return space.applyProposal(proposal, decision.change)
+  if (decision.kind === 'undo') return space.undoProposal(proposal, readHeard(call.output))
+  return { state: await space.declineProposal(proposal, decision) }
+}
+
+export const keepTold = (space: FunctionSpace, call: FunctionCall, version: number) =>
+  space.keepTold(idOf(call), version)

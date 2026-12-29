@@ -14,9 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic_ai import ToolDefinition
-from script import Gate, Script
-from service import Chat, message, read_events, read_until
+from script import Gate, Script, call
+from service import Chat, message, read_events, read_until, results
 
 from assistant.settings import Limits
 
@@ -27,12 +26,25 @@ MOMENT = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z")
 
 @dataclass
 class Recording:
-    """A reply to `asked`. A gate in `answer` is where the replay waits until the client does something."""
+    """A reply to `asked`. A gate in `answer` is where the replay waits until the client does something.
 
-    asked: str
+    One that goes on after the results of functions has them in place of a question, and in `after` the
+    recording of the reply that has called the functions.
+    """
+
+    asked: str | None
     answer: list[Any]
     stopped: bool = False
-    tools: list[ToolDefinition] = field(default_factory=list)
+    results: dict[str, Any] = field(default_factory=dict)
+    after: str | None = None
+
+
+# The days, the project and the label are of the client, which replays it on another day.
+PROPOSED = """{"tasks": [
+  {"title": "Сходить к врачу", "day": "{tomorrow}", "time": "10:00", "project": "{project}", "labels": ["{label}"]},
+  {"title": "Собрать документы", "day": "{wednesday}", "project": "{project}", "subtasks": ["Паспорт", "Справка"]},
+  {"title": "Зал", "day": "{monday}", "project": "{project}", "repeat": {"kind": "days", "days": [1]}}
+]}"""
 
 
 RECORDINGS: dict[str, Callable[[], Recording]] = {
@@ -57,6 +69,20 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
         "Перенеси всё просроченное на понедельник",
         ["Нашёл просроченные ", "задачи. ", Gate(), RuntimeError("no model")],
     ),
+    "proposal": lambda: Recording(
+        "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал",
+        [
+            "Получилось три задачи. ",
+            "Проверьте дни перед добавлением.",
+            call("propose_create", PROPOSED, "call-1"),
+        ],
+    ),
+    "decided": lambda: Recording(
+        None,
+        ["Хорошо, ", Gate(), "учёл."],
+        results={"call_1": {"status": "cancelled", "closed_by_message": False}},
+        after="proposal",
+    ),
 }
 
 
@@ -70,9 +96,13 @@ def without_chance(taken: dict[str, Any], names: dict[str, str]) -> dict[str, An
     return json.loads(named)
 
 
-def recorded(chat: Chat, recording: Recording) -> dict[str, Any]:
+def recorded(chat: Chat, recording: Recording, answer_id: str) -> dict[str, Any]:
     """The events of the reply and the chat after it."""
-    asked = message(recording.asked, "message")
+    asked = (
+        message(recording.asked, "message")
+        if recording.asked
+        else results(**recording.results)
+    )
     gate = next((step for step in recording.answer if isinstance(step, Gate)), None)
     words = [step for step in recording.answer if isinstance(step, str)]
     with chat.asking(asked) as response:
@@ -90,19 +120,27 @@ def recorded(chat: Chat, recording: Recording) -> dict[str, Any]:
         events += list(stream)
     taken = {
         "asked": recording.asked,
+        "after": recording.after,
         "waits_after": waits_after,
         "events": [event for _, event in events],
         "chat": chat.read(),
     }
-    return without_chance(taken, {asked["id"]: "{reply}", chat.id: "{chat}"})
+    names = {asked["id"]: "{reply}", chat.id: "{chat}", answer_id: "{answer}"}
+    return without_chance(taken, names)
 
 
 @pytest.mark.parametrize("name", RECORDINGS)
 def test_the_replayed_streams_are_the_ones_the_service_sends(serve, name):
     recording = RECORDINGS[name]()
-    script = Script(recording.answer)
-    chat = serve(model=script.model, tools=recording.tools).chat()
-    compare(name, recorded(chat, recording))
+    before = [RECORDINGS[recording.after]()] if recording.after else []
+    script = Script(*(each.answer for each in [*before, recording]))
+    chat = serve(model=script.model).chat()
+    for each in before:
+        assert each.asked
+        chat.ask(message(each.asked, "message"))
+    # The message that a reply after results goes on with.
+    answer_id = chat.read()["last_reply"]["id"] if before else ""
+    compare(name, recorded(chat, recording, answer_id))
 
 
 def test_the_replayed_refusal_over_the_limit_is_the_one_the_service_sends(serve):

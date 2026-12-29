@@ -159,6 +159,22 @@ const guestImportsTable = new Table(
   { localOnly: true },
 )
 
+/**
+ * What the user decided about the Proposals of the Assistant, local, never sent; see `service/proposals.ts`. A
+ * decision is written in one transaction with what it changes.
+ */
+const proposalsTable = new Table(
+  {
+    /** The `ProposalResult` as JSON; null for one that waits again after «Отменить». */
+    result: column.text,
+    /** Counts the decisions. */
+    version: column.integer,
+    /** The version the service of the Assistant has heard of. */
+    told: column.integer,
+  },
+  { localOnly: true },
+)
+
 export const taskSchema = new Schema({
   ...Object.fromEntries(
     Object.entries(taskTables).map(([name, spec]) => [name, syncedTable(spec)]),
@@ -198,6 +214,7 @@ export const taskSchema = new Schema({
   time_session: timeSessionTable,
   pomodoro_settings: pomodoroSettingsTable,
   guest_imports: guestImportsTable,
+  proposals: proposalsTable,
 })
 
 /**
@@ -214,6 +231,7 @@ export const guestTaskSchema = new Schema({
   time_session: timeSessionTable,
   pomodoro_settings: pomodoroSettingsTable,
   guest_imports: guestImportsTable,
+  proposals: proposalsTable,
 })
 
 /** Why Focus finally did not accept a change: no such row of the account, or invalid data. */

@@ -1,9 +1,9 @@
 """What reaches the model: the history the service keeps, one new message or the results it has asked for."""
 
 import pytest
-from pydantic_ai import ToolDefinition
+from pydantic_ai import ToolDefinition, ToolReturnPart
 from script import Gate, Script, call
-from service import message, read_events, results, text_of, types_of
+from service import message, read_events, results, results_of, text_of, types_of
 
 FIND_TASKS = ToolDefinition(
     name="find_tasks", parameters_json_schema={"type": "object"}
@@ -32,7 +32,9 @@ def test_the_model_is_shown_the_history_that_the_service_keeps(serve):
         {"message": {"id": "x", "text": "a\x00b"}},
         {"message": None},
         {"tool_results": []},
-        {"tool_results": [{"tool_call_id": "call-1", "output": 1}]},
+        {"tool_results": [{"tool_call_id": "call-1"}]},
+        {"tool_results": [{"tool_call_id": "call-1", "output": 1, "error": "x"}]},
+        {"tool_results": results_of(call_1=1) * 2},
     ],
     ids=lambda forged: str(forged)[:60],
 )
@@ -177,3 +179,75 @@ def test_a_call_in_a_stopped_reply_waits_for_nothing(serve, arguments):
     assert late.json() == {"detail": "tool_results_not_requested"}
     again = chat.ask(message("Найди", "m1"))
     assert text_of(list(read_events(again))) == "Ответ"
+
+
+def shown_outputs(chat):
+    """What the chat shows of each call."""
+    return [
+        part.get("output", part.get("errorText", part["state"]))
+        for said in chat.read()["messages"]
+        for part in said["parts"]
+        if part["type"].startswith("tool-")
+    ]
+
+
+def test_the_next_message_brings_the_result_of_an_open_call(serve):
+    """The person has decided, and the service has not heard of it until they write on."""
+    script = Script(
+        [call("find_tasks", "{}", "call-1")], [ValueError()], ["Ответ"], ["Ещё"]
+    )
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    brought = results_of(call_1="одна")
+    assert chat.ask(message("И что?", "m2", tool_results=brought)).status_code == 200
+    assert chat.read()["last_reply"]["status"] == "interrupted"
+    assert script.shown()[-2:] == [("result", "одна"), ("user", "И что?")]
+    # Tried again, the message need not bring it once more.
+    chat.ask(message("И что?", "m2"))
+    assert script.shown()[-2:] == [("result", "одна"), ("user", "И что?")]
+    assert [said["role"] for said in chat.read()["messages"]] == [
+        *("user", "assistant", "user", "assistant")
+    ]
+    assert shown_outputs(chat) == ["одна"]
+
+
+def test_a_message_past_an_open_call_closes_it(serve):
+    script = Script([call("find_tasks", "{}", "call-1")], ["Ответ"])
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    chat.say("Уже не надо")
+    closed = {"status": "cancelled", "closed_by_message": True}
+    assert script.shown()[-2:] == [("result", closed), ("user", "Уже не надо")]
+    assert shown_outputs(chat) == [closed]
+
+
+def test_a_later_result_takes_the_place_of_the_one_the_model_knows(serve):
+    """The person has undone what they had applied."""
+    script = Script([call("find_tasks", "{}", "call-1")], ["Готово"], ["Ответ"])
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    chat.ask(results(call_1="добавлено"))
+    late = chat.ask(message("И что?", tool_results=results_of(call_2="подделка")))
+    assert late.json() == {"detail": "tool_results_not_requested"}
+    assert shown_outputs(chat) == ["добавлено"]
+    chat.ask(message("И что?", tool_results=results_of(call_1="отменено")))
+    assert script.shown() == [
+        ("user", "Найди"),
+        ("assistant", None),
+        ("result", "отменено"),
+        ("assistant", "Готово"),
+        ("user", "И что?"),
+    ]
+    assert shown_outputs(chat) == ["отменено"]
+
+
+def test_an_error_of_a_function_reaches_the_model_as_one(serve):
+    script = Script([call("find_tasks", "{}", "call-1")], ["Исправляю"])
+    chat = serve(model=script.model, tools=[FIND_TASKS]).chat()
+    chat.say("Найди")
+    error = {"tool_call_id": "call-1", "error": "day: такого дня нет"}
+    chat.ask({**results(), "tool_results": [error]})
+    [result] = script.requests[-1][-1].parts
+    assert isinstance(result, ToolReturnPart)
+    assert (result.content, result.outcome) == ("day: такого дня нет", "failed")
+    assert shown_outputs(chat) == ["day: такого дня нет"]

@@ -51,6 +51,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from assistant.context import ClientContext, instructions_for
 from assistant.history import (
     calls_since_message,
     pending_calls,
@@ -61,6 +62,7 @@ from assistant.history import (
 from assistant.instructions import CALLS_DROPPED, CALLS_USED_UP
 from assistant.spending import Spending
 from assistant.tables import replies, reply_events
+from assistant.unique_calls import UniqueCalls
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +105,9 @@ class Turn:
     answer_id: UUID
     history: list[ModelMessage]
     message: UIMessage | None
+    context: ClientContext | None
+    call_ids: set[str]
+    """The ids that the calls of the whole chat have, also of the messages the model is not shown."""
     model_request: int | None
     """What `Spending.reserve` gave for the first request to the model."""
 
@@ -359,11 +364,17 @@ class Replies:
                 adapter.run_stream_native(
                     message_history=turn.history,
                     cancellation_token=run.token,
-                    model=self._spending.metered(
-                        turn.owner, turn.reply_key, turn.model_request
+                    model=UniqueCalls(
+                        self._spending.metered(
+                            turn.owner, turn.reply_key, turn.model_request
+                        ),
+                        turn.call_ids,
                     ),
                     model_settings=settings,
-                    instructions=None if calls_left else CALLS_USED_UP,
+                    instructions=[
+                        instructions_for(turn.context),
+                        *([] if calls_left else [CALLS_USED_UP]),
+                    ],
                 ),
                 turn,
             ),

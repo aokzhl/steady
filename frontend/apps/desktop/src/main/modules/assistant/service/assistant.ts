@@ -1,6 +1,15 @@
-import type { AskedReply, ChatReading, Refusal, ReplyUpdate } from '@steady/stores/assistant-api'
+import type {
+  AskedReply,
+  ChatReading,
+  FunctionCall,
+  ProposalDecision,
+  Refusal,
+  ReplyUpdate,
+} from '@steady/stores/assistant-api'
 import { httpsBase } from '../../account'
 import { createAssistantHttp, readEvents, type Answer } from '../api/assistant-http'
+import { decide, keepTold, openCall, type FunctionSpace } from './functions'
+import { replyContext } from './reply-context'
 
 type AssistantSession = {
   /** Whose the scope is; throws for one that is no longer current. */
@@ -13,6 +22,8 @@ type AssistantProps = {
   /** Null when this build does not know where the Assistant is. */
   origin: string | null
   session: AssistantSession
+  /** The tasks of an account, for the functions of the model. */
+  space: (owner: string) => FunctionSpace
 }
 
 /** The service pings every 15 s: a connection silent for longer is dead, as after the Mac slept. */
@@ -34,16 +45,23 @@ function refusalOf(
 export type Assistant = ReturnType<typeof createAssistant>
 
 /**
- * The network of the chat with the Assistant: it holds the token, which the window never sees, and hands on
- * the events of a reply as they come. Every call is of the scope of an account, as the ones of its tasks.
+ * The network of the chat with the Assistant and the functions of the model: it holds the token, which the window
+ * never sees, and hands on the events of a reply as they come. Every call is of the scope of an account, as the ones
+ * of its tasks.
  */
-export function createAssistant({ origin, session }: AssistantProps) {
+export function createAssistant({ origin, session, space }: AssistantProps) {
   let kept: { scope: unknown; token: string; until: number } | null = null
 
   function assertAccount(scope: unknown) {
     if (origin === null) throw new Error('Адрес Ассистента неизвестен.')
     if (session.taskOwner(scope) === 'guest') throw new Error('Ассистент доступен в аккаунте.')
     return createAssistantHttp(httpsBase(origin))
+  }
+
+  function spaceOf(scope: unknown) {
+    const owner = session.taskOwner(scope)
+    if (owner === 'guest') throw new Error('Ассистент доступен в аккаунте.')
+    return space(owner)
   }
 
   async function tokenFor(scope: unknown) {
@@ -140,8 +158,18 @@ export function createAssistant({ origin, session }: AssistantProps) {
       listener: (update: ReplyUpdate) => void,
     ) {
       const http = assertAccount(scope)
-      return listen(scope, (token, signal) => http.startReply(token, chat, asked, signal), listener)
+      const start = async (token: string, signal: AbortSignal) =>
+        http.startReply(token, chat, asked, await replyContext(spaceOf(scope)), signal)
+      return listen(scope, start, listener)
     },
+    openCalls(scope: unknown, calls: readonly FunctionCall[]) {
+      const open = spaceOf(scope)
+      return Promise.all(calls.map((call) => openCall(open, call)))
+    },
+    decide: async (scope: unknown, call: FunctionCall, decision: ProposalDecision) =>
+      decide(spaceOf(scope), call, decision),
+    keepTold: async (scope: unknown, call: FunctionCall, version: number) =>
+      keepTold(spaceOf(scope), call, version),
     followReply(
       scope: unknown,
       chat: string,

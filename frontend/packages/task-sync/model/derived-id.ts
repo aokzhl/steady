@@ -8,17 +8,12 @@ const bytesOf = (uuid: string) =>
 
 const rotate = (word: number, by: number) => (word << by) | (word >>> (32 - by))
 
-/** The first 16 bytes of the SHA-1 of a message that fits one block: up to 55 bytes. */
-function shortSha1(message: readonly number[]): number[] {
-  const block = new DataView(new ArrayBuffer(64))
-  ;[...message, 0x80].forEach((byte, index) => block.setUint8(index, byte))
-  block.setUint32(60, message.length * 8)
-  const words = Array.from({ length: 16 }, (_, index) => block.getInt32(index * 4))
+/** The state of SHA-1 after the block of 64 bytes that begins at `from`. */
+function hashBlock(state: readonly number[], message: DataView, from: number): number[] {
+  const words = Array.from({ length: 16 }, (_, index) => message.getInt32(from + index * 4))
   for (let i = 16; i < 80; i++)
     words.push(rotate(words[i - 3]! ^ words[i - 8]! ^ words[i - 14]! ^ words[i - 16]!, 1))
-  const start = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]
-  let [a = 0, b = 0, c = 0, d = 0] = start
-  let e = 0xc3d2e1f0
+  let [a = 0, b = 0, c = 0, d = 0, e = 0] = state
   words.forEach((word, i) => {
     let mixed = b ^ c ^ d
     if (i < 20) mixed = (b & c) | (~b & d)
@@ -27,14 +22,28 @@ function shortSha1(message: readonly number[]): number[] {
     const next = (rotate(a, 5) + mixed + e + constant + word) | 0
     ;[a, b, c, d, e] = [next, a, rotate(b, 30), c, d]
   })
+  return [a, b, c, d, e].map((word, index) => (word + state[index]!) | 0)
+}
+
+/** The first 16 bytes of the SHA-1 of a message. */
+function sha1(message: readonly number[]): number[] {
+  const blocks = Math.ceil((message.length + 9) / 64)
+  const padded = new DataView(new ArrayBuffer(blocks * 64))
+  ;[...message, 0x80].forEach((byte, index) => padded.setUint8(index, byte))
+  padded.setUint32(blocks * 64 - 4, message.length * 8)
+  let state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+  for (let block = 0; block < blocks; block += 1) state = hashBlock(state, padded, block * 64)
   const digest = new DataView(new ArrayBuffer(16))
-  ;[a, b, c, d].forEach((word, index) => digest.setInt32(index * 4, word + start[index]!))
+  state.slice(0, 4).forEach((word, index) => digest.setInt32(index * 4, word))
   return Array.from({ length: 16 }, (_, index) => digest.getUint8(index))
 }
 
-function pairId(namespace: string, second: string): string {
-  const name = [...second.toLowerCase()].map((character) => character.charCodeAt(0))
-  const digest = shortSha1([...bytesOf(namespace), ...name])
+const pairId = (namespace: string, second: string) => namedId(namespace, second.toLowerCase())
+
+/** The UUIDv5 of an ASCII name. */
+function namedId(namespace: string, name: string): string {
+  const codes = [...name].map((character) => character.charCodeAt(0))
+  const digest = sha1([...bytesOf(namespace), ...codes])
   digest[6] = (digest[6]! & 0x0f) | 0x50
   digest[8] = (digest[8]! & 0x3f) | 0x80
   const hex = digest.map((byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -47,6 +56,25 @@ export const labelLinkId = (task: string, label: string) => pairId(task, label)
 /** The id of the only row of `profiles` of an account; the guest's never leaves its file. */
 export const profileId = (owner: string | null) =>
   owner === null ? '00000000-0000-4000-8000-000000000238' : pairId(owner, 'profile')
+
+/**
+ * The id of a Proposal of the Assistant: of the call `call` of a function in the message `message` of a chat. The
+ * model gives its calls ids of its own, which are ASCII and may be the same in another chat.
+ */
+export const proposalId = (message: string, call: string) => namedId(message, call)
+
+/** The ids of the rows of a new task. */
+export type NewTaskIds = { task: string; occurrence: string; child: (index: number) => string }
+
+/** The ids of the task that a Proposal has in its place `index`: every device makes the same rows of it. */
+export function proposedTaskIds(proposal: string, index: number): NewTaskIds {
+  const task = pairId(proposal, `task/${index}`)
+  return {
+    task,
+    occurrence: pairId(task, 'occurrence'),
+    child: (child) => pairId(task, `child/${child}`),
+  }
+}
 
 /** A subtask by its task, and the occurrence of its parent that an occurrence of it belongs to. */
 export type ChildPlace = { task: string; parent: string }

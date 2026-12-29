@@ -40,6 +40,8 @@ const done = '[DONE]'
  */
 export class ReplyFeed {
   readonly reply: string
+  /** Whether its request may carry a message: not one with the results of functions alone. */
+  readonly isOfMessage: boolean
   /** Whether it waits for a connection. */
   isLost = false
   /** Whether the service has the reply for sure: it told so before, or an event has come. */
@@ -53,6 +55,7 @@ export class ReplyFeed {
 
   constructor(props: ReplyFeedProps) {
     this.props = props
+    this.isOfMessage = props.asked === null || props.asked.message !== undefined
     this.reply = props.reply
     this.hasBegun = props.asked === null
     makeObservable(this, { isLost: observable })

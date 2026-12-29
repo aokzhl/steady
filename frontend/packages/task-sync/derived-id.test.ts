@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { childOccurrenceId, labelLinkId } from './model/derived-id.ts'
+import { childOccurrenceId, labelLinkId, proposalId } from './model/derived-id.ts'
 
 // The values of `uuid.uuid5` in Python, which Focus compares the ids with.
 test('the id of a link is the UUIDv5 of the pair, the same as in Focus', () => {
@@ -13,4 +13,14 @@ test('the id of a link is the UUIDv5 of the pair, the same as in Focus', () => {
   expect(
     labelLinkId('00000000-0000-4000-8000-000000000000', 'ffffffff-ffff-4fff-bfff-ffffffffffff'),
   ).toBe('a929dcad-b1b6-59c2-82b2-48682587ab7d')
+})
+
+test.each([
+  ['call_AbC', 'cc59915a-cebc-585b-b65a-5f49264b58bb'],
+  // The longest name of one block, the shortest of two and the longest the service takes.
+  ['x'.repeat(39), '235e0373-6c41-5a5d-85e0-4716410feffe'],
+  ['x'.repeat(40), 'c7202e83-fa6f-5f26-a4a5-a4f06ddbf0b2'],
+  ['call_' + 'z'.repeat(123), 'a3b75fbf-0a1d-5317-aec7-a7c3379334c3'],
+])('the id of a Proposal is the UUIDv5 of its call: %s', (call, id) => {
+  expect(proposalId('7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d', call)).toBe(id)
 })

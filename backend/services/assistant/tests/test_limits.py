@@ -7,7 +7,16 @@ from zoneinfo import ZoneInfo
 
 from openrouter_stub import Answer, called, words
 from script import Gate, Script, call
-from service import message, read_events, read_until, results, text_of, types_of, until
+from service import (
+    message,
+    read_events,
+    read_until,
+    results,
+    results_of,
+    text_of,
+    types_of,
+    until,
+)
 from sqlalchemy import create_engine, text
 from test_openrouter import FIND_TASKS
 
@@ -244,3 +253,15 @@ def test_a_long_chat_goes_on_with_its_last_messages(serve, monkeypatch):
     assert len(cut) <= 20_100
     assert ("user", "Найди снова") in script.shown()
     assert chat.texts()[-1] == ("assistant", "Конец")
+
+
+def test_a_message_over_the_limit_leaves_the_card_it_would_close(serve):
+    script = Script([call("find_tasks", "{}", "call-1")], ["Готово"])
+    chat = serve(
+        model=script.model, tools=[FIND_TASKS], limits=Limits(daily_messages=1)
+    ).chat()
+    chat.say("Найди")
+    refused(chat.ask(message("И что?", tool_results=results_of(call_1="одна"))))
+    assert chat.read()["messages"][-1]["parts"][-1]["state"] == "input-available"
+    # The decision itself is no message.
+    assert text_of(list(read_events(chat.ask(results(call_1="одна"))))) == "Готово"

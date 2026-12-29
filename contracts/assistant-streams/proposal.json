@@ -1,0 +1,170 @@
+{
+  "asked": "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал",
+  "after": null,
+  "waits_after": null,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-2"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Получилось три задачи. ",
+      "id": "id-2"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Проверьте дни перед добавлением.",
+      "id": "id-2"
+    },
+    {
+      "type": "text-end",
+      "id": "id-2"
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "call-1",
+      "toolName": "propose_create"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "call-1",
+      "inputTextDelta": "{\"tasks\": [\n  {\"title\": \"Сходить к врачу\", \"day\": \"{tomorrow}\", \"time\": \"10:00\", \"project\": \"{project}\", \"labels\": [\"{label}\"]},\n  {\"title\": \"Собрать документы\", \"day\": \"{wednesday}\", \"project\": \"{project}\", \"subtasks\": [\"Паспорт\", \"Справка\"]},\n  {\"title\": \"Зал\", \"day\": \"{monday}\", \"project\": \"{project}\", \"repeat\": {\"kind\": \"days\", \"days\": [1]}}\n]}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "call-1",
+      "toolName": "propose_create",
+      "input": {
+        "tasks": [
+          {
+            "title": "Сходить к врачу",
+            "day": "{tomorrow}",
+            "time": "10:00",
+            "project": "{project}",
+            "labels": [
+              "{label}"
+            ]
+          },
+          {
+            "title": "Собрать документы",
+            "day": "{wednesday}",
+            "project": "{project}",
+            "subtasks": [
+              "Паспорт",
+              "Справка"
+            ]
+          },
+          {
+            "title": "Зал",
+            "day": "{monday}",
+            "project": "{project}",
+            "repeat": {
+              "kind": "days",
+              "days": [
+                1
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "pydantic_ai": {
+          "timestamp": "2026-12-29T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Получилось три задачи. Проверьте дни перед добавлением.",
+            "state": "done"
+          },
+          {
+            "type": "tool-propose_create",
+            "toolCallId": "call-1",
+            "state": "input-available",
+            "input": {
+              "tasks": [
+                {
+                  "title": "Сходить к врачу",
+                  "day": "{tomorrow}",
+                  "time": "10:00",
+                  "project": "{project}",
+                  "labels": [
+                    "{label}"
+                  ]
+                },
+                {
+                  "title": "Собрать документы",
+                  "day": "{wednesday}",
+                  "project": "{project}",
+                  "subtasks": [
+                    "Паспорт",
+                    "Справка"
+                  ]
+                },
+                {
+                  "title": "Зал",
+                  "day": "{monday}",
+                  "project": "{project}",
+                  "repeat": {
+                    "kind": "days",
+                    "days": [
+                      1
+                    ]
+                  }
+                }
+              ]
+            },
+            "providerExecuted": false
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "completed"
+    }
+  }
+}

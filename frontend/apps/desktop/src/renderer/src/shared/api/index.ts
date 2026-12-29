@@ -124,6 +124,12 @@ export const followReply: DesktopApi['followReply'] = (scope, chat, reply, after
   window.steady.followReply(scope, chat, reply, after, listener)
 export const stopReply: DesktopApi['stopReply'] = (scope, chat, reply) =>
   window.steady.stopReply(scope, chat, reply)
+export const openCalls: DesktopApi['openCalls'] = (scope, calls) =>
+  window.steady.openCalls(scope, calls)
+export const decideProposal: DesktopApi['decideProposal'] = (scope, call, decision) =>
+  window.steady.decideProposal(scope, call, decision)
+export const keepProposalTold: DesktopApi['keepProposalTold'] = (scope, call, version) =>
+  window.steady.keepProposalTold(scope, call, version)
 export const setUnsavedInput: DesktopApi['setUnsavedInput'] = (unsaved) =>
   window.steady.setUnsavedInput(unsaved)
 export const onLeaveRequested: DesktopApi['onLeaveRequested'] = (listener) =>

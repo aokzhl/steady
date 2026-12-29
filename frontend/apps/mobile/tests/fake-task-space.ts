@@ -720,7 +720,18 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       week: items(weeks.filter(isUndated)),
     }
   }
+  /** The phone has no Assistant yet. */
+  const noAssistant = async (): Promise<never> => {
+    throw new Error('Ассистента на телефоне ещё нет.')
+  }
   return {
+    readAssignable: noAssistant,
+    checkChange: noAssistant,
+    readProposal: noAssistant,
+    applyProposal: noAssistant,
+    declineProposal: noAssistant,
+    undoProposal: noAssistant,
+    keepTold: noAssistant,
     async createTask({ title, day, project = null, labels = [] }) {
       const task = newTask(title, day, { project, labels })
       await write((all) => [...all, task])

@@ -83,6 +83,9 @@ import {
   startReplyChannel,
   followReplyChannel,
   stopReplyChannel,
+  openCallsChannel,
+  decideProposalChannel,
+  keepProposalToldChannel,
   replyUpdateChannel,
   leaveReplyChannel,
   type DesktopApi,
@@ -187,6 +190,11 @@ const api: DesktopApi = {
   followReply: (scope, chat, reply, after, listener) =>
     watchReply(followReplyChannel, [scope, chat, reply, after], listener),
   stopReply: (scope, chat, reply) => ipcRenderer.invoke(stopReplyChannel, scope, chat, reply),
+  openCalls: (scope, calls) => ipcRenderer.invoke(openCallsChannel, scope, calls),
+  decideProposal: (scope, call, decision) =>
+    ipcRenderer.invoke(decideProposalChannel, scope, call, decision),
+  keepProposalTold: (scope, call, version) =>
+    ipcRenderer.invoke(keepProposalToldChannel, scope, call, version),
   setUnsavedInput: (unsaved) => ipcRenderer.invoke(unsavedInputChannel, unsaved),
   onLeaveRequested: (listener) => onSignal(leaveRequestedChannel, listener),
   leaveAsked: () => ipcRenderer.invoke(leaveAskedChannel),
