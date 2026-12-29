@@ -241,7 +241,7 @@ export function openProposals({
 
   return {
     /** Ends what a crash has left half done; the space does it as it opens. */
-    recover: theme.recover,
+    recover: () => theme.recover((sql) => read((tx) => tx.getAll(sql))),
     async readAssignable() {
       await opened()
       const { projects, labels } = await read(readChoices)

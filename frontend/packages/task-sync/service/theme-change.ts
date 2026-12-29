@@ -61,12 +61,9 @@ export function openThemeChange(port: ThemePort | null, write: Write) {
         }
       }),
     /** Takes back what a crash has left half done, as the space opens. */
-    async recover() {
-      const noted = await write((tx) =>
-        tx.getAll<{ id: string; theme: string }>(
-          'SELECT id, theme FROM proposals WHERE theme IS NOT NULL',
-        ),
-      )
+    async recover(read: (sql: string) => Promise<{ id: string; theme: string }[]>) {
+      if (!port) return
+      const noted = await read('SELECT id, theme FROM proposals WHERE theme IS NOT NULL')
       for (const { id, theme } of noted) await takeBack(id, JSON.parse(theme) as Change)
     },
   }
