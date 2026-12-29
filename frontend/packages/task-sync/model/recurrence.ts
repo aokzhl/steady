@@ -57,6 +57,20 @@ export function repeatLabel(kind: RepeatKind | null): string {
   }[kind]
 }
 
+const onWeekDays = [
+  ...['понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам', 'воскресеньям'],
+]
+
+/** How a task repeats in a card of the Assistant: «по понедельникам», «по вторникам и четвергам», «каждый день». */
+export function repeatWords(repeat: Repeat): string {
+  if (repeat.kind === 'daily') return 'каждый день'
+  if (repeat.kind === 'weekdays') return 'по будням'
+  if (repeat.kind === 'weekly') return 'раз в неделю'
+  const days = [...new Set(repeat.days)].sort((a, b) => a - b).map((day) => onWeekDays[day - 1]!)
+  const last = days.pop()!
+  return 'по ' + (days.length > 0 ? `${days.join(', ')} и ${last}` : last)
+}
+
 /** What «Раз в неделю» means, for a client to tell once it is chosen. */
 export const weeklyNote = 'Одно дело на неделю пн–вс. День можно выбрать позже внутри недели.'
 
@@ -101,12 +115,15 @@ const segmentsOfWeek = (rule: Recurrence, monday: string) =>
     return within && (repeat?.kind === 'weekly' || last === 'week')
   })
 
+/** How the rule repeats on `day`, whether it gives that day or not; null for nothing. */
+export const repeatOn = (rule: Recurrence, day: string): Repeat | null =>
+  segmentOf(rule, day)?.repeat ?? null
+
 /** The day a series begins on, whether the rule gives it or not. */
 export const seriesStart = (rule: Recurrence): string => rule[0]?.from ?? ''
 
 /** Whether the rule gives an occurrence on `day`; the one of a week is on none. */
-export const givesDay = (rule: Recurrence, day: string): boolean =>
-  gives(segmentOf(rule, day)?.repeat ?? null, day)
+export const givesDay = (rule: Recurrence, day: string): boolean => gives(repeatOn(rule, day), day)
 
 /**
  * Whether the rule gives the occurrence of `source`. A week has one as soon as the rule asks for it on
@@ -117,7 +134,8 @@ export const givesSource = (rule: Recurrence, { period, on }: SeriesSource): boo
 
 /**
  * The repeat and the planned time of the occurrence of `source`; `unread` when a later version wrote
- * them.
+ * them. Where nothing is given any more, what is done or moved there keeps the time it had: Focus takes no time
+ * without an occurrence.
  */
 export function ruleOn(
   rule: Recurrence,
@@ -128,7 +146,14 @@ export function ruleOn(
     period === 'day'
       ? segmentOf(rule, on)
       : (segmentsOfWeek(rule, on).at(-1) ?? segmentOf(rule, addDays(on, 6)))
-  return segment ?? { repeat: null, time: null }
+  if (!segment) return { repeat: null, time: null }
+  const { repeat, last, unread } = segment
+  if (repeat || last || unread) return segment
+  const before = rule
+    .slice(0, rule.indexOf(segment))
+    .filter((each) => each.repeat)
+    .at(-1)
+  return { repeat: null, time: before?.time ?? null }
 }
 
 /** What the first day of the series has an occurrence of: the day itself, or its week. */

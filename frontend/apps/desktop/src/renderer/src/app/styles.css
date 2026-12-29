@@ -3172,6 +3172,51 @@
   margin: 0 6px;
   color: var(--muted-foreground);
 }
+/* The name of a project or a label with its mark; see `.as-name` of the design. */
+.assistant-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.assistant-name > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted-foreground);
+}
+.assistant-name > s {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-name > .project-dot {
+  margin-inline: 0;
+}
+.assistant-name > input.assistant-row-title {
+  flex: 1;
+  min-width: 0;
+}
+.assistant-row-meta > s {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.assistant-row-meta > :is(s, button) > .project-dot {
+  margin-inline: 0;
+}
+.assistant-row-meta > span:first-child > .project-dot {
+  margin-left: 0;
+}
+.assistant-note {
+  padding: 0 13px 11px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .assistant-row-problem {
   display: flex;
   gap: 5px;

@@ -28,6 +28,7 @@ def test_the_model_gets_the_functions_of_the_client(serve):
         *("find_tasks", "get_task", "get_report", "show_tasks"),
         *("ask_choice", "open_screen", "propose_create"),
         *("propose_changes", "propose_subtasks", "propose_delete"),
+        *("propose_catalog", "propose_repeat"),
         *("propose_timer", "propose_settings"),
         *("show_notes", "search_notes"),
     }

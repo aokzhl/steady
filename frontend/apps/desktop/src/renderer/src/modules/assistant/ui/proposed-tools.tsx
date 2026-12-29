@@ -51,8 +51,17 @@ export const TimerBody = ({ timer, busy }: TimerBodyProps) => {
 
 /** «Было → стало» of each setting. */
 export const SettingsBody = ({ settings }: { settings: ProposedSettings }) => (
+  <ChangedRows rows={settingsRows(settings)} />
+)
+
+type ChangedRowsProps = {
+  /** `before` is null where nothing is replaced, or it is not known. */
+  rows: readonly { label: string; before: string | null; after: string }[]
+}
+
+export const ChangedRows = ({ rows }: ChangedRowsProps) => (
   <dl className="assistant-changes">
-    {settingsRows(settings).map(({ label, before, after }) => (
+    {rows.map(({ label, before, after }) => (
       <Fragment key={label}>
         <dt>{label}</dt>
         <dd>

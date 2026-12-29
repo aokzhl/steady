@@ -73,6 +73,15 @@ export type {
   TaskMark,
   TaskValues,
 } from './model/proposed-edits.ts'
+export type {
+  AcceptedCatalog,
+  AskedCatalog,
+  AskedCatalogChange,
+  CatalogAction,
+  CatalogEntry,
+  ProposedCatalog,
+} from './model/proposed-catalog.ts'
+export type { AskedRepeat, ProposedRepeat } from './model/proposed-repeat.ts'
 export type { ProposalCommands } from './service/proposals.ts'
 export type { AssignableCatalog, AssistantReads, ReferredTask } from './service/assistant-reads.ts'
 export type {

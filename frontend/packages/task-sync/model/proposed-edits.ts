@@ -138,7 +138,7 @@ export const tasksChangedProblem = 'Эти задачи уже изменили.
 export const subtasksChangedProblem = 'Эти подзадачи уже изменили. Ненужные удалите в задаче.'
 /** Why another device does not take it back: only the one that has applied it knows what was there. */
 export const undoElsewhereProblem = 'Отменить можно на том устройстве, где это применили.'
-const goneProblem = 'Задачи больше нет.'
+export const goneProblem = 'Задачи больше нет.'
 const alreadyProblem = 'Уже так.'
 /** The longest part of a note the model gets, in characters. */
 export const longestReadNote = 20_000

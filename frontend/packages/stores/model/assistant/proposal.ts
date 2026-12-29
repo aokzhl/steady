@@ -1,15 +1,23 @@
 import type {
   AcceptedChange,
   CardTask,
+  CatalogEntry,
   CreatedTask,
   EditedTask,
+  ProjectColor,
   ProposalAnswer,
   ProposalResult,
   ProposalState,
   ProposedChange,
   ProposedTask,
 } from '@steady/task-sync'
-import { isOfTools, proposalStatus, type ProposalStatus } from '@steady/task-sync/proposal'
+import {
+  givesColor,
+  givesName,
+  isOfTools,
+  proposalStatus,
+  type ProposalStatus,
+} from '@steady/task-sync/proposal'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import type {
   CallResult,
@@ -114,6 +122,35 @@ export class ProposedTaskItem {
   }
 }
 
+/** One change in the card of projects and labels. */
+export class ProposedEntry {
+  isChosen: boolean
+  name: string
+  color: ProjectColor | null
+  readonly entry: CatalogEntry
+
+  constructor(
+    entry: CatalogEntry,
+    { isChosen, name, color }: Pick<ProposedEntry, 'isChosen' | 'name' | 'color'>,
+  ) {
+    this.entry = entry
+    this.isChosen = isChosen
+    this.name = name
+    this.color = color
+    makeObservable(this, {
+      ...{ isChosen: observable, name: observable, color: observable, change: action },
+    })
+  }
+
+  /** Whether something can be done with it. */
+  get isOffered() {
+    return this.entry.problem === null
+  }
+  readonly change = (change: Partial<Pick<ProposedEntry, 'isChosen' | 'name' | 'color'>>) => {
+    Object.assign(this, change)
+  }
+}
+
 /** The card of a call that proposes a change: the person corrects it, applies or declines it, and takes that back. */
 export class Proposal {
   readonly call: FunctionCall
@@ -125,6 +162,8 @@ export class Proposal {
   subtasks: readonly ProposedSubtask[] = []
   /** The tasks that a card changes or deletes. */
   tasks: readonly ProposedTaskItem[] = []
+  /** The changes of projects and labels. */
+  entries: readonly ProposedEntry[] = []
   /**
    * The notes the model has read before it proposed a deletion: a stranger may have asked for that in them, so
    * nothing is chosen. The code goes by the functions that were called, and not by what the model says.
@@ -152,12 +191,15 @@ export class Proposal {
     this.change = change
     this.items = change.kind === 'create' ? change.tasks.map((task) => new ProposedItem(task)) : []
     this.state = opened.state
-    this.notes = change.kind === 'delete' ? notes : []
+    const deletes =
+      change.kind === 'delete' ||
+      (change.kind === 'catalog' && change.entries.some(({ action }) => action === 'delete_label'))
+    this.notes = deletes ? notes : []
     this.take(change)
     makeObservable<this, 'deciding' | 'state' | 'closing'>(this, {
       ...{ problem: observable, deciding: observableRef, state: observableRef },
       ...{ change: observableRef, staleness: observable },
-      ...{ subtasks: observableRef, tasks: observableRef },
+      ...{ subtasks: observableRef, tasks: observableRef, entries: observableRef },
       ...{ closing: observableRef, reopen: action },
       ...{ status: computed, chosen: computed, canApply: computed },
       ...{ isUndecided: computed, isDeciding: computed },
@@ -176,20 +218,24 @@ export class Proposal {
     return this.decision === null
   }
   /** What the button applies: a chosen task without a title is not one yet. */
-  get chosen(): readonly (ProposedItem | ProposedSubtask | ProposedTaskItem)[] {
+  get chosen(): readonly (ProposedItem | ProposedSubtask | ProposedTaskItem | ProposedEntry)[] {
     const isNamed = ({ isChosen, title }: ProposedItem | ProposedSubtask) =>
       isChosen && title.trim() !== ''
     return [
       ...this.items.filter(isNamed),
       ...this.subtasks.filter(isNamed),
       ...this.tasks.filter(({ isChosen, isOffered }) => isChosen && isOffered),
+      ...this.entries.filter(
+        ({ isChosen, isOffered, name }) => isChosen && isOffered && name.trim() !== '',
+      ),
     ]
   }
   get canApply() {
     const { change } = this
-    const isLocked = change.kind === 'subtasks' && change.parent.problem !== null
-    const isEmpty = (!isOfTools(change) && this.chosen.length === 0) || isLocked
-    return this.status === 'pending' && !isEmpty && !this.deciding
+    if (this.status !== 'pending' || this.deciding) return false
+    if (change.kind === 'repeat') return change.problem === null
+    if (change.kind === 'subtasks' && change.parent.problem !== null) return false
+    return isOfTools(change) || this.chosen.length > 0
   }
   /** Whether nothing is decided for sure: it waits for the person, or a decision is being kept. */
   get isOpen() {
@@ -209,12 +255,13 @@ export class Proposal {
     const { decision } = this
     return decision?.status === 'applied' && 'added' in decision ? decision.added : []
   }
-  /** How many tasks were created, changed or deleted; 0 for anything else. */
+  /** How many tasks, projects and labels were created, changed or deleted; 0 for anything else. */
   get appliedCount(): number {
     const { decision } = this
     if (decision?.status !== 'applied') return 0
     if ('changed' in decision) return decision.changed.length
     if ('deleted' in decision) return decision.deleted.length
+    if ('catalog' in decision) return decision.catalog.length
     return this.created.length + this.added.length
   }
   /** Whether the next message took the place of a decision. */
@@ -242,7 +289,7 @@ export class Proposal {
 
   private accepted(stopSession: boolean): AcceptedChange {
     const { change, chosen } = this
-    if (isOfTools(change)) return { kind: change.kind }
+    if (isOfTools(change) || change.kind === 'repeat') return { kind: change.kind }
     const { kind } = change
     if (kind === 'create') {
       const tasks = this.items.flatMap((item, index) =>
@@ -255,6 +302,15 @@ export class Proposal {
         chosen.includes(subtask) ? [{ index, title: subtask.title }] : [],
       )
       return { kind, subtasks }
+    }
+    if (kind === 'catalog') {
+      const changes = this.entries.filter((each) => chosen.includes(each))
+      return {
+        kind,
+        changes: changes.map(({ entry: { index, action: does }, name, color }) => ({
+          ...{ index, ...(givesName(does) && { name }), ...(givesColor(does) && { color }) },
+        })),
+      }
     }
     const tasks = this.tasks.filter((item) => chosen.includes(item))
     if (kind === 'delete') return { kind, tasks: tasks.map(({ task }) => task.task), stopSession }
@@ -329,6 +385,7 @@ export class Proposal {
     // The titles never change, so what the person has written stays; after a restart an applied card has only a part.
     if (change.kind === 'subtasks' && this.subtasks.length < change.titles.length)
       this.subtasks = change.titles.map((title) => new ProposedSubtask(title))
+    if (change.kind === 'catalog') return this.takeEntries(change.entries)
     if (change.kind !== 'edit' && change.kind !== 'delete') return
     this.tasks = change.tasks.map((task) => {
       const known = before.find((item) => item.task.task === task.task)
@@ -337,6 +394,22 @@ export class Proposal {
       const isApplied = this.state.result?.status === 'applied'
       const isChosen = known?.isChosen ?? (isFirst && (isApplied || this.notes.length === 0))
       return new ProposedTaskItem(task, { isChosen, day: known?.day })
+    })
+  }
+  private takeEntries(entries: readonly CatalogEntry[]) {
+    const before = this.entries
+    const isApplied = this.state.result?.status === 'applied'
+    this.entries = entries.map((entry) => {
+      const known = before.find((each) => each.entry.index === entry.index)
+      // An applied card has what was applied, and one read anew what the person has corrected.
+      const { name, color } = isApplied || !known ? entry : known
+      const isTrusted = this.notes.length === 0 || entry.action !== 'delete_label'
+      const isChosen = known?.isChosen ?? (before.length === 0 && (isApplied || isTrusted))
+      return new ProposedEntry(entry, {
+        isChosen,
+        name: givesName(entry.action) ? name : entry.name,
+        color: givesColor(entry.action) ? color : entry.color,
+      })
     })
   }
   private async carryOut(decision: ProposalDecision) {
@@ -350,10 +423,10 @@ export class Proposal {
         : null
     runInAction(() => {
       this.deciding = null
-      if (again) this.take(again.change)
       if ('problem' in answer) this.problem = answer.problem
       else if ('stale' in answer) this.staleness = answer.stale
       else this.state = answer.state
+      if (again) this.take(again.change)
     })
     this.props.onDecided()
   }
@@ -363,8 +436,8 @@ export class Proposal {
       this.deciding = null
       if (!opened) return void (this.problem = 'Не удалось обновить. Попробуйте ещё раз.')
       this.staleness = null
-      this.take(opened.change)
       this.state = opened.state
+      this.take(opened.change)
     })
   }
 }

@@ -49,7 +49,7 @@ export function labelTag({ name }: Pick<TaskLabel, 'name'>): string {
  * The name as names are compared: neither its case, nor its spaces, nor the way «й» is composed tell
  * two labels apart. «Ё» and «е» do.
  */
-const nameKey = (name: string) =>
+export const nameKey = (name: string) =>
   normalLine(name).normalize('NFC').replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 
 /** The label of `labels` with the name `name` whatever its case; null without one. */

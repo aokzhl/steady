@@ -23,7 +23,10 @@ import type { TaskDraft } from '../model/task-draft.ts'
 import type { ThemePort } from '../model/proposed-tools.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import type { AssignableCatalog } from './assistant-reads.ts'
+import type { Checked, StateOf } from './decisions.ts'
+import { openProposedCatalog, type CatalogPorts } from './proposed-catalog.ts'
 import { openProposedEdits, type EditPorts } from './proposed-edits.ts'
+import { openProposedRepeat } from './proposed-repeat.ts'
 import { openProposedTools, type ToolPorts } from './proposed-tools.ts'
 import { openThemeChange } from './theme-change.ts'
 
@@ -79,6 +82,7 @@ type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
 
 type ProposalPorts = Omit<ToolPorts, 'theme'> & {
   edits: EditPorts
+  catalog: CatalogPorts
   theme: ThemePort | null
   /** Refuses the commands of a closed space, and waits until it is open. */
   opened(): Promise<void>
@@ -145,6 +149,7 @@ export function openProposals({
   removeTask,
   theme: themePort,
   edits: editPorts,
+  catalog: catalogPorts,
   ...toolPorts
 }: ProposalPorts): ProposalCommands & { recover: () => Promise<void> } {
   const theme = openThemeChange(themePort, write)
@@ -242,6 +247,19 @@ export function openProposals({
   const decisions = { read, stored, shownOf, decide, keepRow, keepShown }
   const tools = openProposedTools(decisions, { ...toolPorts, theme })
   const edits = openProposedEdits(decisions, { ...editPorts, now, readChoices, removeTask })
+  const catalog = openProposedCatalog(decisions, {
+    ...{ ...catalogPorts, now, today, readChoices, writeInTurn: editPorts.writeInTurn },
+  })
+  const repeats = openProposedRepeat(decisions, { ...editPorts, today })
+
+  /** What is wrong in what the model asks, or what the card shows from now on. */
+  async function check(tx: Transaction, proposal: string, change: AskedChange): Promise<Checked> {
+    if (change.kind === 'create')
+      return { shown: null, problems: changeProblems(change, await readChoices(tx)) }
+    if (isOfTools(change)) return tools.check(tx, change)
+    if (change.kind === 'catalog') return catalog.check(tx, proposal, change)
+    return change.kind === 'repeat' ? repeats.check(tx, change) : edits.check(tx, change)
+  }
 
   return {
     /** Ends what a crash has left half done; the space does it as it opens. */
@@ -250,12 +268,7 @@ export function openProposals({
       await opened()
       return write(async (tx) => {
         if (await stored(tx, proposal)) return []
-        const checked =
-          change.kind === 'create'
-            ? { shown: null, problems: changeProblems(change, await readChoices(tx)) }
-            : isOfTools(change)
-              ? await tools.check(tx, change)
-              : await edits.check(tx, change)
+        const checked = await check(tx, proposal, change)
         if (checked.problems.length === 0) await keepRow(tx, proposal, checked.shown)
         return checked.problems
       })
@@ -263,11 +276,13 @@ export function openProposals({
     async showChange(proposal, change, { result }) {
       if (change.kind === 'create') return readChange(change)
       await opened()
-      return write((tx) =>
-        isOfTools(change)
-          ? tools.show(tx, proposal, change, result)
-          : edits.show(tx, proposal, change, result),
-      )
+      return write(async (tx) => {
+        if (isOfTools(change)) return tools.show(tx, proposal, change, result)
+        if (change.kind === 'catalog') return catalog.show(tx, proposal, change, result)
+        return change.kind === 'repeat'
+          ? repeats.show(tx, proposal, change, result)
+          : edits.show(tx, proposal, change, result)
+      })
     },
     async readProposal(proposal, heard) {
       await opened()
@@ -276,13 +291,15 @@ export function openProposals({
     async applyProposal(proposal, change) {
       await opened()
       if (isOfTools(change)) return tools.apply[change.kind](proposal)
+      if (change.kind === 'catalog') return catalog.apply(proposal, change)
+      if (change.kind === 'repeat') return repeats.apply(proposal)
       if (change.kind !== 'create') return edits.apply(proposal, change)
       return write(async (tx): Promise<ProposalAnswer> => {
         const own = await stored(tx, proposal)
         if (own?.result) return { state: own }
-        const catalog = await readChoices(tx)
-        const accepted = { ...change, tasks: acceptedTasks(change, catalog) }
-        const [problem] = changeProblems(accepted, catalog)
+        const choices = await readChoices(tx)
+        const accepted = { ...change, tasks: acceptedTasks(change, choices) }
+        const [problem] = changeProblems(accepted, choices)
         if (accepted.tasks.length === 0) return { problem: 'Выберите хотя бы одну задачу.' }
         if (problem) return { problem: problem.replace(/^\S+: /, '') }
         const tasks = await create(tx, proposal, accepted)
@@ -303,9 +320,11 @@ export function openProposals({
       if (result?.status === 'applied') {
         if ('timer' in result) return tools.undo.timer(proposal)
         if ('settings' in result) return tools.undo.settings(proposal)
+        const stateNow: StateOf = (tx) => stateOf(tx, proposal, heard)
+        if ('catalog' in result) return catalog.undo(proposal, stateNow)
+        if ('repeated' in result) return repeats.undo(proposal, stateNow)
         for (const kind of ['changed', 'deleted', 'added'] as const)
-          if (kind in result)
-            return edits.undo[kind](proposal, (tx) => stateOf(tx, proposal, heard))
+          if (kind in result) return edits.undo[kind](proposal, stateNow)
       }
       return write(async (tx): Promise<ProposalAnswer> => {
         const state = await stateOf(tx, proposal, heard)

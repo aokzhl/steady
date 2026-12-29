@@ -14,6 +14,8 @@ const words: Record<string, string> = {
   propose_changes: 'Готовлю изменения…',
   propose_subtasks: 'Готовлю подзадачи…',
   propose_delete: 'Готовлю список…',
+  propose_catalog: 'Смотрю проекты и метки…',
+  propose_repeat: 'Смотрю повтор…',
   propose_timer: 'Смотрю сессию…',
   propose_settings: 'Смотрю настройки…',
 }
