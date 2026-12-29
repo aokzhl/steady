@@ -37,8 +37,10 @@ class Repeat(Arguments):
     kind: Annotated[
         Literal["daily", "weekdays", "days", "weekly"],
         Field(
-            description="daily – каждый день, weekdays – по будням, days – по дням недели из days, "
-            "weekly – раз в неделю в любой день. Других повторов нет."
+            description="daily – каждый день, weekdays – по будням, days – по названным дням недели: «по "
+            "понедельникам» – это days с [1]. weekly – раз в неделю, когда день недели не назван. Других повторов нет: если просят другой, например раз в "
+            "три дня или раз в месяц, не подменяй его. Скажи, что такого нет, и предложи задачу на первый "
+            "день без повтора."
         ),
     ]
     days: Annotated[
@@ -52,16 +54,32 @@ class Repeat(Arguments):
 
 class NewTask(Arguments):
     title: Annotated[
-        str, Field(max_length=500, description="Коротко, без дня и времени")
+        str,
+        Field(
+            max_length=500,
+            description="Коротко, без дня, времени и того, что стало подзадачами",
+        ),
     ]
     day: Annotated[
-        Day | None, Field(description="null – без даты. Повтору день нужен: он первый")
+        Day | None,
+        Field(
+            description="null – без даты. «После завтра», как бы его ни написали, – это послезавтра. Названный день относится и к следующим делам фразы, пока не назван "
+            "другой. Не предлагай на сегодня время, которое уже прошло, если человек сам не сказал «сегодня». "
+            "Для повтора это первый день; null – с сегодняшнего"
+        ),
     ] = None
     time: Annotated[Time | None, Field(description="Только вместе с днём")] = None
     project: Annotated[
-        UUID | None, Field(description="id проекта; null – «Входящие»")
+        UUID | None,
+        Field(description="id проекта, который назвал человек; null – «Входящие»"),
     ] = None
-    labels: Annotated[list[UUID], Field(max_length=50, description="id меток")] = []
+    labels: Annotated[
+        list[UUID],
+        Field(
+            max_length=50,
+            description="id меток, которые человек назвал для этой задачи. Сам не добавляй",
+        ),
+    ] = []
     repeat: Repeat | None = None
     subtasks: Annotated[
         list[str], Field(max_length=50, description="Названия подзадач")

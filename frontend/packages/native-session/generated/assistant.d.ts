@@ -341,18 +341,18 @@ export interface components {
         NewTask: {
             /**
              * Day
-             * @description null – без даты. Повтору день нужен: он первый
+             * @description null – без даты. «После завтра», как бы его ни написали, – это послезавтра. Названный день относится и к следующим делам фразы, пока не назван другой. Не предлагай на сегодня время, которое уже прошло, если человек сам не сказал «сегодня». Для повтора это первый день; null – с сегодняшнего
              */
             day?: string | null;
             /**
              * Labels
-             * @description id меток
+             * @description id меток, которые человек назвал для этой задачи. Сам не добавляй
              * @default []
              */
             labels: string[];
             /**
              * Project
-             * @description id проекта; null – «Входящие»
+             * @description id проекта, который назвал человек; null – «Входящие»
              */
             project?: string | null;
             repeat?: components["schemas"]["Repeat"] | null;
@@ -369,7 +369,7 @@ export interface components {
             time?: string | null;
             /**
              * Title
-             * @description Коротко, без дня и времени
+             * @description Коротко, без дня, времени и того, что стало подзадачами
              */
             title: string;
         };
@@ -423,7 +423,7 @@ export interface components {
             days: number[];
             /**
              * Kind
-             * @description daily – каждый день, weekdays – по будням, days – по дням недели из days, weekly – раз в неделю в любой день. Других повторов нет.
+             * @description daily – каждый день, weekdays – по будням, days – по названным дням недели: «по понедельникам» – это days с [1]. weekly – раз в неделю, когда день недели не назван. Других повторов нет: если просят другой, например раз в три дня или раз в месяц, не подменяй его. Скажи, что такого нет, и предложи задачу на первый день без повтора.
              * @enum {string}
              */
             kind: "daily" | "weekdays" | "days" | "weekly";

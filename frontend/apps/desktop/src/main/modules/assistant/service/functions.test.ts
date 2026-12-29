@@ -49,6 +49,21 @@ test('what the model leaves out has its first value, and a card waits', async ()
   expect(space.readProposal).toHaveBeenCalledWith(proposalId(message, 'call-1'), null)
 })
 
+test('a repeat without a day begins today', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 29, 20) })
+  const daily = { title: 'Зарядка', time: '07:30', repeat: { kind: 'daily' } }
+  const opened = await openCall(createSpace(), call({ tasks: [daily, { title: 'Ёлка' }] }))
+  vi.useRealTimers()
+  expect(opened).toMatchObject({
+    change: {
+      tasks: [
+        { title: 'Зарядка', day: '2026-12-29' },
+        { title: 'Ёлка', day: null },
+      ],
+    },
+  })
+})
+
 test.each<[string, Partial<FunctionCall> & { input: unknown }, RegExp]>([
   ['no tasks', { input: { tasks: [] } }, /tasks/],
   ['a made up field', { input: { tasks: [{ ...doctor, mood: 'good' }] } }, /mood/],
