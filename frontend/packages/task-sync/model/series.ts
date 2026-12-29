@@ -122,7 +122,7 @@ function isMoved(occurrence: TaskOccurrence): boolean {
  * Whether something was done with the occurrence itself: it is done, skipped or moved, or has time of a time
  * tool.
  */
-const isChosen = (occurrence: TaskOccurrence) =>
+export const isChosen = (occurrence: TaskOccurrence) =>
   occurrence.completed ||
   (occurrence.skipped ?? false) ||
   (occurrence.worked ?? false) ||

@@ -46,6 +46,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from assistant.context import ClientContext, instructions_for
 from assistant.history import store_messages, without_pending_calls
 from assistant.tables import replies, reply_events
 
@@ -83,6 +84,7 @@ class Turn:
     answer_id: UUID
     history: list[ModelMessage]
     message: UIMessage | None
+    context: ClientContext | None
 
 
 @dataclass
@@ -295,6 +297,7 @@ class Replies:
             self._logged(
                 adapter.run_stream_native(
                     message_history=turn.history,
+                    instructions=instructions_for(turn.context),
                     cancellation_token=run.token,
                 ),
                 turn,

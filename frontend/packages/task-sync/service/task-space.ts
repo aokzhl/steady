@@ -35,6 +35,7 @@ import {
   occurrenceId,
   occurrencePlace,
   profileId,
+  type NewTaskIds,
 } from '../model/derived-id.ts'
 import {
   hasLabel,
@@ -64,6 +65,7 @@ import {
   currentOccurrence,
   deletedSubtasks,
   isOfWeek,
+  isChosen,
   isShown,
   longestPeriod,
   occurrencesBetween,
@@ -76,6 +78,7 @@ import {
   type SeriesSubtask,
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
+import type { CreatedTask } from '../model/proposal.ts'
 import { createRecords, type SpaceRequest, type SpaceSnapshot } from '../model/space-snapshot.ts'
 import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
@@ -118,6 +121,7 @@ import {
 import { hasOpen, isOpen, ofParent, restoreProblem } from '../model/subtask.ts'
 import type { TaskDelivery, TaskDetails, TaskOccurrence } from '../model/task-schema.ts'
 import type { StoredValue, SyncedTableName } from '../model/task-tables.ts'
+import { formatPlannedTime } from '../model/task-row.ts'
 import { validTitle } from '../model/task-title.ts'
 import {
   daysInAnyZone,
@@ -149,6 +153,7 @@ import {
   storeGeneralPlan,
   type PomodoroSettings,
 } from './pomodoro-settings.ts'
+import { openProposals, type ProposalCommands } from './proposals.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
@@ -355,7 +360,10 @@ export type Listing<Row extends ListedRow, EntityRow> = {
   toResultsQueue: (row: { waiting: number; refused: number }) => ResultsQueue
 }
 
-export type TaskSpace = SessionCommands & {
+/** What `time-tools.ts` and `proposals.ts` do in the open space. */
+type PartCommands = SessionCommands & ProposalCommands
+
+export type TaskSpace = PartCommands & {
   /**
    * Creates a one-off task with its occurrence on `day` (`YYYY-MM-DD`), or without a date with
    * null, in one local transaction. `project` is the id of its project, none by default; an archived
@@ -982,8 +990,32 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     relist()
   })
 
+  const proposals = openProposals({
+    async opened() {
+      assertOpen()
+      await opening
+    },
+    read: (command) => database.readTransaction(command),
+    write,
+    now,
+    today: () => localDay(now()),
+    async readChoices(tx) {
+      const catalog = await readCatalog(tx)
+      const projects = [...catalog.projects.values()]
+      return {
+        projects: projects.map(({ project, delivery }) => ({ ...project, delivery })),
+        labels: assignable(catalog),
+      }
+    },
+    addTask,
+    readCreated,
+    isInSession,
+    removeTask,
+  })
+
   const space: Omit<TaskSpace, 'discardRefused' | 'sendNow' | 'unsentChanges' | 'close'> = {
     ...timeTools.commands,
+    ...proposals,
     async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
       const name = validTitle(title)
@@ -1028,29 +1060,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     async undoCreation(task) {
       assertOpen()
       await opening
-      await write(async (tx) => {
-        // The listing knows a creation Focus refused as well, whose rows are gone.
-        const occurrencesOf = (where: string, param: string) =>
-          tx.getAll<{ id: string; task_id: string }>(
-            `SELECT id, task_id FROM (${listing.query(`(${where}) AND i.of_series = 0`, byDay)})`,
-            [param],
-          )
-        const own = await occurrencesOf('i.task_id = ?', task)
-        const ids = JSON.stringify(own.map(({ id }) => id))
-        const ofChildren = new Map<string, { id: string }[]>()
-        for (const child of await occurrencesOf(among('i.parent_occurrence_id'), ids))
-          ofChildren.set(child.task_id, [...(ofChildren.get(child.task_id) ?? []), child])
-        const working = (await readSession(tx))?.owner?.task
-        if (working !== undefined && (working === task || ofChildren.has(working)))
-          throw new Error(sessionOwnerProblem)
-        // The subtasks first: they refer to the task.
-        for (const [removed, occurrences] of [...ofChildren, [task, own] as const]) {
-          const links = await linksOf(tx, 'task_id', removed)
-          for (const { id } of links) await writer.remove(tx, 'task_labels', id)
-          for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
-          await writer.remove(tx, 'tasks', removed)
-        }
-      })
+      await write((tx) => removeTask(tx, task))
     },
     async deleteTask(task, { stopSession = false } = {}) {
       assertOpen()
@@ -1790,7 +1800,78 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
   }
 
-  /** Writes a new task with its occurrence and its subtasks in the transaction of a command. */
+  async function isInSession(tx: Transaction, tasks: readonly string[]) {
+    const working = (await readSession(tx))?.owner?.task
+    return working !== undefined && tasks.includes(working)
+  }
+
+  /** Removes a task for good with everything of it, see `undoCreation`. */
+  async function removeTask(tx: Transaction, task: string) {
+    // The listing knows a creation Focus refused as well, whose rows are gone.
+    const occurrencesOf = (where: string, param: string) =>
+      tx.getAll<{ id: string; task_id: string }>(
+        `SELECT id, task_id FROM (${listing.query(`(${where}) AND i.of_series = 0`, byDay)})`,
+        [param],
+      )
+    const own = await occurrencesOf('i.task_id = ?', task)
+    const ids = JSON.stringify(own.map(({ id }) => id))
+    const ofChildren = new Map<string, { id: string }[]>()
+    for (const child of await occurrencesOf(among('i.parent_occurrence_id'), ids))
+      ofChildren.set(child.task_id, [...(ofChildren.get(child.task_id) ?? []), child])
+    if (await isInSession(tx, [task, ...ofChildren.keys()])) throw new Error(sessionOwnerProblem)
+    // The subtasks first: they refer to the task.
+    for (const [removed, occurrences] of [...ofChildren, [task, own] as const]) {
+      const links = await linksOf(tx, 'task_id', removed)
+      for (const { id } of links) await writer.remove(tx, 'task_labels', id)
+      for (const { id } of occurrences) await writer.remove(tx, 'task_occurrences', id)
+      await writer.remove(tx, 'tasks', removed)
+    }
+  }
+
+  /** A task a Proposal has created as it is now, see `ProposalPorts.readCreated`. */
+  async function readCreated(tx: Transaction, task: string) {
+    const catalog = await readCatalog(tx)
+    const family = await readFamily(tx, 'i.task_id = ?', [task], { children: true, note: true })
+    const { tasks, series } = listed(family, catalog)
+    const [whole] = series
+    const shown = whole?.task ?? tasks[0]
+    if (!shown) return null
+    const subtasks = (whole?.subtasks ?? shown.children ?? []).filter((child) => !isDeleted(child))
+    const [first] = whole?.rule ?? []
+    const minutes = first ? first.time : (shown.plannedTime ?? null)
+    const created: CreatedTask = {
+      ...{ id: task, title: shown.title },
+      day: first ? first.from : (shown.scheduledOn ?? null),
+      time: minutes === null ? null : formatPlannedTime(minutes),
+      project: shown.project?.id ?? null,
+      labels: (shown.labels ?? []).map(({ id }) => id),
+      repeat: first?.repeat ?? null,
+      subtasks: subtasks.map((child) => ({ id: child.taskId, title: child.title })),
+    }
+    const rows = [...family.rows, ...family.children, ...family.subtasks]
+    const own = rows.map((row) => listing.toDetails(row, catalog))
+    const ids = JSON.stringify([...new Set(rows.map((row) => row.task_id))])
+    const worked = await tx.getOptional(
+      `SELECT id FROM time_tool_results WHERE ${among('task_id')} LIMIT 1`,
+      [ids],
+    )
+    return {
+      created,
+      isDeleted: isDeleted(shown),
+      isTouched:
+        worked !== null ||
+        (whole?.rule.length ?? 1) > 1 ||
+        [...own, ...(whole?.kept ?? [])].some(isChosen) ||
+        own.some(({ note, priority, pomodoroPlan }) => note || priority || pomodoroPlan),
+    }
+  }
+
+  const randomIds = (): NewTaskIds => ({ task: newId(), occurrence: newId(), child: newId })
+
+  /**
+   * Writes a new task with its occurrence and its subtasks in the transaction of a command. `made` gives it ids
+   * of its own and the moment of the creation, for one that every device makes the same.
+   */
   async function addTask(
     tx: Transaction,
     {
@@ -1805,12 +1886,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       pomodoroPlan = null,
       children,
     }: Omit<TaskDraft, 'newChild'>,
+    { ids, at: createdAt }: { ids: NewTaskIds; at: Date } = { ids: randomIds(), at: now() },
   ): Promise<TaskOccurrence> {
     for (const plan of [pomodoroPlan, ...children.map((child) => child.pomodoroPlan)])
       if (plan) assertPlan(plan)
     const catalog = await readCatalog(tx)
     const shownProject = assertTakesTasks(catalog, project)
-    const createdAt = now()
     const rule = repeat && day !== null ? newRule(day, repeat, plannedTime) : null
     const created = await insertTask(
       tx,
@@ -1828,6 +1909,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         ? null
         : { scheduled_on: day, ...(plannedTime !== null ? { planned_time: plannedTime } : {}) },
       assignable(catalog, labels),
+      ids,
     )
     const whole = { ...created, priority, project: shownProject }
     const task: TaskOccurrence = rule
@@ -1838,7 +1920,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     for (const [index, child] of children.entries()) {
       // The moment of the creation keeps the order they were entered in.
       const moment = new Date(createdAt.getTime() + index + 1)
-      added.push(await addChildTask(tx, task, child, catalog, moment))
+      added.push(await addChildTask(tx, task, child, catalog, moment, ids.child(index)))
     }
     return { ...task, children: added }
   }
@@ -1850,6 +1932,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     { title, note, labels, pomodoroPlan = null }: Omit<DraftChild, 'id'>,
     catalog: Catalog,
     createdAt: Date,
+    taskId = newId(),
   ): Promise<TaskOccurrence> {
     const created = await insertTask(
       tx,
@@ -1862,7 +1945,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       },
       { parent_occurrence_id: parent.id },
       assignable(catalog, labels),
-      (task) => childOccurrenceId(task, parent.id),
+      { task: taskId, occurrence: childOccurrenceId(taskId, parent.id) },
     )
     return ofParent(created, parent)
   }
@@ -1873,10 +1956,9 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     task: Values & { title: string },
     occurrence: Values | null,
     labels: TaskLabel[],
-    occurrenceId: (task: string) => string = () => newId(),
+    ids: Pick<NewTaskIds, 'task' | 'occurrence'>,
   ) {
-    const taskId = newId()
-    const created = { id: occurrenceId(taskId), taskId, title: task.title }
+    const created = { id: ids.occurrence, taskId: ids.task, title: task.title }
     await writer.insert(tx, 'tasks', { id: created.taskId, owner_id: owner, ...task })
     if (occurrence)
       await writer.insert(tx, 'task_occurrences', {

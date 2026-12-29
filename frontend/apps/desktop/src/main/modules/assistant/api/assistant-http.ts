@@ -1,5 +1,5 @@
 import createClient from 'openapi-fetch'
-import type { paths } from '@steady/native-session/assistant'
+import type { components, paths } from '@steady/native-session/assistant'
 import type { AskedReply, StoredChat } from '@steady/stores/assistant-api'
 import { createParser } from 'eventsource-parser'
 import { z } from 'zod'
@@ -43,11 +43,22 @@ export function createAssistantHttp(baseUrl: string) {
       const { messages, last_reply: lastReply } = parsed.data
       return { data: { messages: messages as unknown as StoredChat['messages'], lastReply } }
     },
-    async startReply(token: string, chat: string, asked: AskedReply, signal: AbortSignal) {
+    async startReply(
+      token: string,
+      chat: string,
+      { id, message, results }: AskedReply,
+      context: components['schemas']['ClientContext'],
+      signal: AbortSignal,
+    ) {
+      const given = results?.map(({ call, ...result }) => ({ tool_call_id: call, ...result }))
       const { data, response } = await http.POST('/chats/{chat_id}/replies', {
         params: { path: { chat_id: chat } },
         headers: authorized(token),
-        body: asked,
+        body: {
+          ...{ id, context, ...(message && { message }) },
+          // What a function gives is JSON, which the contract cannot say of an unknown value.
+          ...(given && { tool_results: given as components['schemas']['ToolResult'][] }),
+        },
         ...{ parseAs: 'stream', signal },
       })
       return streamOf(response, data)

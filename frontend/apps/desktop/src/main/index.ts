@@ -312,7 +312,9 @@ function startApplication() {
   const theme = createThemeSetting(profile, nativeTheme)
   const spaces = createTaskSpaces({ profile, endpoint: syncOrigin, session: account })
   const endReplies = handleAssistantChannels(ipcMain, {
-    assistant: createAssistant({ origin: assistantOrigin, session: account }),
+    assistant: createAssistant({
+      ...{ origin: assistantOrigin, session: account, space: spaces.ofAssistant },
+    }),
     assertWindow: assertTrustedSender,
   })
   endPageWatches = () => {

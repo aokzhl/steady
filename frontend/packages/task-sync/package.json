@@ -16,6 +16,7 @@
     "./pomodoro": "./model/pomodoro.ts",
     "./profile": "./model/profile.ts",
     "./project": "./model/project.ts",
+    "./proposal": "./model/proposal.ts",
     "./recurrence": "./model/recurrence.ts",
     "./series": "./model/series.ts",
     "./subtask": "./model/subtask.ts",

@@ -101,9 +101,48 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    propose_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Create
+         * @description Предложить новые задачи. Человек видит карточку, правит её и добавляет задачи сам.
+         *
+         *     До его решения ничего не создано. В ответе – то, что он добавил на деле, или отказ.
+         */
+        post: operations["proposeCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
+        /**
+         * Cancelled
+         * @description The person has declined the Proposal, or written instead of deciding: nothing is changed.
+         */
+        Cancelled: {
+            /**
+             * Closed By Message
+             * @default false
+             */
+            closed_by_message: boolean;
+            /**
+             * Status
+             * @constant
+             */
+            status: "cancelled";
+        };
         /** Chat */
         Chat: {
             /**
@@ -120,6 +159,69 @@ export interface components {
             messages: {
                 [key: string]: components["schemas"]["JsonValue"];
             }[];
+        };
+        /**
+         * ClientContext
+         * @description The device as it is at the moment of the request.
+         */
+        ClientContext: {
+            /** Labels */
+            labels: components["schemas"]["Named"][];
+            /**
+             * Projects
+             * @description The projects that take tasks
+             */
+            projects: components["schemas"]["Named"][];
+            /**
+             * Time
+             * @description Время, ЧЧ:ММ
+             */
+            time: string;
+            /**
+             * Time Zone
+             * @description The IANA name, null where it is not known
+             */
+            time_zone: string | null;
+            /**
+             * Today
+             * Format: date
+             * @description The calendar day of the device
+             */
+            today: string;
+        };
+        /** CreatedSubtask */
+        CreatedSubtask: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CreatedTask
+         * @description A task as the person has added it, with what they have corrected in the card.
+         */
+        CreatedTask: {
+            /** Day */
+            day: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Labels */
+            labels: string[];
+            /** Project */
+            project: string | null;
+            repeat: components["schemas"]["Repeat"] | null;
+            /** Subtasks */
+            subtasks: components["schemas"]["CreatedSubtask"][];
+            /** Time */
+            time: string | null;
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -144,6 +246,57 @@ export interface components {
             /** Status */
             status: "running" | ("completed" | "stopped" | "interrupted");
         };
+        /** Named */
+        Named: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** NewTask */
+        NewTask: {
+            /**
+             * Day
+             * @description null – без даты. Повтору день нужен: он первый
+             */
+            day?: string | null;
+            /**
+             * Labels
+             * @description id меток
+             * @default []
+             */
+            labels: string[];
+            /**
+             * Project
+             * @description id проекта; null – «Входящие»
+             */
+            project?: string | null;
+            repeat?: components["schemas"]["Repeat"] | null;
+            /**
+             * Subtasks
+             * @description Названия подзадач
+             * @default []
+             */
+            subtasks: string[];
+            /**
+             * Time
+             * @description Только вместе с днём
+             */
+            time?: string | null;
+            /**
+             * Title
+             * @description Коротко, без дня и времени
+             */
+            title: string;
+        };
+        /** ProposeCreate */
+        ProposeCreate: {
+            /** Tasks */
+            tasks: components["schemas"]["NewTask"][];
+        };
         /** ReadyStatus */
         ReadyStatus: {
             /**
@@ -152,13 +305,30 @@ export interface components {
              */
             status: "ready";
         };
+        /** Repeat */
+        Repeat: {
+            /**
+             * Days
+             * @description Только для kind = days: 1 – понедельник, 7 – воскресенье
+             * @default []
+             */
+            days: number[];
+            /**
+             * Kind
+             * @description daily – каждый день, weekdays – по будням, days – по дням недели из days, weekly – раз в неделю в любой день. Других повторов нет.
+             * @enum {string}
+             */
+            kind: "daily" | "weekdays" | "days" | "weekly";
+        };
         /**
          * ReplyRequest
-         * @description Either a message of the person or the results of the functions that the last reply has asked for.
+         * @description A message of the person, the results of the functions that the last reply has asked for, or both.
          *
          *     There is no place for a history here: the service keeps it.
          */
         ReplyRequest: {
+            /** @description A repeated request may have another one: only the first counts. */
+            context?: components["schemas"]["ClientContext"] | null;
             /**
              * Id
              * Format: uuid
@@ -169,13 +339,31 @@ export interface components {
             message?: components["schemas"]["HumanMessage"] | null;
             /**
              * Tool Results
-             * @description The results of all the functions that the last reply has asked for.
+             * @description The results of the functions that the last reply has asked for: without a message, of all of them. The result of an earlier call takes the place of the one it has, as when the person has undone what they applied.
              */
             tool_results?: components["schemas"]["ToolResult"][] | null;
         };
-        /** ToolResult */
+        /** TasksCreated */
+        TasksCreated: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "applied";
+            /** Tasks */
+            tasks: components["schemas"]["CreatedTask"][];
+        };
+        /**
+         * ToolResult
+         * @description What came of a function, or why it could not be carried out, such as wrong arguments.
+         */
         ToolResult: {
-            output: components["schemas"]["JsonValue"];
+            /**
+             * Error
+             * @description For the model, in place of `output`
+             */
+            error?: string | null;
+            output?: components["schemas"]["JsonValue"];
             /** Tool Call Id */
             tool_call_id: string;
         };
@@ -536,6 +724,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnavailableStatus"];
+                };
+            };
+        };
+    };
+    proposeCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksCreated"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

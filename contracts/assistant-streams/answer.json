@@ -1,5 +1,6 @@
 {
   "asked": "Что я не успел на этой неделе?",
+  "after": null,
   "waits_after": 5,
   "events": [
     {
@@ -11,41 +12,41 @@
     },
     {
       "type": "text-start",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": "На этой неделе ",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": "остались ",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": "**две задачи**:\n- Разобрать ответы анкеты\n",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": "- Отправить прототип команде\n\n1. Начните с первой\n",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": "2. Потом вторая\n\nПодробнее в [справке](https://example.com/help?week=1)",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-delta",
       "delta": " ![снимок](https://example.com/pixel.png)",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "text-end",
-      "id": "id-1"
+      "id": "id-2"
     },
     {
       "type": "message-metadata",

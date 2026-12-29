@@ -1,7 +1,17 @@
 import { AbstractChat, type ChatInit, type ChatTransport, type UIMessage } from 'ai/ui'
 import { action, computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
-import type { AssistantApi, ReplyEnding, StoredChat } from './assistant-api.ts'
+import {
+  mostResults,
+  type AskedReply,
+  type AssistantApi,
+  type CallResult,
+  type ReplyEnding,
+  type StoredChat,
+} from './assistant-api.ts'
 import { ChatMessages } from './chat-messages.ts'
+import { callsOf, upToResults, withResults } from './function-calls.ts'
+import { OpenedCalls } from './opened-calls.ts'
+import type { Proposal } from './proposal.ts'
 import { ReplyFeed, ReplyRefused } from './reply-feed.ts'
 import { Retry } from './retry.ts'
 
@@ -28,6 +38,8 @@ export type Turn = {
   answer: UIMessage | null
   /** Null for a reply that is whole or still written. */
   ending: ReplyEnding | null
+  /** Whether a Proposal of the answer is applied, so that something has changed. */
+  isApplied: boolean
 }
 
 /** The chat of the package `ai`, which the constructor of it leaves abstract. */
@@ -39,6 +51,10 @@ class Assembler extends AbstractChat<UIMessage> {
 
 const textOf = (message: UIMessage) =>
   message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+
+/** Whether the last thing in a message is a call: its arguments are written, and nothing shows yet. */
+const endsWithCall = (message: UIMessage | undefined) =>
+  message?.role === 'assistant' && message.parts.at(-1)?.type.startsWith('tool-') === true
 
 const lastAsked = (messages: readonly UIMessage[]) =>
   messages.filter(({ role }) => role === 'user').at(-1)
@@ -56,6 +72,9 @@ export class AssistantChat {
   private isSignInNeeded = false
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
+  /** The functions the last reply has called are carried out, or the open cards are closed. */
+  private isSettling = false
+  private readonly calls: OpenedCalls
   /** The reply that is written now. */
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
@@ -73,20 +92,11 @@ export class AssistantChat {
     this.props = props
     this.id = props.chat
     this.draft = props.draft ?? ''
-    const listen = (feed: ReplyFeed, signal: AbortSignal | undefined) => {
-      runInAction(() => (this.feed = feed))
-      return feed.open(signal)
-    }
+    this.calls = new OpenedCalls({ api: props.api, onDecided: () => void this.settle() })
+    // The service has the history, so only what is new goes to it: `ask` has put that into the feed.
     const transport: ChatTransport<UIMessage> = {
-      // The service has the history, so only what is new goes to it: the last message. The results of the
-      // functions the reply has asked for are at the end of it instead once there are functions (#334).
-      sendMessages: async ({ messages, abortSignal }) => {
-        const { id, ...asked } = messages.at(-1)!
-        const message = { id, text: textOf({ id, ...asked }) }
-        const reply = this.props.newId()
-        return listen(this.createFeed(reply, { id: reply, message }), abortSignal)
-      },
-      reconnectToStream: async ({ abortSignal }) => this.feed && listen(this.feed, abortSignal),
+      sendMessages: async ({ abortSignal }) => this.feed!.open(abortSignal),
+      reconnectToStream: async ({ abortSignal }) => this.feed && this.feed.open(abortSignal),
     }
     this.assembler = new Assembler({
       ...{ transport, state: this.messages, generateId: props.newId },
@@ -94,10 +104,18 @@ export class AssistantChat {
     })
     makeObservable<
       this,
-      'reading' | 'isOnline' | 'isSignInNeeded' | 'isStopping' | 'feed' | 'finish' | 'show'
+      | 'reading'
+      | 'isOnline'
+      | 'isSignInNeeded'
+      | 'isStopping'
+      | 'isSettling'
+      | 'feed'
+      | 'finish'
+      | 'show'
     >(this, {
       ...{ draft: observable, reading: observable, isOnline: observable },
       ...{ isSignInNeeded: observable, isStopping: observable, feed: observableRef },
+      isSettling: observable,
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
       ...{
         canSend: computed,
@@ -115,11 +133,22 @@ export class AssistantChat {
     for (const message of this.messages.messages) {
       const last = turns.at(-1)
       if (message.role === 'user')
-        turns.push({ asked: message, answer: null, ending: this.endings.get(message.id) ?? null })
-      else if (last) last.answer = message
+        turns.push({
+          ...{ asked: message, answer: null, isApplied: false },
+          ending: this.endings.get(message.id) ?? null,
+        })
+      else if (last) {
+        last.answer = message
+        last.isApplied = this.calls.proposals.some(
+          ({ call, status }) => call.message === message.id && status === 'applied',
+        )
+      }
     }
     return turns
   }
+  /** The card of the call `call` in the message `message`; null for a call without one. */
+  readonly proposal = (message: string, call: string): Proposal | null =>
+    this.calls.proposal(message, call)
   /** Whether the chat is known to have no messages. */
   get isEmpty() {
     return this.reading === 'read' && this.messages.messages.length === 0
@@ -132,7 +161,9 @@ export class AssistantChat {
     if (!this.isReplying) return null
     if (this.isStopping) return 'stopping'
     if (this.feed?.isLost) return 'reconnecting'
-    return this.messages.status === 'submitted' ? 'thinking' : 'writing'
+    if (this.messages.status === 'submitted' || endsWithCall(this.messages.messages.at(-1)))
+      return 'thinking'
+    return 'writing'
   }
   get blocked(): Blocked | null {
     if (!this.isOnline) return 'offline'
@@ -141,6 +172,9 @@ export class AssistantChat {
   }
   /** Whether a message can be sent, if there is one. */
   get isReady() {
+    return this.canAsk && !this.isSettling
+  }
+  private get canAsk() {
     return this.blocked === null && this.reading === 'read' && !this.isReplying
   }
   get canSend() {
@@ -156,6 +190,7 @@ export class AssistantChat {
       this.retryReading.now()
       this.retryStop.now()
       this.feed?.connectNow()
+      void this.settle()
     })
     return () => {
       this.isEnded = true
@@ -181,22 +216,112 @@ export class AssistantChat {
     const message = (text ?? this.draft).trim()
     if (!this.isReady || message === '') return
     if (text === undefined) this.type('')
+    const undecided = this.calls.proposals.filter(({ status }) => status === 'pending')
+    if (undecided.length === 0) return this.ask(message)
+    // The model must not count on a decision nobody has made: the message closes the open cards.
+    runInAction(() => (this.isSettling = true))
+    void Promise.all(undecided.map((proposal) => proposal.close())).then(() => {
+      runInAction(() => (this.isSettling = false))
+      if (!this.isEnded) this.ask(message)
+    })
+  }
+  private ask(text: string) {
     if (this.id === null) {
       this.id = this.props.newId()
       this.props.remember(this.id)
     }
     const id = this.props.newId()
-    void this.assembler.sendMessage({
-      ...{ id, role: 'user', parts: [{ type: 'text', text: message }] },
-    })
+    this.expect({ message: { id, text }, ...this.unheardResults() })
+    void this.assembler.sendMessage({ id, role: 'user', parts: [{ type: 'text', text }] })
   }
 
-  /** Asks for the last reply anew after it was stopped or broke off: the same message under another reply. */
+  /**
+   * Asks for the last reply anew after it was stopped or broke off: the same message under another reply, or the
+   * same results if it went on from them.
+   */
   readonly retry = () => {
     const last = this.turns.at(-1)
     if (!this.isReady || !last?.ending) return
     runInAction(() => this.endings.delete(last.asked.id))
+    const answer = last.answer && upToResults(last.answer)
+    if (answer) {
+      this.replaceLast(answer)
+      return this.goOn(
+        callsOf(answer).answered.map((call) => this.calls.resultOf(call) ?? call.result),
+      )
+    }
+    const { id } = last.asked
+    this.expect({ message: { id, text: textOf(last.asked) }, ...this.unheardResults() })
     void this.assembler.regenerate()
+  }
+
+  /** Asks the last reply to go on from the results of the functions it has called. */
+  private goOn(results: readonly CallResult[]) {
+    const last = this.messages.messages.at(-1)!
+    this.replaceLast(withResults(last, results))
+    this.expect({ results: results.slice(-mostResults) })
+    void this.assembler.sendMessage()
+  }
+  private replaceLast(message: UIMessage) {
+    this.messages.messages = [...this.messages.messages.slice(0, -1), message]
+  }
+
+  /**
+   * What the service has yet to hear: the results of the last calls, and what the user has decided since about the
+   * earlier ones, as after «Отменить».
+   */
+  private unheardResults(): Pick<AskedReply, 'results'> {
+    const last = this.messages.messages.at(-1)
+    const open = last && !this.hasEnding ? callsOf(last).open : []
+    const results = new Map(
+      this.calls.proposals.flatMap(({ call, isUntold, result }) =>
+        isUntold && result ? [[call.call, result]] : [],
+      ),
+    )
+    for (const call of open) {
+      const result = this.calls.resultOf(call)
+      if (result) results.set(call.call, result)
+    }
+    return results.size === 0 ? {} : { results: [...results.values()].slice(-mostResults) }
+  }
+  /** Whether the last reply was stopped or broke off: nobody waits for the calls in it. */
+  private get hasEnding() {
+    const asked = lastAsked(this.messages.messages)
+    return asked !== undefined && this.endings.has(asked.id)
+  }
+
+  /**
+   * Carries out the functions the last reply has called and shows the cards of the others. Once each call has a
+   * result the reply goes on, also of what was decided before a restart or without a network.
+   */
+  private async settle(): Promise<void> {
+    if (this.isSettling || this.isEnded || this.reading !== 'read') return
+    const { messages } = this.messages
+    const openIn = (message: UIMessage | undefined) =>
+      message?.role === 'assistant' && !this.isReplying && !this.hasEnding
+        ? callsOf(message).open
+        : []
+    const unopened = [
+      ...messages.flatMap((message) =>
+        callsOf(message).answered.filter((call) => 'output' in call),
+      ),
+      ...openIn(messages.at(-1)),
+    ].filter(this.calls.isNew)
+    if (unopened.length > 0) {
+      runInAction(() => (this.isSettling = true))
+      // Rejected, the space of the account is closed, and the chat with it.
+      const isOpened = await this.calls.open(unopened).then(
+        () => true,
+        () => false,
+      )
+      runInAction(() => (this.isSettling = false))
+      // A reply may have ended meanwhile with calls of its own.
+      return isOpened ? this.settle() : undefined
+    }
+    if (this.isEnded || !this.canAsk) return
+    const open = openIn(this.messages.messages.at(-1))
+    const results = open.flatMap((call) => this.calls.resultOf(call) ?? [])
+    if (open.length > 0 && results.length === open.length) this.goOn(results)
   }
 
   /** «Стоп»: the service ends the reply, and the last events of it tell so. */
@@ -221,12 +346,33 @@ export class AssistantChat {
     })
   }
 
-  private createFeed(reply: string, asked: ConstructorParameters<typeof ReplyFeed>[0]['asked']) {
+  /** Puts a request for a reply into the feed that the package `ai` opens next. */
+  private expect(asked: Omit<AskedReply, 'id'>) {
+    const id = this.props.newId()
+    this.follow(id, { id, ...asked })
+  }
+  /** Listens next to the reply `reply`, which begins with the request `asked` or was asked for before. */
+  private follow(reply: string, asked: AskedReply | null) {
     const { api } = this.props
-    return new ReplyFeed({
+    // What the request tells of: a decision made meanwhile is another version.
+    const told = this.calls.proposals.flatMap((proposal) =>
+      asked?.results?.some(({ call }) => call === proposal.call.call)
+        ? [{ proposal, version: proposal.version }]
+        : [],
+    )
+    const feed: ReplyFeed = new ReplyFeed({
       ...{ api, chat: this.id!, reply, asked },
-      onChange: () => this.askToStop(),
+      onChange: () => {
+        this.askToStop()
+        if (!feed.hasBegun) return
+        for (const { proposal, version } of told.splice(0)) {
+          proposal.wasTold(version)
+          // Not kept, it is told once more after a restart, which changes nothing.
+          api.keepTold(proposal.call, version).catch(() => {})
+        }
+      },
     })
+    runInAction(() => (this.feed = feed))
   }
 
   /** The reply is over, or nobody listens to it here any more. */
@@ -244,14 +390,15 @@ export class AssistantChat {
       return this.stopInService(feed.reply)
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
-    if (!isError) return
+    if (!isError) return void this.settle()
     const reason = error instanceof ReplyRefused ? error.reason : null
     // The service knows more about the chat than this device.
     if (reason === 'conflict' || reason === 'gone' || reason === 'unknown')
-      return void this.read(asked)
+      return void this.read(feed.isOfMessage ? asked : undefined)
     this.isSignInNeeded = reason === 'signIn'
     // The next sign-in opens the chat anew, without a message the service has not got.
-    if (this.isSignInNeeded && !feed.hasBegun) return this.takeBack(asked)
+    if (this.isSignInNeeded && !feed.hasBegun)
+      return feed.isOfMessage ? this.takeBack(asked) : undefined
     this.endings.set(asked.id, 'interrupted')
   }
 
@@ -284,14 +431,20 @@ export class AssistantChat {
     this.reading = 'read'
     this.messages.messages = messages
     this.endings.clear()
+    this.calls.forget()
     if (asked && !messages.some(({ id }) => id === asked.id)) this.takeBack(asked)
     if (!chat) return
     const { id, status } = chat.lastReply
     const last = lastAsked(messages)
     if (last && (status === 'stopped' || status === 'interrupted'))
       this.endings.set(last.id, status)
-    if (status !== 'running') return
-    this.feed = this.createFeed(id, null)
-    void this.assembler.resumeStream()
+    if (status === 'running') {
+      this.follow(id, null)
+      // A reply that goes on from results writes the message that has them. The package begins a resumed one from
+      // nothing, and what the message had would be gone.
+      if (messages.at(-1)?.role === 'assistant') void this.assembler.sendMessage()
+      else void this.assembler.resumeStream()
+    }
+    void this.settle()
   }
 }

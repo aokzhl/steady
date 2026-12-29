@@ -1,3 +1,9 @@
+import type {
+  AcceptedChange,
+  ProposalAnswer,
+  ProposalState,
+  ProposedChange,
+} from '@steady/task-sync'
 import type { UIMessage } from 'ai/ui'
 
 /** The longest message the service takes, in characters. */
@@ -12,12 +18,53 @@ export type ReplyEnding = 'stopped' | 'interrupted'
  */
 export type Refusal = 'conflict' | 'gone' | 'unknown' | 'signIn' | 'failed'
 
-/** What a client asks: a message of the person. The results of functions will be asked with here too (#334). */
+/** What came of the call `call` of a function, for the model, or why it could not be carried out. */
+export type CallResult = { call: string } & ({ output: unknown } | { error: string })
+
+/** The most results one request takes. */
+export const mostResults = 32
+
+/**
+ * What a client asks: a message of the person, the results of the functions the last reply has called, or both.
+ * With a message a result may also be a later one of an earlier call.
+ */
 export type AskedReply = {
   /** Made up by the client: a repeated request with it gets the same reply. */
   id: string
-  message: { id: string; text: string }
+  message?: { id: string; text: string }
+  results?: CallResult[]
 }
+
+/** A function the model has called in the message `message` of the chat. */
+export type FunctionCall = {
+  message: string
+  call: string
+  name: string
+  /** The arguments as the model wrote them: nobody has checked them. */
+  input: unknown
+  /** What the service has as the result; absent while it waits for one. */
+  output?: unknown
+}
+
+/** A call that proposes a change, with what is known of the decision. */
+export type OpenedProposal = {
+  kind: 'proposed'
+  change: ProposedChange
+  state: ProposalState
+}
+
+/** What a client makes of a call. */
+export type OpenedCall =
+  /** It is carried out, or its arguments are wrong: the model gets the result. Null when it has one. */
+  | { kind: 'answered'; result: CallResult | null }
+  /** It waits for the person, and a card shows it. */
+  | OpenedProposal
+
+export type ProposalDecision =
+  | { kind: 'apply'; change: AcceptedChange }
+  /** «Не надо», or the next message instead of a decision. */
+  | { kind: 'decline'; byMessage: boolean }
+  | { kind: 'undo' }
 
 /** What comes over one connection of a reply. */
 export type ReplyUpdate =
@@ -40,7 +87,10 @@ export type ChatReading =
   | { kind: 'lost' }
   | { kind: 'refused'; reason: Refusal }
 
-/** The service of the Assistant for one account. Each client gives its own, and nothing here rejects. */
+/**
+ * The service of the Assistant for one account, and the functions the client carries out for the model. Each client
+ * gives its own. Of the service nothing rejects.
+ */
 export type AssistantApi = {
   readChat(chat: string): Promise<ChatReading>
   /** Asks for a reply and listens to it until the returned stop, which leaves the reply going on. */
@@ -54,6 +104,12 @@ export type AssistantApi = {
   ): () => void
   /** Ends a reply in the service; true once it has heard, also of a reply it does not know. */
   stopReply(chat: string, reply: string): Promise<boolean>
+  /** Carries out calls of functions, or tells what they propose, in their order. */
+  openCalls(calls: readonly FunctionCall[]): Promise<OpenedCall[]>
+  /** Carries out what the person has decided about a call that proposes a change. */
+  decide(call: FunctionCall, decision: ProposalDecision): Promise<ProposalAnswer>
+  /** Keeps that the service has heard of the decision `version` about a call. */
+  keepTold(call: FunctionCall, version: number): Promise<void>
   /** Tells whether the device has a network, now and with every change. */
   watchOnline(listener: (isOnline: boolean) => void): () => void
 }

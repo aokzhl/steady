@@ -18,6 +18,7 @@ from assistant.auth import SigningKeys
 from assistant.chats import router as chats_router
 from assistant.database import database_url as configured_database_url
 from assistant.database import open_database
+from assistant.functions import CLIENT_FUNCTIONS, webhooks
 from assistant.replies import Replies
 from assistant.scripted_model import scripted_model
 
@@ -39,7 +40,7 @@ class UnavailableStatus(BaseModel):
 def create_app(
     database_url: str | None = None,
     model: Model | None = None,
-    tools: Sequence[ToolDefinition] = (),
+    tools: Sequence[ToolDefinition] = CLIENT_FUNCTIONS,
 ) -> FastAPI:
     """`tools` are the functions the client carries out: a reply ends on a call of one."""
     agent = Agent(
@@ -84,6 +85,7 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
         max_body_size=MAX_BODY,
+        webhooks=webhooks,
     )
 
     app.include_router(chats_router)

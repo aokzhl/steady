@@ -37,6 +37,16 @@ export type {
   SpaceSnapshot,
   TaskRecord,
 } from './model/space-snapshot.ts'
+export type {
+  AcceptedChange,
+  CreatedTask,
+  ProposalAnswer,
+  ProposalResult,
+  ProposalState,
+  ProposedChange,
+  ProposedTask,
+} from './model/proposal.ts'
+export type { AssignableCatalog, ProposalCommands } from './service/proposals.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'

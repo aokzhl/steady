@@ -32,6 +32,7 @@ import {
   type PomodoroPlan,
   type PomodoroSettings,
   type Profile,
+  type ProposalCommands,
   type SessionAction,
   type SessionTool,
   type TaskSchedule,
@@ -246,6 +247,8 @@ export function createTaskSpaces({
   }
 
   return {
+    /** The space of an account for the functions of the Assistant. */
+    ofAssistant: (owner: TaskOwner): ProposalCommands => open(owner),
     /** Watches what the open screens of `request` show under the renderer's watch `id`. */
     watchSpace(
       owner: TaskOwner,

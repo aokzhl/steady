@@ -1,10 +1,21 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import { longestMessage, type AskedReply, type ReplyUpdate } from '@steady/stores/assistant-api'
+import {
+  longestMessage,
+  mostResults,
+  type AskedReply,
+  type FunctionCall,
+  type ProposalDecision,
+  type ReplyUpdate,
+} from '@steady/stores/assistant-api'
+import type { AcceptedChange, Repeat } from '@steady/task-sync'
 import { z } from 'zod'
 import {
+  decideProposalChannel,
   followReplyChannel,
   hasAssistantChannel,
+  keepProposalToldChannel,
   leaveReplyChannel,
+  openCallsChannel,
   readChatChannel,
   replyUpdateChannel,
   startReplyChannel,
@@ -19,10 +30,43 @@ type AssistantPorts = {
 }
 
 const id = z.uuid()
+/** The model makes it up; the service takes no longer ones. */
+const callId = z.string().min(1).max(128)
 const asked = z.strictObject({
   id,
-  message: z.strictObject({ id, text: z.string().min(1).max(longestMessage) }),
+  message: z.strictObject({ id, text: z.string().min(1).max(longestMessage) }).exactOptional(),
+  results: z
+    .array(
+      z.union([
+        z.strictObject({ call: callId, output: z.unknown() }),
+        z.strictObject({ call: callId, error: z.string().min(1) }),
+      ]),
+    )
+    .max(mostResults)
+    .exactOptional(),
 } satisfies Record<keyof AskedReply, z.ZodType>)
+const functionCall = z.strictObject({
+  ...{ message: id, call: callId, name: z.string(), input: z.unknown() },
+  output: z.unknown().optional(),
+} satisfies Record<keyof FunctionCall, z.ZodType>)
+// The space checks the values themselves: here is only that they are of their types.
+const repeat: z.ZodType<Repeat> = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.enum(['daily', 'weekdays', 'weekly']) }),
+  z.strictObject({ kind: z.literal('days'), days: z.array(z.int()).max(7) }),
+])
+const acceptedTask = z.strictObject({
+  ...{ index: z.int().min(0).max(49), title: z.string(), project: id.nullable() },
+  ...{ day: z.iso.date().nullable(), time: z.string().nullable(), labels: z.array(id) },
+  ...{ repeat: repeat.nullable(), subtasks: z.array(z.string()) },
+} satisfies Record<keyof AcceptedChange['tasks'][number], z.ZodType>)
+const decision: z.ZodType<ProposalDecision> = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('apply'),
+    change: z.strictObject({ kind: z.literal('create'), tasks: z.array(acceptedTask).max(50) }),
+  }),
+  z.strictObject({ kind: z.literal('decline'), byMessage: z.boolean() }),
+  z.strictObject({ kind: z.literal('undo') }),
+])
 const start = z.tuple([id, asked, id])
 const follow = z.tuple([id, id, z.int().min(0), id])
 
@@ -59,6 +103,15 @@ export function handleAssistantChannels(
   })
   handle(stopReplyChannel, (_sender, scope, chat, reply) =>
     assistant.stopReply(scope, id.parse(chat), id.parse(reply)),
+  )
+  handle(openCallsChannel, (_sender, scope, calls) =>
+    assistant.openCalls(scope, z.array(functionCall).parse(calls)),
+  )
+  handle(decideProposalChannel, (_sender, scope, call, chosen) =>
+    assistant.decide(scope, functionCall.parse(call), decision.parse(chosen)),
+  )
+  handle(keepProposalToldChannel, (_sender, scope, call, version) =>
+    assistant.keepTold(scope, functionCall.parse(call), z.int().parse(version)),
   )
   handle(leaveReplyChannel, (_sender, watch) => {
     if (typeof watch === 'string') leave(watch)

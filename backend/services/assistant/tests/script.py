@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from threading import Event
 from typing import Any
 
-from pydantic_ai import ModelMessage
+from pydantic_ai import ModelMessage, ToolDefinition
 from pydantic_ai.messages import ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
@@ -24,12 +24,16 @@ class Script:
     def __init__(self, *answers: list[Any]):
         self.answers = list(answers)
         self.requests: list[list[ModelMessage]] = []
+        self.instructions: list[str] = []
+        self.functions: list[ToolDefinition] = []
         self.model = FunctionModel(stream_function=self.answer, model_name="script")
 
     async def answer(
-        self, messages: list[ModelMessage], _: AgentInfo
+        self, messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[Any]:
         self.requests.append(list(messages))
+        self.instructions.append(info.instructions or "")
+        self.functions = info.function_tools
         for step in self.answers[len(self.requests) - 1]:
             if isinstance(step, Gate):
                 while not step.is_set():

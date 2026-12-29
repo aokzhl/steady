@@ -1,6 +1,7 @@
 import type { ReplyUpdate } from '@steady/stores/assistant-api'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createAssistant } from './assistant'
+import type { FunctionSpace } from './functions'
 
 const chat = 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10'
 const reply = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
@@ -50,6 +51,21 @@ function createAccount() {
   }
 }
 
+/** What the model is told of the Mac with each request. */
+const context = {
+  ...{ today: '2026-12-30', time: '01:30', time_zone: 'Asia/Almaty' },
+  projects: [{ id: 'project', name: 'Личное' }],
+  labels: [{ id: 'label', name: 'важное' }],
+}
+/** The tasks of the account: only what a request tells of them. */
+const space = (): FunctionSpace =>
+  ({
+    readAssignable: async () => ({
+      projects: [{ id: 'project', name: 'Личное', color: null, archived: false }],
+      labels: [{ id: 'label', name: 'важное', color: null }],
+    }),
+  }) as unknown as FunctionSpace
+
 /** A stream the test writes to as the service does. */
 function createStream() {
   let controller!: ReadableStreamDefaultController<Uint8Array>
@@ -68,23 +84,28 @@ const updates: ReplyUpdate[] = []
 const listener = (update: ReplyUpdate) => void updates.push(update)
 const settled = () => vi.advanceTimersByTimeAsync(0)
 
+const { TZ } = process.env
 beforeEach(() => {
-  vi.useFakeTimers()
+  // Half past one at night: in UTC it is still the day before.
+  process.env.TZ = 'Asia/Almaty'
+  vi.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') })
   updates.length = 0
 })
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  if (TZ === undefined) delete process.env.TZ
+  else process.env.TZ = TZ
 })
 
 test('a reply comes event by event, however the network cuts it into pieces', async () => {
   const stream = createStream()
   const requests = createNetwork([{ body: stream }])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   assistant.startReply('scope', chat, asked, listener)
   await settled()
   expect(requests).toEqual([
-    { method: 'POST', path: '/replies', token: 'Bearer token-1', body: asked },
+    { method: 'POST', path: '/replies', token: 'Bearer token-1', body: { ...asked, context } },
   ])
   expect(updates).toEqual([{ kind: 'open' }])
   const bytes = new TextEncoder().encode(
@@ -107,7 +128,7 @@ test('a reply comes event by event, however the network cuts it into pieces', as
 test('a reply is followed from a number, and stopped listening to without an end of it', async () => {
   const stream = createStream()
   const requests = createNetwork([{ body: stream }])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   const leave = assistant.followReply('scope', chat, reply, 7, listener)
   await settled()
   expect(requests[0]).toMatchObject({ method: 'GET', path: `/replies/${reply}/events?after=7` })
@@ -121,7 +142,7 @@ test('a reply is followed from a number, and stopped listening to without an end
 test('a connection that is cut, or silent for longer than the pings of the service, is lost', async () => {
   const [cut, silent] = [createStream(), createStream()]
   createNetwork([{ body: cut }, { body: silent }])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   assistant.startReply('scope', chat, asked, listener)
   await settled()
   cut.cut()
@@ -148,7 +169,7 @@ test.each([
   [503, { kind: 'lost' }],
 ] as const)('the answer %i is told as what it means', async (status, update) => {
   createNetwork([{ status, body: '{"detail":"no"}' }])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   assistant.startReply('scope', chat, asked, listener)
   await settled()
   expect(updates).toEqual([update])
@@ -162,7 +183,7 @@ test('one token serves until it is old or refused', async () => {
     { status: 204 },
     { status: 204 },
   ])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   const stop = () => assistant.stopReply('scope', chat, reply)
   expect([await stop(), await stop(), await stop()]).toEqual([true, true, true])
   await vi.advanceTimersByTimeAsync(600_000)
@@ -177,7 +198,7 @@ test('a reply the service does not know is stopped as well, and one it did not h
     { status: 404, body: '{}' },
     { status: 503, body: '{}' },
   ])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   expect(await assistant.stopReply('scope', chat, reply)).toBe(true)
   expect(await assistant.stopReply('scope', chat, reply)).toBe(false)
 })
@@ -186,7 +207,7 @@ test('a chat is read as the service keeps it, and an unknown one is none', async
   const messages = [{ id: 'message', role: 'user', parts: [{ type: 'text', text: 'Привет' }] }]
   const body = JSON.stringify({ id: chat, messages, last_reply: { id: reply, status: 'running' } })
   createNetwork([{ body }, { status: 404, body: '{}' }, { body: '{"messages":"?"}' }])
-  const assistant = createAssistant({ origin, session: createAccount().session })
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
   const read = () => assistant.readChat('scope', chat)
   expect(await read()).toEqual({
     kind: 'read',
@@ -200,7 +221,7 @@ test('a chat is read as the service keeps it, and an unknown one is none', async
 test('a closed session asks to sign in, and a guest or another account gets nothing', async () => {
   const requests = createNetwork([])
   const account = createAccount()
-  const assistant = createAssistant({ origin, session: account.session })
+  const assistant = createAssistant({ origin, session: account.session, space })
   account.close()
   expect(await assistant.readChat('scope', chat)).toEqual({ kind: 'refused', reason: 'signIn' })
   account.changeTo('guest')
@@ -214,7 +235,7 @@ test('nothing of an account comes once another one is open', async () => {
   const stream = createStream()
   const requests = createNetwork([{ body: stream }, { status: 204 }])
   const account = createAccount()
-  const assistant = createAssistant({ origin, session: account.session })
+  const assistant = createAssistant({ origin, session: account.session, space })
   assistant.startReply('scope', chat, asked, listener)
   await settled()
   updates.length = 0
@@ -228,7 +249,37 @@ test('nothing of an account comes once another one is open', async () => {
 })
 
 test('without an address there is no Assistant', async () => {
-  const assistant = createAssistant({ origin: null, session: createAccount().session })
+  const assistant = createAssistant({ origin: null, session: createAccount().session, space })
   expect(assistant.isThere).toBe(false)
   await expect(assistant.readChat('scope', chat)).rejects.toThrow()
+})
+
+test('the results of functions go to the service under its names', async () => {
+  const stream = createStream()
+  const requests = createNetwork([{ body: stream }])
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  const results = [
+    { call: 'call-1', output: { status: 'cancelled' } },
+    { call: 'call-2', error: 'day: Такого дня нет.' },
+  ]
+  assistant.startReply('scope', chat, { id: reply, results }, listener)
+  await settled()
+  expect(requests[0]!.body).toEqual({
+    ...{ id: reply, context },
+    tool_results: [
+      { tool_call_id: 'call-1', output: { status: 'cancelled' } },
+      { tool_call_id: 'call-2', error: 'day: Такого дня нет.' },
+    ],
+  })
+})
+
+test('functions work with the tasks of the current account alone', async () => {
+  const account = createAccount()
+  const opened = vi.fn(space)
+  const assistant = createAssistant({ origin, session: account.session, space: opened })
+  const call = { message: reply, call: 'call-1', name: 'propose_create', input: {} }
+  expect(() => assistant.openCalls('another', [call])).toThrow('Контекст задачи изменился.')
+  account.changeTo('guest')
+  await expect(assistant.decide('guest', call, { kind: 'undo' })).rejects.toThrow('в аккаунте')
+  expect(opened).not.toHaveBeenCalled()
 })

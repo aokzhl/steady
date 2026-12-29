@@ -18,6 +18,7 @@ import {
   today,
 } from './sync-stand.mjs'
 import { checkAccount } from './account-sync.mjs'
+import { checkAssistant } from './assistant-sync.mjs'
 import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkPomodoroPlan } from './pomodoro-plan-sync.mjs'
@@ -45,6 +46,7 @@ const scenarios = {
   series: checkSeries,
   stopwatch: checkStopwatch,
   'pomodoro-plan': checkPomodoroPlan,
+  assistant: checkAssistant,
   'guest-import': checkGuestImport,
   account: checkAccount,
 }
