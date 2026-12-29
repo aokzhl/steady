@@ -48,7 +48,7 @@ async function signIn(email, password) {
 }
 async function signOut() {
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
+  // Nothing waits to be sent, so it asks nothing more.
   await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()
   await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
 }
