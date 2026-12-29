@@ -16,7 +16,7 @@ export type RememberedAssistant = {
   /** The open chat; null before its first message. */
   chat: string | null
   /** What the service last told; null for an account that may not use it. */
-  assistant: 'on' | 'off' | null
+  assistant: Exclude<AccessState, 'closed'> | null
 }
 
 type AssistantProps = {
@@ -30,7 +30,17 @@ type AssistantProps = {
 }
 
 /** Why something was not done. */
-export type Failure = Extract<Answered<never>, { kind: 'lost' }>['kind'] | Refusal
+export type Failure = 'lost' | Refusal
+
+/** A command that the service has not carried out. */
+export class NotDone extends Error {
+  readonly reason: Failure
+
+  constructor(reason: Failure) {
+    super(reason)
+    this.reason = reason
+  }
+}
 
 /**
  * The Assistant of one account: whether the account may use it, the open chat and the past ones. Nothing is sent
@@ -52,7 +62,7 @@ export class Assistant {
   /** Whether the past chats show in place of the open one. */
   isListShown = false
   /** Whether a chat is read without the consent, in place of the question for it. */
-  private isReading = false
+  private readsPast = false
   private stopChat = () => {}
   private readonly props: AssistantProps
   private readonly retry = new Retry()
@@ -65,11 +75,17 @@ export class Assistant {
     this.props = props
     this.access = props.remembered.assistant
     this.chat = this.createChat(props.remembered.chat, props.draft ?? '', null)
-    makeObservable<this, 'isReading' | 'take' | 'switchTo'>(this, {
+    makeObservable<this, 'readsPast' | 'applyAccess' | 'switchTo'>(this, {
       ...{ access: observable, consent: observableRef, problem: observable, chat: observableRef },
       ...{ pastChats: observableRef, listProblem: observable, isListShown: observable },
-      ...{ isReading: observable, isThere: computed, asksConsent: computed },
-      ...{ take: action, switchTo: action, showList: action, askConsent: action, newChat: action },
+      ...{ readsPast: observable, isThere: computed, asksConsent: computed },
+      ...{
+        applyAccess: action,
+        switchTo: action,
+        showList: action,
+        askConsent: action,
+        newChat: action,
+      },
       openChat: action,
     })
   }
@@ -80,7 +96,7 @@ export class Assistant {
   }
   /** Whether the question for the consent takes the place of the chat. */
   get asksConsent() {
-    return this.access === 'off' && !this.isReading
+    return this.access === 'off' && !this.readsPast
   }
 
   /** Follows the network and asks for the access, until the returned stop. A reply is left to the service. */
@@ -106,7 +122,7 @@ export class Assistant {
     if (this.isEnded || this.accessReading !== reading) return
     if (answer.kind === 'read') {
       this.retry.worked()
-      return this.take(answer.value.state, answer.value.consent)
+      return this.applyAccess(answer.value.state, answer.value.consent)
     }
     const problem = failureOf(answer)
     runInAction(() => (this.problem = problem))
@@ -114,47 +130,45 @@ export class Assistant {
     if (problem !== 'signIn') this.retry.later(() => void this.refresh())
   }
 
-  /** «Разрешить»: consents to the text that shows. Returns why it was not done; null if it was. */
-  readonly allow = async (): Promise<Failure | null> => {
+  /** «Разрешить»: consents to the text that shows. */
+  readonly allow = async (): Promise<void> => {
     const { consent } = this
-    if (!consent) return 'failed'
+    if (!consent) throw new NotDone('failed')
     const answer = await this.props.api.giveConsent(consent.version)
-    if (this.isEnded) return null
+    if (this.isEnded) return
     if (answer.kind === 'read') {
       this.accessReading = null
-      this.take(answer.value.state, answer.value.consent)
-      return null
+      return this.applyAccess(answer.value.state, answer.value.consent)
     }
     // There is another text by now, or the account has left the beta.
     if (answer.kind === 'refused') await this.refresh()
-    return failureOf(answer)
+    throw new NotDone(failureOf(answer))
   }
 
-  /** «Отключить»: from now on nothing is sent. Returns why it was not done; null if it was. */
-  readonly turnOff = async (deleteChats: boolean): Promise<Failure | null> => {
+  /** «Отключить»: from now on nothing is sent. */
+  readonly turnOff = async (deleteChats: boolean): Promise<void> => {
     const answer = await this.props.api.withdrawConsent(deleteChats)
-    if (this.isEnded) return null
+    if (this.isEnded) return
     if (answer.kind !== 'read') {
       // It may have been done all the same.
       void this.refresh()
-      return failureOf(answer)
+      throw new NotDone(failureOf(answer))
     }
     runInAction(() => {
       this.accessReading = null
-      this.take('off', this.consent)
+      this.applyAccess('off', this.consent)
       if (deleteChats) {
         this.listReading = null
         this.pastChats = []
       }
       this.newChat()
     })
-    return null
   }
 
   /** «Включить…»: shows the question for the consent. The chat that was read comes back after it. */
   askConsent() {
     this.isListShown = false
-    this.isReading = false
+    this.readsPast = false
   }
 
   /** «Прошлые чаты» in place of the open one, read anew each time. */
@@ -176,38 +190,36 @@ export class Assistant {
   /** Opens a past chat, also only for reading. A reply that goes on in the one before is left to the service. */
   openChat(id: string) {
     this.isListShown = false
-    this.isReading = this.access === 'off'
+    this.readsPast = this.access === 'off'
     if (id === this.chat.id) return
     this.switchTo(id)
   }
   /** «+»: an empty chat, which the service gets with its first message. */
   newChat() {
-    this.isListShown = false
-    this.isReading = false
+    this.askConsent()
     if (this.chat.id !== null) this.switchTo(null)
   }
 
-  /** Deletes a past chat for all devices. Returns why it was not done; null if it was. */
-  readonly deleteChat = async (id: string): Promise<Failure | null> => {
+  /** Deletes a past chat for all devices. */
+  readonly deleteChat = async (id: string): Promise<void> => {
     const answer = await this.props.api.deleteChat(id)
-    if (this.isEnded) return null
+    if (this.isEnded) return
     // Another device was first.
     const isGone =
       answer.kind === 'read' || (answer.kind === 'refused' && answer.reason === 'unknown')
-    if (!isGone) return failureOf(answer)
+    if (!isGone) throw new NotDone(failureOf(answer))
     runInAction(() => {
       // A list that is being read may still have it.
       this.listReading = null
       this.pastChats = this.pastChats?.filter((chat) => chat.id !== id) ?? null
       if (this.chat.id === id) this.switchTo(null)
     })
-    return null
   }
 
-  private take(access: AccessState, consent: ConsentText | null) {
+  private applyAccess(access: AccessState, consent: ConsentText | null) {
     if (access !== this.access)
       this.props.remember({ assistant: access === 'closed' ? null : access })
-    if (access !== 'off') this.isReading = false
+    if (access !== 'off') this.readsPast = false
     ;[this.access, this.consent, this.problem] = [access, consent, null]
   }
 
@@ -217,16 +229,20 @@ export class Assistant {
       ...{ api, chat: id, draft, newId, limit },
       isAllowed: () => this.access === 'on',
       onDenied: () => {
-        runInAction(() => this.take('off', this.consent))
+        runInAction(() => this.applyAccess('off', this.consent))
         void this.refresh()
       },
       remember: (kept) => {
-        if (this.chat === chat) remember({ chat: kept })
+        if (this.chat !== chat) return
+        // It was deleted, perhaps on another device, so nothing is left to read.
+        if (kept === null) this.readsPast = false
+        remember({ chat: kept })
       },
     })
     return chat
   }
   private switchTo(id: string | null) {
+    if (id === null) this.readsPast = false
     this.stopChat()
     this.chat = this.createChat(id, this.chat.draft, this.chat.limit)
     this.props.remember({ chat: id })

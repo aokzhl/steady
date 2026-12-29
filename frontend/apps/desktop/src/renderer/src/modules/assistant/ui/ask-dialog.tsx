@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { observer } from 'mobx-react-lite'
 import { Button } from '@/shared/ui/button'
 import {
   Dialog,
@@ -8,6 +9,7 @@ import {
   DialogTitle,
   useFocusBack,
 } from '@/shared/ui/dialog'
+import { failureOf, failureReason } from '../model/failure-reason'
 
 type AskDialogProps = {
   title: string
@@ -16,44 +18,38 @@ type AskDialogProps = {
   verb: string
   cancel: string
   isDangerous?: boolean
-  /** Does it; returns why it was not done, or null once it was, and the dialog closes. */
-  onConfirm: () => Promise<string | null>
+  /** What the button carries out. Its owner closes the dialog once it is done. */
+  command: { isRunning: boolean; failure: { error: unknown } | null }
+  /** What to tell when it was not done, as «Не удалось удалить чат.» */
+  notDone: string
+  onConfirm: () => void
   onClose: () => void
   children?: ReactNode
 }
 
 /** Asks before something that cannot be taken back. */
-export const AskDialog = ({
+export const AskDialog = observer(function AskDialog({
   title,
   text,
   verb,
   cancel,
   isDangerous = true,
+  command: { isRunning, failure },
+  notDone,
   onConfirm,
   onClose,
   children,
-}: AskDialogProps) => {
-  const [isRunning, setRunning] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+}: AskDialogProps) {
   const focusBack = useFocusBack()
-  async function confirm() {
-    if (isRunning) return
-    setRunning(true)
-    setProblem(null)
-    const reason = await onConfirm()
-    setRunning(false)
-    if (reason === null) onClose()
-    else setProblem(reason)
-  }
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogContent className="max-w-lg gap-3 p-5" onCloseAutoFocus={focusBack}>
         <DialogTitle className="text-base">{title}</DialogTitle>
         <DialogDescription>{text}</DialogDescription>
         {children}
-        {problem && (
+        {failure && (
           <p role="alert" className="text-sm text-destructive">
-            {problem}
+            {failureReason(notDone, failureOf(failure.error))}
           </p>
         )}
         <div className="mt-2 flex justify-end gap-2">
@@ -67,7 +63,7 @@ export const AskDialog = ({
             variant={isDangerous ? 'destructive' : 'default'}
             size="sm"
             aria-disabled={isRunning || undefined}
-            onClick={() => void confirm()}
+            onClick={onConfirm}
           >
             {verb}
           </Button>
@@ -75,4 +71,4 @@ export const AskDialog = ({
       </DialogContent>
     </Dialog>
   )
-}
+})

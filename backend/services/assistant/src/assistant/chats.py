@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -10,43 +10,30 @@ from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import Row, select
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant.auth import ErrorDetail, Owner, verified_owner
-from assistant.consent import AccessDenied, ConsentText, Denial, require_access
+from assistant.consent import AccessDenied, Denial, require_access
+from assistant.endpoints import (
+    NO_STORE,
+    UNAUTHORIZED,
+    Database,
+    ReplyService,
+    ShownText,
+    SpendingService,
+    refusal,
+)
 from assistant.history import shown_messages, stored_messages
 from assistant.past_chats import chats_of, delete_chats
-from assistant.replies import Replies, Status, Turn
-from assistant.spending import Limit, LimitReached, Spending
+from assistant.replies import Status, Turn
+from assistant.spending import Limit, LimitReached
 from assistant.tables import chats, replies
 from assistant.turns import Conflict, DoesNotFit, ReplyRequest, accept
-
-Responses = dict[int | str, dict[str, Any]]
-
-
-def refusal(status: int, model: type[BaseModel], description: str) -> Responses:
-    """Spelled out, because `model` would describe the refusals of a stream as events, and they are JSON."""
-    schema = model.model_json_schema()
-    return {
-        status: {
-            "description": description,
-            "content": {"application/json": {"schema": schema}},
-        }
-    }
-
-
-UNAUTHORIZED = {
-    **refusal(401, ErrorDetail, "Missing or invalid access token"),
-    **refusal(503, ErrorDetail, "Identity provider unavailable"),
-}
 
 router = APIRouter(
     prefix="/chats",
     dependencies=[Depends(verified_owner)],
     responses=UNAUTHORIZED,
 )
-
-NO_STORE = {"Cache-Control": "no-store"}
 
 
 class ConflictDetail(BaseModel):
@@ -118,28 +105,6 @@ GONE = refusal(
     ErrorDetail,
     "The events are deleted a day after the reply; the messages of the chat stay",
 )
-
-
-def database(request: Request) -> AsyncEngine:
-    return request.app.state.database
-
-
-def reply_service(request: Request) -> Replies:
-    return request.app.state.replies
-
-
-def spending_service(request: Request) -> Spending:
-    return request.app.state.spending
-
-
-def shown_text(request: Request) -> ConsentText:
-    return request.app.state.consent
-
-
-Database = Annotated[AsyncEngine, Depends(database)]
-ReplyService = Annotated[Replies, Depends(reply_service)]
-SpendingService = Annotated[Spending, Depends(spending_service)]
-ShownText = Annotated[ConsentText, Depends(shown_text)]
 
 
 async def requested_reply(

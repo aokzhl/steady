@@ -28,13 +28,13 @@ const drafts = new Map<string, string>()
 export const AssistantProvider = ({ account, scope, place, children }: AssistantProviderProps) => {
   const [isAvailable, setAvailable] = useState(false)
   const [assistant, setAssistant] = useState<Assistant | null>(null)
-  useEffect(() => void hasAssistant().then(setAvailable), [])
   useEffect(() => {
-    if (account === null || scope === null || !place) return
     let stop = () => {}
     let isGone = false
     void hasAssistant().then((isThere) => {
-      if (!isThere || isGone) return
+      if (isGone) return
+      setAvailable(isThere)
+      if (!isThere || account === null || scope === null || !place) return
       const { chat = null, assistant: access = null } = place.view ?? {}
       const opened = new Assistant({
         api: assistantApi(scope),

@@ -86,6 +86,8 @@ export class AssistantChat {
   private limitTimer: ReturnType<typeof setTimeout> | undefined
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
+  /** The message that was sent and that the service has not taken yet. */
+  private unsent: string | null = null
   /** The functions the last reply has called are carried out, or the open cards are closed. */
   private isSettling = false
   private readonly calls: OpenedCalls
@@ -204,7 +206,8 @@ export class AssistantChat {
   /** Whether the results of functions can be sent: they are no messages, so the limit of the day is not theirs. */
   private get canAnswer() {
     const isOfDay = this.blocked === 'limit' && this.limit?.of === 'day'
-    return (this.blocked === null || isOfDay) && this.reading === 'read' && !this.isReplying
+    if (this.isReadOnly || (this.blocked !== null && !isOfDay)) return false
+    return this.reading === 'read' && !this.isReplying
   }
   get canSend() {
     return this.isReady && this.draft.trim() !== ''
@@ -228,11 +231,8 @@ export class AssistantChat {
     })
     return () => {
       this.isEnded = true
-      const { feed } = this
-      const asked = lastAsked(this.messages.messages)
       // The service may never have got it.
-      if (feed && !feed.hasBegun && feed.isOfMessage && asked)
-        runInAction(() => this.takeBack(asked))
+      if (this.unsent !== null) this.putBack(this.unsent)
       unfollow()
       unwatch()
       this.retryReading.cancel()
@@ -257,6 +257,7 @@ export class AssistantChat {
     const message = (text ?? this.draft).trim()
     if (!this.isReady || message === '') return
     if (text === undefined) this.type('')
+    this.unsent = message
     const undecided = this.calls.proposals.filter(({ isOpen }) => isOpen)
     if (undecided.length === 0) return this.ask(message)
     // The model must not count on a decision nobody has made: the message closes the open cards.
@@ -405,6 +406,7 @@ export class AssistantChat {
       ...{ api, chat: this.id!, reply, asked },
       onChange: () => {
         this.askToStop()
+        if (feed.isTaken) this.unsent = null
         if (!feed.hasBegun) return
         for (const { proposal, version } of told.splice(0)) void proposal.wasHeard(version)
       },
@@ -482,8 +484,13 @@ export class AssistantChat {
   /** Puts a message the service has no place for back into the field, before what is typed since. */
   private takeBack(asked: UIMessage) {
     this.messages.messages = this.messages.messages.filter(({ id }) => id !== asked.id)
-    this.draft = [textOf(asked), this.draft].filter((text) => text !== '').join('\n')
+    this.putBack(textOf(asked))
     for (const proposal of this.calls.proposals) proposal.reopen()
+  }
+
+  private putBack(message: string) {
+    this.unsent = null
+    this.type([message, this.draft].filter((text) => text !== '').join('\n'))
   }
 
   private show(chat: StoredChat | null, asked?: UIMessage) {
@@ -494,6 +501,7 @@ export class AssistantChat {
     const last = messages.at(-1)
     this.calls.forget(last?.role === 'assistant' ? callsOf(last).open : [])
     if (asked && !messages.some(({ id }) => id === asked.id)) this.takeBack(asked)
+    this.unsent = null
     if (!chat) {
       // It was deleted, perhaps on another device: the next message begins a chat of its own.
       this.id = null

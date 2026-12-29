@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { ShieldCheck, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
+import { Command } from '@steady/stores'
 import type { Assistant } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
-import { failureReason } from '../model/failure-reason'
+import { failureOf, failureReason } from '../model/failure-reason'
 
 type ConsentProps = {
   assistant: Assistant
@@ -15,17 +16,8 @@ type ConsentProps = {
 /** What is sent and to whom, in the words of the service, in place of the chat until the person agrees. */
 export const Consent = observer(function Consent({ assistant, onLater, onSignIn }: ConsentProps) {
   const { consent, problem } = assistant
-  const [isRunning, setRunning] = useState(false)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  async function allow() {
-    if (isRunning) return
-    setRunning(true)
-    setRefusal(null)
-    const failure = await assistant.allow()
-    setRunning(false)
-    if (failure === 'conflict') setRefusal('Текст изменился. Прочитайте его ещё раз.')
-    else if (failure) setRefusal(failureReason('Не удалось сохранить согласие.', failure))
-  }
+  const [allowing] = useState(() => new Command(assistant.allow))
+  const failure = allowing.failure && failureOf(allowing.failure.error)
   if (!consent)
     return (
       <div className="assistant-consent">
@@ -55,13 +47,19 @@ export const Consent = observer(function Consent({ assistant, onLater, onSignIn 
         <dt>Что он меняет</dt>
         <dd>{consent.changes}</dd>
       </dl>
-      {refusal && (
+      {failure && (
         <p role="alert" className="text-destructive">
-          {refusal}
+          {failure === 'conflict'
+            ? 'Текст изменился. Прочитайте его ещё раз.'
+            : failureReason('Не удалось сохранить согласие.', failure)}
         </p>
       )}
       <div>
-        <Button type="button" aria-disabled={isRunning || undefined} onClick={() => void allow()}>
+        <Button
+          type="button"
+          aria-disabled={allowing.isRunning || undefined}
+          onClick={() => void allowing.run()}
+        >
           Разрешить
         </Button>
         <Button type="button" variant="ghost" onClick={onLater}>

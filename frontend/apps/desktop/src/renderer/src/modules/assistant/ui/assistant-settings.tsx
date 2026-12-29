@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
+import { Command } from '@steady/stores'
 import type { Assistant } from '@steady/stores/assistant'
 import { counted } from '@steady/task-sync/counted'
 import { useSidePanel } from '@/modules/side-panel'
@@ -77,7 +78,9 @@ const Switch = observer(function Switch({ assistant, onTurnOn }: SwitchProps) {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {isOn ? consent?.summary : 'Ваши данные никуда не отправляются'}
+        {!isOn
+          ? 'Ваши данные никуда не отправляются'
+          : (consent?.summary ?? 'Кому отправляются данные, будет видно, когда появится связь')}
       </p>
       {isAsking && <TurnOffDialog assistant={assistant} onClose={() => setAsking(false)} />}
     </>
@@ -88,6 +91,7 @@ type TurnOffDialogProps = { assistant: Assistant; onClose: () => void }
 
 const TurnOffDialog = observer(function TurnOffDialog({ assistant, onClose }: TurnOffDialogProps) {
   const [deletes, setDeletes] = useState(false)
+  const [turningOff] = useState(() => new Command(assistant.turnOff, { onDone: onClose }))
   const id = useId()
   /** Null while it is not known. */
   const count = assistant.pastChats?.length ?? null
@@ -98,10 +102,9 @@ const TurnOffDialog = observer(function TurnOffDialog({ assistant, onClose }: Tu
       verb={deletes ? 'Отключить и удалить' : 'Отключить'}
       cancel="Отмена"
       isDangerous={deletes}
-      onConfirm={async () => {
-        const failure = await assistant.turnOff(deletes)
-        return failure && failureReason('Не удалось отключить.', failure)
-      }}
+      command={turningOff}
+      notDone="Не удалось отключить."
+      onConfirm={() => void turningOff.run(deletes)}
       onClose={onClose}
     >
       {count !== 0 && (

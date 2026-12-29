@@ -145,7 +145,7 @@ const OpenPanel = observer(function OpenPanel({
         <>
           <Talk chat={chat} />
           {chat.isReadOnly ? (
-            <ReadOnlyBar onTurnOn={() => assistant.askConsent()} />
+            <ReadOnlyBar chat={chat} onTurnOn={() => assistant.askConsent()} onSignIn={onSignIn} />
           ) : (
             <Composer ref={field} chat={chat} onSignIn={onSignIn} />
           )}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Assistant, type PastChat, type RememberedAssistant } from './assistant.ts'
+import { Assistant, NotDone, type PastChat, type RememberedAssistant } from './assistant.ts'
 import { createService, recording } from './tooling/fake-assistant.ts'
 
 const question = recording('answer').asked
@@ -23,6 +23,7 @@ function createAssistant(
   })
   return { store, kept, stop: store.start() }
 }
+const because = (reason: NotDone['reason']) => expect.objectContaining({ reason })
 const settled = () => vi.advanceTimersByTimeAsync(0)
 
 beforeEach(() => vi.useFakeTimers())
@@ -62,7 +63,7 @@ test('nothing is sent before the consent, and after it the message that waited i
   expect(store.chat.canSend).toBe(false)
   store.chat.send()
   expect(service.connections).toEqual([])
-  expect(await store.allow()).toBeNull()
+  await store.allow()
   expect([store.asksConsent, kept.assistant]).toEqual([false, 'on'])
   store.chat.send()
   expect(service.last().asked!.message!.text).toBe(question)
@@ -75,9 +76,9 @@ test('a text that has changed while it was read is shown anew and not consented 
   const { store } = createAssistant(service)
   await settled()
   service.account.access = { state: 'off', consent: { ...consent, version: 'v2' } }
-  expect(await store.allow()).toBe('conflict')
+  await expect(store.allow()).rejects.toEqual(because('conflict'))
   expect([store.asksConsent, store.consent!.version]).toEqual([true, 'v2'])
-  expect(await store.allow()).toBeNull()
+  await store.allow()
   expect(store.access).toBe('on')
 })
 
@@ -127,12 +128,12 @@ test('turning it off leaves an empty chat and the past ones, unless they are to 
   service.account.chats = [past('a'), past('b')]
   const { store, kept } = createAssistant(service, { assistant: 'on', chat: 'a' })
   await store.readList()
-  expect(await store.turnOff(false)).toBeNull()
+  await store.turnOff(false)
   expect(service.api.withdrawConsent).toHaveBeenLastCalledWith(false)
   expect([store.asksConsent, store.chat.id, store.pastChats!.length]).toEqual([true, null, 2])
   expect(kept).toEqual({ chat: null, assistant: 'off' })
   await store.allow()
-  expect(await store.turnOff(true)).toBeNull()
+  await store.turnOff(true)
   expect(store.pastChats).toEqual([])
 })
 
@@ -141,7 +142,7 @@ test('what could not be turned off says so and stays on', async () => {
   const { store } = createAssistant(service, { assistant: 'on' })
   await settled()
   service.account.trouble = { kind: 'lost' }
-  expect(await store.turnOff(true)).toBe('lost')
+  await expect(store.turnOff(true)).rejects.toEqual(because('lost'))
   expect(store.access).toBe('on')
 })
 
@@ -204,13 +205,13 @@ test('a deleted chat leaves the list, and the open one its place', async () => {
   const { store, kept } = createAssistant(service, { assistant: 'on', chat: 'a' })
   await store.readList()
   service.account.trouble = { kind: 'lost' }
-  expect(await store.deleteChat('b')).toBe('lost')
+  await expect(store.deleteChat('b')).rejects.toEqual(because('lost'))
   expect(store.pastChats).toHaveLength(2)
   service.account.trouble = null
   // Another device was first with this one.
   service.account.chats = [past('a')]
-  expect(await store.deleteChat('b')).toBeNull()
-  expect(await store.deleteChat('a')).toBeNull()
+  await store.deleteChat('b')
+  await store.deleteChat('a')
   expect([store.pastChats, store.chat.id, kept.chat]).toEqual([[], null, null])
 })
 
@@ -227,4 +228,73 @@ test('a message to a chat that another device has deleted waits for a new one', 
   expect([store.chat.turns, store.chat.draft, kept.chat]).toEqual([[], 'Ты здесь?', null])
   store.chat.send()
   expect(service.last().chat).not.toBe('a')
+})
+
+test('a past chat opened without the consent sends no result of a function, however long it is read', async () => {
+  const service = createService()
+  service.account.access = { ...service.account.access, state: 'off' }
+  service.account.chats = [past('a')]
+  const { messages, last_reply: lastReply } = recording('proposal').chat
+  // Its last call is of a function that needs nobody, and nothing has carried it out yet.
+  const called = JSON.parse(
+    JSON.stringify(messages).replaceAll('propose_create', 'find_tasks'),
+  ) as typeof messages
+  service.stores({ kind: 'read', chat: { messages: called, lastReply } })
+  const { store } = createAssistant(service)
+  await settled()
+  store.openChat('a')
+  await settled()
+  service.goOnline(true)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(service.connections).toEqual([])
+  await store.allow()
+  await settled()
+  expect(service.connections).toHaveLength(1)
+})
+
+test.each(['here', 'on another device'])(
+  'a chat deleted %s while it is read leaves the question for the consent',
+  async (where) => {
+    const service = createService()
+    service.account.access = { ...service.account.access, state: 'off' }
+    service.account.chats = [past('a')]
+    service.stores(where === 'here' ? stored : { kind: 'read', chat: null })
+    const { store } = createAssistant(service)
+    await settled()
+    store.openChat('a')
+    await settled()
+    if (where === 'here') await store.deleteChat('a')
+    expect([store.asksConsent, store.chat.id]).toEqual([true, null])
+  },
+)
+
+test('a message that waits for a card to close is not lost with the chat', async () => {
+  const service = createService()
+  const { store } = createAssistant(service, { assistant: 'on', chat: 'a' })
+  await settled()
+  const { messages, last_reply: lastReply } = recording('proposal').chat
+  service.stores({ kind: 'read', chat: { messages, lastReply } })
+  await store.chat.open()
+  await settled()
+  const release = service.functions.holds()
+  const message = messages.at(-1)!
+  const call = message.parts.flatMap((part) => ('toolCallId' in part ? [part.toolCallId] : []))[0]!
+  store.chat.proposal(message.id, call)!.decline()
+  store.chat.type('Не потеряйся')
+  store.chat.send()
+  store.newChat()
+  release()
+  await settled()
+  expect([service.connections, store.chat.draft]).toEqual([[], 'Не потеряйся'])
+})
+
+test('a message the service has taken stays in its chat alone', async () => {
+  const service = createService()
+  const { store } = createAssistant(service, { assistant: 'on' })
+  await settled()
+  await store.chat.open()
+  store.chat.send(question)
+  service.last().send({ kind: 'open' })
+  store.newChat()
+  expect(store.chat.draft).toBe('')
 })

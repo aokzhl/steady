@@ -165,6 +165,12 @@ def test_the_service_does_not_start_with_a_real_model_and_wrong_settings(
     assert KEY not in str(error.value)
 
 
+def test_a_real_model_starts_with_the_sso_of_production(router, monkeypatch):
+    # The consent and the beta decide who reaches it, not the address.
+    monkeypatch.setenv("ASSISTANT_ISSUER", "https://sso.up.railway.app")
+    create_app()
+
+
 def test_a_key_alone_leaves_the_scripted_model(serve, router, monkeypatch):
     monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "")
     assert "подставная модель" in text_of(serve().chat().say("Привет"))

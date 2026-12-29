@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant import consent
 from assistant.auth import Owner, verified_owner
-from assistant.chats import (
+from assistant.consent import ConsentText
+from assistant.endpoints import (
     NO_STORE,
     UNAUTHORIZED,
     Database,
@@ -18,14 +19,13 @@ from assistant.chats import (
     ShownText,
     refusal,
 )
-from assistant.consent import ConsentText
 from assistant.past_chats import delete_chats
 
 router = APIRouter(dependencies=[Depends(verified_owner)], responses=UNAUTHORIZED)
 
 
 class ShownConsent(BaseModel):
-    """The text to agree to. A client shows these words and none of its own."""
+    """The text to agree to. A client shows it as it is, under headings of its own."""
 
     version: str
     recipients: list[str]

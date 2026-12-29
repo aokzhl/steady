@@ -453,7 +453,7 @@ export interface components {
         };
         /**
          * ShownConsent
-         * @description The text to agree to. A client shows these words and none of its own.
+         * @description The text to agree to. A client shows it as it is, under headings of its own.
          */
         ShownConsent: {
             /** Changes */

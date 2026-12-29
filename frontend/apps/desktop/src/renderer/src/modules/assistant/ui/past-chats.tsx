@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronLeft, Trash2 } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
+import { Command } from '@steady/stores'
 import type { Assistant, PastChat } from '@steady/stores/assistant'
 import { pastDayLabel } from '@steady/task-sync/task-row'
 import { useSpace } from '@/modules/space'
@@ -13,6 +14,9 @@ export const PastChats = observer(function PastChats({ assistant }: { assistant:
   const { pastChats, listProblem, chat: open } = assistant
   const { today } = useSpace()
   const [asked, setAsked] = useState<PastChat | null>(null)
+  const [deletion] = useState(
+    () => new Command(assistant.deleteChat, { onDone: () => setAsked(null) }),
+  )
   return (
     <section className="assistant-past" aria-label="Прошлые чаты">
       <header>
@@ -61,7 +65,10 @@ export const PastChats = observer(function PastChats({ assistant }: { assistant:
                 size="icon-sm"
                 aria-label={`Удалить чат «${chat.title}»`}
                 title="Удалить чат"
-                onClick={() => setAsked(chat)}
+                onClick={() => {
+                  deletion.reset()
+                  setAsked(chat)
+                }}
               >
                 <Trash2 />
               </Button>
@@ -75,10 +82,9 @@ export const PastChats = observer(function PastChats({ assistant }: { assistant:
           text={`«${asked.title}» исчезнет на всех устройствах, вернуть его нельзя. Задачи не изменятся.`}
           verb="Удалить"
           cancel="Оставить"
-          onConfirm={async () => {
-            const failure = await assistant.deleteChat(asked.id)
-            return failure && failureReason('Не удалось удалить чат.', failure)
-          }}
+          command={deletion}
+          notDone="Не удалось удалить чат."
+          onConfirm={() => void deletion.run(asked.id)}
           onClose={() => setAsked(null)}
         />
       )}

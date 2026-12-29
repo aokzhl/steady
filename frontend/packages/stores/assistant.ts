@@ -23,6 +23,11 @@ export {
   type Blocked,
   type Turn,
 } from './model/assistant/assistant-chat.ts'
-export { Assistant, type Failure, type RememberedAssistant } from './model/assistant/assistant.ts'
+export {
+  Assistant,
+  NotDone,
+  type Failure,
+  type RememberedAssistant,
+} from './model/assistant/assistant.ts'
 export { longestMessage } from './model/assistant/assistant-api.ts'
 export type { Proposal, ProposedItem } from './model/assistant/proposal.ts'
