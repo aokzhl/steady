@@ -162,12 +162,13 @@ export function otherHighlights(html: string, markers: readonly string[], marker
   return ranges
 }
 
-/** `html` with every highlight in one colour: the theme may change while the note is open. */
-const inOneColor = (html: string, markers: readonly string[]) =>
+/** How long the text of the editor is that gives `html`. */
+export const textLength = (html: string) => parseHtml(html, []).map(textOf).join('\n').length
+
+/** `html` with every highlight in the colour `marker` instead of another of `markers`. */
+export const withMarker = (html: string, markers: readonly string[], marker: string) =>
   html.replace(/<span[^>]*>/gi, (tag) =>
-    tag.replace(/#[\da-f]+/gi, (color) =>
-      markers.includes(color.toUpperCase()) ? markers[0]! : color,
-    ),
+    tag.replace(/#[\da-f]+/gi, (color) => (markers.includes(color.toUpperCase()) ? marker : color)),
   )
 
 /** One line the editor was opened with: the note's own source and how the editor gives it back. */
@@ -265,8 +266,10 @@ export function readHtml(html: string, opened: OpenedNote, markers: readonly str
   const sources = sourcesOf(lines, opened)
   const last = sources.findLastIndex((source) => source.trimEnd() !== '')
   const written = sources.slice(0, last + 1).join('\n')
+  // The theme may have changed while the note is open.
+  const plain = (given: string) => withMarker(given, markers, markers[0]!)
   const same =
-    (opened.html !== null && inOneColor(html, markers) === inOneColor(opened.html, markers)) ||
+    (opened.html !== null && plain(html) === plain(opened.html)) ||
     written === opened.source.replace(/[\r\n]+$/, '')
   const note = same ? opened.source : written
   return { note, follow: () => followed(note, lines, sources, opened) }

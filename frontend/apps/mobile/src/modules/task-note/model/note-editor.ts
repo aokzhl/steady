@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Keyboard, Platform } from 'react-native'
 import type { EnrichedTextInputInstance } from 'react-native-enriched-html'
 import { noteMarkers, useColors } from '@/shared/ui/theme'
@@ -9,6 +9,8 @@ import {
   openedNote,
   otherHighlights,
   readHtml,
+  textLength,
+  withMarker,
   type OpenedNote,
 } from './note-html'
 import type { EditedNote } from './task-note'
@@ -181,7 +183,7 @@ function createReader() {
   /** Gives `take` the highlights in a colour other than `marker` gives by then. */
   function findOtherHighlights(
     marker: () => string,
-    take: (ranges: { start: number; end: number }[]) => void,
+    take: (ranges: { start: number; end: number }[], html: string) => void,
   ) {
     const asked = session
     const search = (searches += 1)
@@ -198,7 +200,7 @@ function createReader() {
         if (!isCurrent() || at !== told) return
         clearTimeout(next)
         searches += 1
-        take(otherHighlights(html, noteMarkers, marker()))
+        take(otherHighlights(html, noteMarkers, marker()), html)
       })
     }
     look(askAgainAfter)
@@ -272,6 +274,8 @@ export function useNoteEditor(edited: EditedNote) {
   const caret = useRef<number | null>(null)
   /** The colour the highlight in the editor has or is getting. */
   const shownMarker = useRef(marker)
+  /** The selection before the theme changed, until the editor has its colours. */
+  const caretBefore = useRef<{ start: number; end: number } | null>(null)
   /** The address field gives the focus back, during which the editor may lose it once more. */
   const returning = useRef(false)
   /** Removes the address field if it does not tell in time that the note has taken its focus. */
@@ -374,19 +378,42 @@ export function useNoteEditor(edited: EditedNote) {
       reader.close()
     }
   }, [editing, drawn, reader])
+  useLayoutEffect(() => {
+    // Only here has the editor not taken the new colours yet.
+    if (shownMarker.current !== marker) caretBefore.current ??= selection.current
+  }, [marker])
   useEffect(() => {
     if (!editing || !drawn || shownMarker.current === marker) return
     shownMarker.current = marker
     reader.findOtherHighlights(
       () => shownMarker.current,
-      (ranges) => {
+      (ranges, html) => {
+        const color = shownMarker.current
+        if (Platform.OS === 'ios') {
+          // The editor of iOS takes a third of a second for each highlight, so it gets all of them at
+          // once. In other colours it drops the empty lines at the end, and forgets the format at the
+          // caret until that is put anew.
+          const before = caretBefore.current ?? selection.current
+          const dropped = Math.max(0, before.end - textLength(html))
+          if (ranges.length > 0 || dropped > 0)
+            editor.current?.setValue(
+              withMarker(html, noteMarkers, color).replace(
+                '</html>',
+                '<br>'.repeat(dropped) + '$&',
+              ),
+            )
+          const { start, end } = dropped > 0 ? before : selection.current
+          editor.current?.setSelection(start, end)
+          caretBefore.current = null
+          return
+        }
+        // The one of Android would drop them with a new value, and is quick to format.
         const { start, end } = selection.current
         for (const range of ranges) {
           editor.current?.setSelection(range.start, range.end)
-          editor.current?.setStyle({ backgroundColor: shownMarker.current })
+          editor.current?.setStyle({ backgroundColor: color })
         }
-        // In other colours the editor of iOS forgets the format at the caret until that is put anew.
-        if (ranges.length > 0 || Platform.OS === 'ios') editor.current?.setSelection(start, end)
+        if (ranges.length > 0) editor.current?.setSelection(start, end)
       },
     )
   }, [editing, drawn, marker, reader])
@@ -409,6 +436,7 @@ export function useNoteEditor(edited: EditedNote) {
       const at = lineEnd(note, index ?? Infinity)
       selection.current = { start: at, end: at, text: '' }
       shownMarker.current = marker
+      caretBefore.current = null
       setOpened({ html: noteHtml(note, marker) })
     },
     [marker, reader],

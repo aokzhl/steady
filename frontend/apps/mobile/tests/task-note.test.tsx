@@ -4,6 +4,7 @@ import {
   AppState,
   Keyboard,
   Linking,
+  Platform,
   useColorScheme,
   type AppStateStatus,
 } from 'react-native'
@@ -255,10 +256,15 @@ describe('an open note after the theme has changed', () => {
     await noteEditor.select('Проверить')
   }
   const dark = { backgroundColor: '#D8AA6452' }
+  const { OS } = Platform
+  /** Once the note is open: on Android the opening itself sends the editor other commands. */
+  const onAndroid = () => void (Platform.OS = 'android')
+  afterEach(() => void (Platform.OS = OS))
 
-  test('gets its highlights in the new colour, and the selection back', async () => {
+  test('gets its highlights in the new colour on Android, and the selection back', async () => {
     await openTask('- Проверить ==контраст==\n3. третий ==**пункт**==')
     await tap(/^Проверить/)
+    onAndroid()
     noteEditor.reset()
     await change('dark')
     expect(noteEditor.commands).toEqual([
@@ -270,7 +276,30 @@ describe('an open note after the theme has changed', () => {
     ])
   })
 
-  test('gets only the selection back where it has no highlight: iOS forgets the format there', async () => {
+  test('gets all of them at once on iOS, with the empty lines the editor has dropped at its end', async () => {
+    await openTask('Проверить ==контраст==')
+    await tap(/^Проверить/)
+    const line = '<p>Проверить <span style="background-color: #F2C14E70">контраст</span></p>'
+    await noteEditor.become(`<html>${line}<br><br></html>`)
+    await noteEditor.caret(20)
+    noteEditor.reset()
+    noteEditor.answers = 'late'
+    jest.mocked(useColorScheme).mockReturnValue('dark')
+    await keyboard('keyboardDidHide')
+    noteEditor.answers = 'now'
+    await noteEditor.become(`<html>${line}</html>`)
+    await noteEditor.caret(18)
+    await pause()
+    expect(noteEditor.commands).toEqual([
+      ['setValue', `<html>${line.replace('#F2C14E70', '#D8AA6452')}<br><br></html>`],
+      ['setSelection', 20, 20],
+    ])
+    await keyboard('keyboardDidShow')
+    await press('Готово')
+    expect(stored()[0]!.note).toBe('Проверить ==контраст==')
+  })
+
+  test('gets only the selection back where it has no highlight, as iOS forgets the format there', async () => {
     await openTask('- Проверить')
     await tap('Проверить')
     noteEditor.reset()
@@ -281,6 +310,7 @@ describe('an open note after the theme has changed', () => {
   test('has the colour of the last theme when it changes there and back at once', async () => {
     await openTask('Проверить ==контраст==')
     await tap(/^Проверить/)
+    onAndroid()
     noteEditor.reset()
     noteEditor.answers = 'late'
     await change('dark')
@@ -292,6 +322,7 @@ describe('an open note after the theme has changed', () => {
   test('finds the highlights where typing has moved them meanwhile', async () => {
     await openTask('Проверить ==контраст==')
     await tap(/^Проверить/)
+    onAndroid()
     noteEditor.reset()
     noteEditor.answers = 'late'
     await change('dark')
@@ -313,6 +344,7 @@ describe('an open note after the theme has changed', () => {
   test('is asked again when its editor leaves the question without an answer', async () => {
     await openTask('Проверить ==контраст==')
     await tap(/^Проверить/)
+    onAndroid()
     noteEditor.reset()
     noteEditor.answers = 'late'
     await change('dark')
@@ -332,6 +364,7 @@ describe('an open note after the theme has changed', () => {
   test('takes the first answer of a slow editor, once', async () => {
     await openTask('Проверить ==контраст **и** размер==')
     await tap(/^Проверить/)
+    onAndroid()
     noteEditor.reset()
     noteEditor.answers = 'late'
     await change('dark')

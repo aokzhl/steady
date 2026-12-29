@@ -30,6 +30,14 @@ export const noteEditor = {
   },
   /** The user edits the note to what the native editor gives as `html`. */
   become: (html: string) => act(async () => noteEditor.give(html)),
+  /** The editor tells that its caret stands at `at`. */
+  caret: (at: number) =>
+    act(async () => {
+      const { onChangeSelection } = noteEditor.handlers
+      onChangeSelection?.({
+        nativeEvent: { start: at, end: at, text: '' },
+      } as Parameters<NonNullable<typeof onChangeSelection>>[0])
+    }),
   /** The user selects `text`, which has the formats of `state`. */
   select: (
     text: string,
@@ -104,7 +112,10 @@ export function EnrichedTextInput({
           if (answers === 'now') return Promise.resolve(html)
           return new Promise((resolve) => noteEditor.late.push(() => resolve(html)))
         },
-        setValue: (next) => noteEditor.give(next),
+        setValue(next) {
+          noteEditor.commands.push(['setValue', next])
+          noteEditor.give(next)
+        },
         setSelection: command('setSelection'),
         setLink: command('setLink'),
         removeLink: command('removeLink'),
