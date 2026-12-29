@@ -1,10 +1,15 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CircleAlert, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
+import { answerOrder, type AnswerPart } from '../model/answer-order'
+import { functionWords } from '../model/function-words'
+import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
+import { ShownReport } from './shown-report'
+import { ShownTasks } from './shown-tasks'
 
 /** While it writes, the words tell so themselves. */
 const activities: Record<Activity, string | null> = {
@@ -44,7 +49,16 @@ export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
     const { current } = region
     if (current && follows.current) current.scrollTop = current.scrollHeight
   })
-  const doing = activity && activities[activity]
+  useEffect(() => {
+    // A card reads its tasks by itself, after the talk is drawn.
+    const grown = new MutationObserver(() => {
+      const { current } = region
+      if (current && follows.current) current.scrollTop = current.scrollHeight
+    })
+    grown.observe(region.current!, { childList: true, subtree: true })
+    return () => grown.disconnect()
+  }, [])
+  const doing = activity && (functionWords(chat.calling) ?? activities[activity])
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
     <section
@@ -61,11 +75,10 @@ export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
         <TurnView
           key={turn.asked.id}
           {...turn}
-          proposal={chat.proposal}
-          isReadOnly={isReadOnly}
+          chat={chat}
+          isLast={index === turns.length - 1}
           onOpenSession={onOpenSession}
           onRetry={index === turns.length - 1 && !isReadOnly ? chat.retry : null}
-          canRetry={chat.isReady}
         />
       ))}
       {(doing || isOpening) && (
@@ -95,14 +108,64 @@ const Hello = ({ isReady, onAsk }: { isReady: boolean; onAsk: (text: string) => 
 
 type TurnViewProps = Turn &
   Pick<TalkProps, 'onOpenSession'> & {
-    /** The card of a call in a message. */
-    proposal: AssistantChat['proposal']
-    /** Whether the cards only show what was proposed. */
-    isReadOnly: boolean
+    chat: AssistantChat
+    isLast: boolean
     /** Null for any turn but the last one. */
     onRetry: (() => void) | null
-    canRetry: boolean
   }
+
+const wordsBefore = ({ parts }: NonNullable<Turn['answer']>, index: number) =>
+  parts
+    .slice(0, index)
+    .map((part) => (part.type === 'text' ? part.text : ''))
+    .join('')
+
+type AnswerProps = Pick<TurnViewProps, 'chat' | 'isLast' | 'onOpenSession'> & {
+  answer: NonNullable<Turn['answer']>
+}
+
+/** The words of an answer with its cards and questions. */
+const Answer = observer(function Answer({ answer, chat, isLast, onOpenSession }: AnswerProps) {
+  const { isReadOnly } = chat
+  const { parts } = answer
+  const shownIn = (part: (typeof parts)[number]) =>
+    'toolCallId' in part ? chat.shown(answer.id, part.toolCallId) : null
+  const kinds = parts.map((part): AnswerPart => {
+    // An empty one says nothing yet.
+    if (part.type === 'text') return part.text.trim() === '' ? 'other' : 'text'
+    return shownIn(part)?.kind === 'report' ? 'report' : 'other'
+  })
+  return answerOrder(kinds, isLast && chat.activity !== null).map((index) => {
+    const part = parts[index]!
+    if (part.type === 'text') return part.text !== '' && <ReplyText key={index} text={part.text} />
+    if (!('toolCallId' in part)) return null
+    const proposal = chat.proposal(answer.id, part.toolCallId)
+    if (proposal)
+      return (
+        <ProposalCard
+          key={index}
+          proposal={proposal}
+          isReadOnly={isReadOnly}
+          onOpenSession={onOpenSession}
+        />
+      )
+    const shown = shownIn(part)
+    if (shown?.kind === 'tasks')
+      return <ShownTasks key={index} shown={shown} watchTasks={chat.watchTasks} />
+    if (shown?.kind === 'report') return <ShownReport key={index} report={shown.report} />
+    return (
+      shown && (
+        <Choices
+          key={index}
+          asked={shown}
+          before={wordsBefore(answer, index)}
+          onChoose={isLast && !isReadOnly ? chat.send : null}
+          isReady={isLast && chat.isReady}
+        />
+      )
+    )
+  })
+})
 
 /** A message with the answer to it. Only the turn that is written now is drawn with each word. */
 const TurnView = observer(function TurnView({
@@ -110,32 +173,21 @@ const TurnView = observer(function TurnView({
   answer,
   ending,
   isApplied,
-  proposal,
-  isReadOnly,
+  chat,
+  isLast,
   onOpenSession,
   onRetry,
-  canRetry,
 }: TurnViewProps) {
+  // Only the last turn waits for anything: the others are not drawn again as the chat goes on.
+  const canRetry = isLast && chat.isReady
   return (
     <article>
       <div className="assistant-asked">
         {asked.parts.map((part) => (part.type === 'text' ? part.text : ''))}
       </div>
-      {answer?.parts.map((part, index) => {
-        if (part.type === 'text')
-          return part.text !== '' && <ReplyText key={index} text={part.text} />
-        const card = 'toolCallId' in part ? proposal(answer.id, part.toolCallId) : null
-        return (
-          card && (
-            <ProposalCard
-              key={card.call.call}
-              proposal={card}
-              isReadOnly={isReadOnly}
-              onOpenSession={onOpenSession}
-            />
-          )
-        )
-      })}
+      {answer && (
+        <Answer answer={answer} chat={chat} isLast={isLast} onOpenSession={onOpenSession} />
+      )}
       {ending === 'stopped' && (
         <p className="assistant-muted">
           Остановлено

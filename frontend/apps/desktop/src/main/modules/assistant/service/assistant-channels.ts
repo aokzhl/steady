@@ -6,6 +6,7 @@ import {
   type FunctionCall,
   type ProposalDecision,
   type ReplyUpdate,
+  type Seen,
 } from '@steady/stores/assistant-api'
 import type { AcceptedTasks, Repeat } from '@steady/task-sync'
 import { mostProposed } from '@steady/task-sync/proposal'
@@ -36,6 +37,8 @@ type AssistantPorts = {
 }
 
 const id = z.uuid()
+/** The service takes no longer names of what is open. */
+const longestSeen = 1000
 /** The model makes it up; the service takes no longer ones. */
 const callId = z.string().min(1).max(128)
 const asked = z.strictObject({
@@ -49,6 +52,12 @@ const asked = z.strictObject({
       ]),
     )
     .max(mostResults)
+    .exactOptional(),
+  seen: z
+    .strictObject({
+      kind: z.enum(['list', 'project', 'label', 'task', 'module']),
+      ...{ id: z.string().min(1).max(200), name: z.string().max(longestSeen) },
+    } satisfies Record<keyof Seen, z.ZodType>)
     .exactOptional(),
 } satisfies Record<keyof AskedReply, z.ZodType>)
 const functionCall = z.strictObject({

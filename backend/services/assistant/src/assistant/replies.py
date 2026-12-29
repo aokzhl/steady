@@ -51,7 +51,12 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.context import ClientContext, instructions_for
+from assistant.context import (
+    ClientContext,
+    WithClientData,
+    data_for,
+    instructions_for,
+)
 from assistant.history import (
     calls_since_message,
     pending_calls,
@@ -393,6 +398,7 @@ class Replies:
                         instructions_for(turn.context),
                         *([] if calls_left else [CALLS_USED_UP]),
                     ],
+                    capabilities=[WithClientData(data_for(turn.context))],
                 ),
                 turn,
             ),

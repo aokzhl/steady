@@ -79,13 +79,7 @@ import {
 } from '../model/series.ts'
 import type { PeriodTasks } from '../model/calendar.ts'
 import type { CreatedTask } from '../model/proposal.ts'
-import {
-  changesPlan,
-  planValues,
-  readOccurrenceName,
-  withPlanValues,
-  type ThemePort,
-} from '../model/proposed-tools.ts'
+import { changesPlan, planValues, withPlanValues, type ThemePort } from '../model/proposed-tools.ts'
 import { createRecords, type SpaceRequest, type SpaceSnapshot } from '../model/space-snapshot.ts'
 import { normalProfileName, profileNameProblem, type Profile } from '../model/profile.ts'
 import { validLine } from '../model/text-line.ts'
@@ -161,7 +155,9 @@ import {
   storeGeneralPlan,
   type PomodoroSettings,
 } from './pomodoro-settings.ts'
-import { openProposals, type AssistantReads, type ProposalCommands } from './proposals.ts'
+import { readTaskReference } from '../model/asked-tasks.ts'
+import { openAssistantReads, type AssistantReads, type TaskRange } from './assistant-reads.ts'
+import { openProposals, type ProposalCommands } from './proposals.ts'
 import { openTimeTools, readSession, type After, type SessionCommands } from './time-tools.ts'
 
 export type Values = Record<string, StoredValue>
@@ -915,7 +911,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     .waitForReady()
     .then(() => ready)
     .then(() => timeTools.open())
-    .then(() => proposals.recover().catch((error: unknown) => console.error('Steady theme', error)))
+    .then(() => recover().catch((error: unknown) => console.error('Steady theme', error)))
   opening.catch(() => {})
   function assertOpen() {
     if (closed) throw new Error('Пространство задач закрыто.')
@@ -1002,16 +998,14 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     relist()
   })
 
-  const proposals = openProposals({
+  /** What the functions of the Assistant and its Proposals need of the space. */
+  const forAssistant = {
     async opened() {
       assertOpen()
       await opening
     },
-    read: (command) => database.readTransaction(command),
-    write,
-    now,
     today: () => localDay(now()),
-    async readChoices(tx) {
+    async readChoices(tx: Pick<Transaction, 'getAll'>) {
       const catalog = await readCatalog(tx)
       const projects = [...catalog.projects.values()]
       return {
@@ -1019,6 +1013,47 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
         labels: assignable(catalog),
       }
     },
+  }
+  const { referred, ...assistantReads } = openAssistantReads({
+    ...forAssistant,
+    read: (reading) => database.readTransaction(reading),
+    readRange,
+    periodOf: periodGroups,
+    async readWhole(tx, tasks) {
+      const reported = await readReported(tx, tasks)
+      const roots = new Map(reported.map(({ id, parent }) => [id, parent?.task ?? id]))
+      const catalog = await readCatalog(tx)
+      // A subtask deleted by itself is with its task no more, so its own rows are read too.
+      const ids = [JSON.stringify([...new Set([...roots.keys(), ...roots.values()])])]
+      const family = await readFamily(tx, among('i.task_id'), ids, { children: true, note: true })
+      const notes = notesOf(family, catalog)
+      return {
+        ...listed(family, catalog),
+        rootOf: (task) => roots.get(task) ?? null,
+        noteOf: (task) => notes.get(task)?.note ?? null,
+      }
+    },
+    readReport: async (tx, request) => {
+      const { read, present } = reportOf(request)
+      return present(await read(tx))
+    },
+    watch: (read, listener, onError) =>
+      watchTables(
+        [
+          [listing.query('1', byDay)],
+          ...Object.values(listing.catalog).map((query): [string] => [query]),
+        ],
+        read,
+        (value) => value,
+        listener,
+        onError,
+      ),
+  })
+  const { recover, ...proposals } = openProposals({
+    ...forAssistant,
+    read: (command) => database.readTransaction(command),
+    write,
+    now,
     addTask,
     readCreated,
     isInSession,
@@ -1058,6 +1093,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
 
   const space: Omit<TaskSpace, 'discardRefused' | 'sendNow' | 'unsentChanges' | 'close'> = {
     ...timeTools.commands,
+    ...assistantReads,
     ...proposals,
     async createTask({ title, day, project = null, labels = [] }) {
       assertOpen()
@@ -1653,75 +1689,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       await write((tx) => nameProfile(tx, normalProfileName(name), basedOn))
     },
     watchReport(request, listener, onError) {
-      assertDay(request.day)
-      const { from, through } = reportDays(request.period, request.day)
-      const around = daysInAnyZone(from, through)
-      const results = resultsQuery(listing.results, around)
-      // A kept change of a mark may show another moment than the row has.
-      const marked = `i.of_series = 0 AND i.id IN (SELECT id FROM task_occurrences
-        WHERE completed_at BETWEEN ? AND ? ${listing.differing})`
-      const bounds = [around.from, around.until]
-      return watchTables(
-        [
-          results,
-          [listing.query(marked, byDay), bounds],
-          [listing.reported, ['[]']],
-          ...Object.values(listing.catalog).map((query): [string] => [query]),
-        ],
-        async (tx) => {
-          const rows = await tx.getAll<TimeResultRow>(...results)
-          const family = await readFamily(tx, marked, bounds, { children: false })
-          return {
-            rows,
-            family,
-            catalog: await readCatalogRows(tx),
-            tasks: await readReported(
-              tx,
-              rows.flatMap((row) => (row.task_id === null ? [] : String(row.task_id))),
-            ),
-            zones: await tx.getAll<{ id: string; time_zone: string | null }>(
-              `SELECT id, time_zone FROM task_occurrences WHERE ${among('id')}`,
-              [JSON.stringify(family.rows.map(({ id }) => id))],
-            ),
-            hasHistory:
-              rows.length > 0 ||
-              (await tx.getOptional(`SELECT 1 FROM (${listing.results}) LIMIT 1`)) !== null,
-          }
-        },
-        ({ rows, family, catalog: catalogRows, tasks, zones, hasHistory }) => {
-          const catalog = toCatalog(catalogRows)
-          const zoneOf = new Map(zones.map((each) => [each.id, each.time_zone]))
-          return timeReport(request, {
-            results: rows.map(listing.toResult),
-            marks: withFamily(family, catalog, listing.toOccurrence).flatMap(
-              ({ id, title, parent, project, labels, completed, completedAt }) =>
-                completed && completedAt
-                  ? {
-                      id,
-                      title,
-                      parent: parent?.title ?? null,
-                      project: project?.id ?? null,
-                      labels: (labels ?? []).map((label) => label.id),
-                      completedAt,
-                      timeZone: zoneOf.get(id) ?? null,
-                    }
-                  : [],
-            ),
-            tasks: new Map(
-              tasks.map(({ id, title, parent, project }) => [
-                id,
-                { title, parent, project, labels: catalog.labelsOf(id).map((label) => label.id) },
-              ]),
-            ),
-            projects: new Map([...catalog.projects].map(([id, { project }]) => [id, project])),
-            labels: new Set(catalog.labels.map(({ label }) => label.id)),
-            hasHistory,
-            timeZone: timeZone() ?? 'UTC',
-          })
-        },
-        listener,
-        onError,
-      )
+      const { sources, read, present } = reportOf(request)
+      return watchTables(sources, read, present, listener, onError)
     },
     watchResultsQueue(listener, onError) {
       const { resultsQueue, toResultsQueue } = listing
@@ -1831,6 +1800,83 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     },
   }
 
+  /** «Отчёт» of a period: the tables it is of, what is read of them, and the report that this makes. */
+  function reportOf(request: ReportRequest) {
+    assertDay(request.day)
+    const { from, through } = reportDays(request.period, request.day)
+    const around = daysInAnyZone(from, through)
+    const results = resultsQuery(listing.results, around)
+    // A kept change of a mark may show another moment than the row has.
+    const marked = `i.of_series = 0 AND i.id IN (SELECT id FROM task_occurrences
+      WHERE completed_at BETWEEN ? AND ? ${listing.differing})`
+    const bounds = [around.from, around.until]
+    const sources: [query: string, params?: unknown[]][] = [
+      results,
+      [listing.query(marked, byDay), bounds],
+      [listing.reported, ['[]']],
+      ...Object.values(listing.catalog).map((query): [string] => [query]),
+    ]
+    async function read(tx: Pick<Transaction, 'getAll' | 'getOptional'>) {
+      const rows = await tx.getAll<TimeResultRow>(...results)
+      const family = await readFamily(tx, marked, bounds, { children: false })
+      return {
+        rows,
+        family,
+        catalog: await readCatalogRows(tx),
+        tasks: await readReported(
+          tx,
+          rows.flatMap((row) => (row.task_id === null ? [] : String(row.task_id))),
+        ),
+        zones: await tx.getAll<{ id: string; time_zone: string | null }>(
+          `SELECT id, time_zone FROM task_occurrences WHERE ${among('id')}`,
+          [JSON.stringify(family.rows.map(({ id }) => id))],
+        ),
+        hasHistory:
+          rows.length > 0 ||
+          (await tx.getOptional(`SELECT 1 FROM (${listing.results}) LIMIT 1`)) !== null,
+      }
+    }
+    const present = ({
+      rows,
+      family,
+      catalog: catalogRows,
+      tasks,
+      zones,
+      hasHistory,
+    }: Awaited<ReturnType<typeof read>>) => {
+      const catalog = toCatalog(catalogRows)
+      const zoneOf = new Map(zones.map((each) => [each.id, each.time_zone]))
+      return timeReport(request, {
+        results: rows.map(listing.toResult),
+        marks: withFamily(family, catalog, listing.toOccurrence).flatMap(
+          ({ id, title, parent, project, labels, completed, completedAt }) =>
+            completed && completedAt
+              ? {
+                  id,
+                  title,
+                  parent: parent?.title ?? null,
+                  project: project?.id ?? null,
+                  labels: (labels ?? []).map((label) => label.id),
+                  completedAt,
+                  timeZone: zoneOf.get(id) ?? null,
+                }
+              : [],
+        ),
+        tasks: new Map(
+          tasks.map(({ id, title, parent, project }) => [
+            id,
+            { title, parent, project, labels: catalog.labelsOf(id).map((label) => label.id) },
+          ]),
+        ),
+        projects: new Map([...catalog.projects].map(([id, { project }]) => [id, project])),
+        labels: new Set(catalog.labels.map(({ label }) => label.id)),
+        hasHistory,
+        timeZone: timeZone() ?? 'UTC',
+      })
+    }
+    return { sources, read, present }
+  }
+
   const nameProfile = (tx: Transaction, name: string | null, basedOn?: number) =>
     writer.change(tx, {
       table: 'profiles',
@@ -1846,14 +1892,11 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
 
   /** What a session of the occurrence the model has named begins with, or why it does not. */
   async function readOwner(tx: Transaction, name: string) {
-    const occurrence = await namedOccurrence(tx, name)
-    const catalog = await readCatalog(tx)
-    const shown =
-      occurrence &&
-      detailsOf(occurrence, await readOccurrence(tx, occurrence, { children: false }), catalog)
-    // A day the rule does not give is no occurrence, though its id can be made.
-    if (!shown || !isShown(shown))
-      return { problem: `Задачи ${name} нет. Возьми id из результата функции.` }
+    const reference = readTaskReference(name)
+    const [found] = reference ? await referred(tx, [reference]) : []
+    const family = found && (await readOccurrence(tx, found.item.id, { children: false }))
+    const shown = family && detailsOf(found.item.id, family, await readCatalog(tx))
+    if (!shown) return { problem: `Задачи ${name} нет. Возьми id из результата find_tasks.` }
     try {
       assertTakesTime(shown)
     } catch (error) {
@@ -1869,15 +1912,6 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
   function assertTakesTime(shown: TaskOccurrence) {
     assertTakesChanges(shown)
     if (shown.completed || shown.skipped) throw new Error(taskDoneProblem)
-  }
-  /** The id of an occurrence by its name for the model; of a repeating task without a day the current one. */
-  async function namedOccurrence(tx: Transaction, name: string) {
-    const named = readOccurrenceName(name)
-    if (!named) return null
-    const { task, source } = named
-    if (source) return occurrenceId(task, source)
-    const current = await currentOf(tx, task, await readCatalog(tx), localDay(now()))
-    return current?.id ?? (await shownTask(tx, task))[0]?.id ?? null
   }
 
   async function isInSession(tx: Transaction, tasks: readonly string[]) {
@@ -2491,17 +2525,18 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       database.onChange({ onChange }, { tables: tables.flat(), signal: watch.signal })
     }
   }
+  /** The condition with its parameters of all a search looks through, the past days of the series only if done. */
+  const searchedQuery = (today: string, withDone: boolean): [string, unknown[]] => [
+    isFound(listing),
+    foundParams([mondayOf(today), '9999-12-31'], {
+      ...{ completed: withDone ? '' : null, week: null, deleted: true },
+    }),
+  ]
   async function readSearched(today: string, withDone: boolean) {
     // A change after this read is told, whenever it comes.
     await followSearched()
-    const days = [mondayOf(today), '9999-12-31']
     const [family, catalog] = await database.readTransaction(async (tx) => [
-      await readFamily(
-        tx,
-        isFound(listing),
-        foundParams(days, { completed: withDone ? '' : null, week: null, deleted: true }),
-        { children: true, note: true },
-      ),
+      await readFamily(tx, ...searchedQuery(today, withDone), { children: true, note: true }),
       toCatalog(await readCatalogRows(tx)),
     ])
     const { rows, children, subtasks } = family
@@ -2961,32 +2996,69 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }),
   ]
   const periodItems =
-    ({ from, through }: PeriodDays, today: string) =>
-    (family: Family<Row>, catalog: Catalog): PeriodTasks => {
-      const shownItems = (occurrences: ListedOccurrence[]) =>
-        occurrences
-          .sort(compareListed)
-          .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown))
-      const { tasks, series } = listed(family, catalog)
-      const without = ({ scheduledOn = null, deletedAt = null, ...shown }: ListedOccurrence) =>
-        scheduledOn === null && deletedAt === null && hasOpen(shown) && !isArchived(shown)
-      return {
-        planned: shownItems(
-          plannedBetween({ tasks, series }, from, through).filter(
-            (shown) => shown.completed || !isArchived(shown),
-          ),
+    (period: PeriodDays, today: string) => (family: Family<Row>, catalog: Catalog) =>
+      periodGroups(listed(family, catalog), period, today)
+  function periodGroups(
+    { tasks, series }: Listed,
+    { from, through }: PeriodDays,
+    today: string,
+  ): PeriodTasks {
+    const shownItems = (occurrences: ListedOccurrence[]) =>
+      occurrences
+        .sort(compareListed)
+        .map(({ createdAt: _createdAt, ...shown }) => asListItem('all', today, shown))
+    const without = ({ scheduledOn = null, deletedAt = null, ...shown }: ListedOccurrence) =>
+      scheduledOn === null && deletedAt === null && hasOpen(shown) && !isArchived(shown)
+    return {
+      planned: shownItems(
+        plannedBetween({ tasks, series }, from, through).filter(
+          (shown) => shown.completed || !isArchived(shown),
         ),
-        undated: shownItems(tasks.filter(without)),
-        week: shownItems(
-          series
-            .flatMap((each) => {
-              const current = undatedWeek(each, today)
-              return current ? [withSubtasks(each, current)] : []
-            })
-            .filter(without),
-        ),
-      }
+      ),
+      undated: shownItems(tasks.filter(without)),
+      week: shownItems(
+        series
+          .flatMap((each) => {
+            const current = undatedWeek(each, today)
+            return current ? [withSubtasks(each, current)] : []
+          })
+          .filter(without),
+      ),
     }
+  }
+
+  /** The title and the note of each task of a family that was read with the notes. */
+  const notesOf = ({ rows, children, subtasks }: Family<Row>, catalog: Catalog) =>
+    new Map(
+      [...rows, ...children, ...subtasks].map((row) => {
+        const { taskId, title, note } = listing.toDetails(row, catalog)
+        return [taskId, { title, note }]
+      }),
+    )
+  /** The tasks the Assistant looks for among, see `ReadsPorts.readRange`. */
+  async function readRange(
+    tx: Pick<Transaction, 'getAll'>,
+    range: TaskRange,
+    today: string,
+    withNotes: boolean,
+  ) {
+    const query =
+      range.kind === 'all'
+        ? searchedQuery(today, false)
+        : range.kind === 'days'
+          ? periodQuery(range.days, today)
+          : listQuery(range.list, today, range.filter, range.since)
+    const family = await readFamily(tx, ...query, { children: true, note: withNotes })
+    const catalog = await readCatalog(tx)
+    const notes = withNotes ? notesOf(family, catalog) : new Map<string, never>()
+    return {
+      ...listed(family, catalog),
+      textOf(task: string): SearchedText {
+        const { title, note } = notes.get(task) ?? { title: '', note: null }
+        return { title: searchKey(title), note: searchKey(notePlainText(note)) }
+      },
+    }
+  }
 
   /**
    * Watches what `readRows` reads, all of it from the tables of `source`, and the projects and labels

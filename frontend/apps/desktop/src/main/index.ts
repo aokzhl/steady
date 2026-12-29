@@ -19,7 +19,7 @@ import { productionOrigins } from '@steady/native-session'
 
 import { outliveOutput } from './closed-output'
 import { createDesktopSession } from './modules/account'
-import { createAssistant, handleAssistantChannels } from './modules/assistant'
+import { createAssistant, handleAssistantChannels, references } from './modules/assistant'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
 import {
@@ -105,6 +105,7 @@ import {
   setTaskScheduleChannel,
   moveTaskChannel,
   undoTaskMoveChannel,
+  watchReferredChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -437,6 +438,15 @@ function startApplication() {
     const sender = event.sender
     spaces.watchTask(owner, shown, watch, (details) => {
       if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, details)
+    })
+  })
+  ipcMain.handle(watchReferredChannel, (event, scope: unknown, asked: unknown, id: unknown) => {
+    assertTrustedSender(event)
+    const owner = account.taskOwner(scope)
+    const [shown, watch] = z.tuple([references, z.uuid()]).parse([asked, id])
+    const sender = event.sender
+    spaces.watchReferred(owner, shown, watch, (tasks) => {
+      if (!sender.isDestroyed()) sender.send(tasksChangedChannel, watch, tasks)
     })
   })
   ipcMain.handle(watchSessionChannel, (event, scope: unknown, id: unknown) => {

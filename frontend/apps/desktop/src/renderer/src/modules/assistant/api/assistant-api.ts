@@ -11,6 +11,7 @@ import {
   readChat,
   startReply,
   stopReply,
+  watchReferred,
   withdrawConsent,
 } from '@/shared/api'
 
@@ -40,5 +41,6 @@ export const assistantApi = (scope: string): AssistantApi => ({
   openCalls: (calls) => openCalls(scope, calls),
   decide: (call, decision) => decideProposal(scope, call, decision),
   keepTold: (call, version) => keepProposalTold(scope, call, version),
+  watchTasks: (references, listener) => watchReferred(scope, references, listener),
   watchOnline,
 })

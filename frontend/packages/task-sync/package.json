@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./asked-tasks": "./model/asked-tasks.ts",
     "./calendar": "./model/calendar.ts",
     "./counted": "./model/counted.ts",
     "./delivery-note": "./model/delivery-note.ts",

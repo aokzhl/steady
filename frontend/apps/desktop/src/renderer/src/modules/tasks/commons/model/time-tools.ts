@@ -1,10 +1,6 @@
 import type { SpaceStore } from '@steady/stores'
-import { asListItem } from '@steady/task-sync/task-list'
-import { homeOf } from '@steady/task-sync/task-search'
-import { firstView } from '@steady/task-sync/view-state'
 import { computedStruct, makeObservable, observableRef, runInAction } from 'mobx'
-import type { PomodoroLaunch, SearchResult, SessionTool } from '@/shared/api'
-import type { WindowApi } from '../api/window-api'
+import type { PomodoroLaunch, SessionTool } from '@/shared/api'
 import type { NoticeStore } from '@/shared/ui/notice'
 
 const pomodoroStarted = 'Помодоро началось'
@@ -13,12 +9,10 @@ const pomodoroStarted = 'Помодоро началось'
 type PomodoroTarget = { occurrence: string; title: string; from: HTMLElement | null }
 
 type TimeToolsProps = {
-  stores: Pick<SpaceStore, 'focus' | 'place' | 'today'>
-  api: Pick<WindowApi, 'readTask'>
+  stores: Pick<SpaceStore, 'focus'>
   notice: Pick<NoticeStore, 'show'>
-  /** Whether what is open shows the occurrence, among the rows or under one of them. */
-  isListed: (id: string) => boolean
-  onOpen: (found: SearchResult) => void
+  /** Opens an occurrence; false when it is gone. */
+  onOpen: (occurrence: string) => Promise<boolean>
   /** There is no task to open. */
   onLost: () => void
 }
@@ -58,15 +52,10 @@ export class TimeTools {
   }
   /** Opens the task of the session where the user is, else in its own list. */
   readonly openSession = async () => {
-    const { stores, api, notice, isListed, onOpen, onLost } = this.parts
+    const { notice, onOpen, onLost } = this.parts
     const owner = this.focus.session?.data.owner
-    const task = owner && (await api.readTask(owner.occurrence))
-    if (!task) {
-      notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
-      return onLost()
-    }
-    const { module, list } = stores.place.view ?? firstView
-    const item = asListItem(module === 'tasks' ? list : 'all', stores.today, task)
-    onOpen({ item, opens: isListed(item.id) ? null : homeOf(item) })
+    if (owner && (await onOpen(owner.occurrence))) return
+    notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+    onLost()
   }
 }

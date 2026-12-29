@@ -56,7 +56,16 @@ export type {
   ThemePort,
   TimerAction,
 } from './model/proposed-tools.ts'
-export type { AssignableCatalog, AssistantReads, ProposalCommands } from './service/proposals.ts'
+export type { ProposalCommands } from './service/proposals.ts'
+export type { AssignableCatalog, AssistantReads, ReferredTask } from './service/assistant-reads.ts'
+export type {
+  AskedList,
+  FoundTask,
+  FoundTasks,
+  TaskQuery,
+  TaskReference,
+  TaskState,
+} from './model/asked-tasks.ts'
 export type { DraftChild, TaskDraft } from './model/task-draft.ts'
 export type { Recurrence, Repeat, RepeatKind } from './model/recurrence.ts'
 export type { SeriesPlace } from './model/series.ts'

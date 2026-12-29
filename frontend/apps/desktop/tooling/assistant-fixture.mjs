@@ -7,12 +7,21 @@ const dayAfter = (day, count) =>
   new Date(Date.parse(day + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
 
 /** What stands in the recordings for the days, the project and the label the client has told of, and for `task`. */
-function namesOf({ today, projects, labels }, task) {
+function namesOf({ today, projects, labels }, results, task) {
   const weekDay = new Date(today + 'T00:00:00Z').getUTCDay()
   const next = (day) => dayAfter(today, ((day - weekDay + 6) % 7) + 1)
   return {
-    ...{ '{tomorrow}': dayAfter(today, 1), '{wednesday}': next(3), '{monday}': next(1) },
     ...(task && { '{task}': task }),
+    // The tasks the client has just found.
+    '["{found}"]': JSON.stringify(
+      results.flatMap(({ output }) => (output?.tasks ?? []).map((task) => task.id)),
+    ),
+    ...{
+      '{today}': today,
+      '{tomorrow}': dayAfter(today, 1),
+      '{wednesday}': next(3),
+      '{monday}': next(1),
+    },
     '"{project}"': JSON.stringify(projects[0]?.id ?? null),
     '["{label}"]': JSON.stringify(labels.slice(0, 1).map(({ id }) => id)),
   }
@@ -42,7 +51,7 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
   let task = null
 
   const read = async (name) => JSON.parse(await readFile(join(recordings, name + '.json'), 'utf8'))
-  /** A recorded part with the ids of the reply, and the days, the project and the label of the client. */
+  /** A recorded part with the ids of the reply, and the days, the project, the label and the tasks of the client. */
   const ofReply = (reply, part) =>
     JSON.parse(
       Object.entries(reply.names).reduce(
@@ -93,7 +102,7 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     // A reply that goes on after results writes the message that has the calls.
     const answer = message ? id : replies.at(-1).answer
     const names = {
-      ...{ '{reply}': id, '{answer}': answer, ...namesOf(context, task) },
+      ...{ '{reply}': id, '{answer}': answer, ...namesOf(context, results, task) },
       ...(message && { '"id":"message"': JSON.stringify({ id: message.id }).slice(1, -1) }),
     }
     const reply = {
@@ -115,11 +124,18 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
         if (error === undefined) Object.assign(part, { state: 'output-available', output })
         else Object.assign(part, { state: 'output-error', errorText: error })
       }
+      // A question with choices is answered by the message after it.
+      for (const part of reply.message ? (messages.at(-1)?.parts ?? []) : [])
+        if (part.type === 'tool-ask_choice' && part.state === 'input-available')
+          Object.assign(part, {
+            ...{ state: 'output-available', output: { status: 'answered_by_message' } },
+          })
       const kept = ofReply(reply, reply.recording.chat.messages)
       if (reply.message) messages.push(...(isOver(reply) ? kept : kept.slice(0, 1)))
       else if (isOver(reply)) {
         const { parts } = kept.at(-1)
-        const from = parts.findLastIndex(({ toolCallId }) => toolCallId) + 1
+        // After the results it goes on from; it may end with calls of its own.
+        const from = parts.findLastIndex(({ state }) => state?.startsWith('output-')) + 1
         messages.at(-1).parts.push(...parts.slice(from))
       }
     }

@@ -148,7 +148,7 @@ function periodList(period: Period): TaskList {
 }
 
 /** Whether a task with `labels` has the `chosen` ones as `match` asks; without any, every task. */
-function matchesLabels(
+export function matchesLabels(
   labels: readonly Pick<TaskLabel, 'id'>[],
   chosen: readonly string[],
   match: LabelMatch,
@@ -273,7 +273,7 @@ function inPlace(
 }
 
 /** Whether a day before `today` still has something to do: the task itself or a subtask of it. */
-const isLate = (occurrence: TaskOccurrence, today: string) =>
+export const isLate = (occurrence: TaskOccurrence, today: string) =>
   isOverdue({ ...occurrence, completed: !hasOpen(occurrence) }, today)
 
 /** The group of an occurrence in `list`: only Today has «Просроченные». */

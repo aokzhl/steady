@@ -26,6 +26,7 @@ import {
   setTaskScheduleChannel,
   moveTaskChannel,
   undoTaskMoveChannel,
+  watchReferredChannel,
   watchTaskChannel,
   renameTaskChannel,
   setTaskPriorityChannel,
@@ -162,6 +163,8 @@ const api: DesktopApi = {
   watchSearched: (scope, listener) => watch(watchSearchedChannel, [scope], listener),
   watchTask: (scope, occurrence, listener) =>
     watch(watchTaskChannel, [scope, occurrence], listener),
+  watchReferred: (scope, references, listener) =>
+    watch(watchReferredChannel, [scope, references], listener),
   renameTask: (scope, task, title, basedOn) =>
     ipcRenderer.invoke(renameTaskChannel, scope, task, title, basedOn),
   setTaskPriority: (scope, task, priority) =>

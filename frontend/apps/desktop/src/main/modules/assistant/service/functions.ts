@@ -12,21 +12,21 @@ import type {
 import { mostProposed, proposalId, themes, timerActions } from '@steady/task-sync/proposal'
 import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
+import { FunctionProblem } from './function-problem'
+import { readingFunctions, type AskingFunction, type RunningFunction } from './reading-functions'
 
 /** The open space of the account, as far as the functions need it. */
 export type FunctionSpace = AssistantReads & ProposalCommands
 
 /**
  * A function of the model. The service describes it (`functions.py`), and `functions` below does not compile until
- * the new one is here. One that `runs` gives its result at once: what it throws as `FunctionProblem` the model gets
- * as an error. One that `proposes` reads the change that a card shows and the person decides about.
+ * the new one is here. One that `runs` gives its result at once, one that `asks` has it in the next message, and one
+ * that `proposes` reads the change that a card shows and the person decides about.
  */
 type ClientFunction =
-  | { kind: 'runs'; run: (space: FunctionSpace, input: unknown) => Promise<unknown> }
+  | RunningFunction
+  | AskingFunction
   | { kind: 'proposes'; read: (input: unknown) => AskedChange }
-
-/** What the model can correct, in words for it. */
-export class FunctionProblem extends Error {}
 
 type Schemas = components['schemas']
 
@@ -81,6 +81,7 @@ const named = (input: unknown) =>
     : input
 
 const functions: Record<keyof webhooks, ClientFunction> = {
+  ...readingFunctions,
   propose_create: {
     kind: 'proposes',
     read: (input) => {
@@ -157,10 +158,16 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   const isAnswered = output !== undefined
   const known = functionOf(name)
   if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
+  if (known.kind === 'asks') return readInput(() => known.read(input))
   if (known.kind === 'runs') {
-    if (isAnswered) return { kind: 'answered', result: null }
-    const result = await readInput(() => known.run(space, input))
-    return { kind: 'answered', result: { call: call.call, output: result } }
+    const { told = () => ({}), isLast } = known
+    if (isAnswered) return { kind: 'answered', result: null, ...told(input, output) }
+    const { output: result, opens } = await readInput(() => known.run(space, input))
+    return {
+      ...{ kind: 'answered', result: { call: call.call, output: result }, ...told(input, result) },
+      ...(opens && { opens }),
+      ...(isLast && { isLast }),
+    }
   }
   const change = await readInput(() => known.read(input))
   const heard = readHeard(output)
@@ -184,8 +191,14 @@ export async function openCall(space: FunctionSpace, call: FunctionCall): Promis
     return await open(space, call)
   } catch (error) {
     if (!(error instanceof FunctionProblem)) throw error
-    const result = { call: call.call, error: error.message }
-    return { kind: 'answered', result: call.output === undefined ? result : null }
+    if (call.output !== undefined) return { kind: 'answered', result: null }
+    const { told, isLast } = { told: undefined, isLast: undefined, ...functionOf(call.name) }
+    return {
+      ...{ kind: 'answered', result: { call: call.call, error: error.message } },
+      // Its tasks may have gone since it was shown: the card stays.
+      ...told?.(call.input, undefined),
+      ...(isLast && { isLast }),
+    }
   }
 }
 

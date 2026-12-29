@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Activity, BarChart3, CalendarDays, ListChecks, Timer, type LucideIcon } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
@@ -8,6 +8,7 @@ import { ResultsWaiting, SessionShelf } from '@/modules/focus'
 import { TaskSearch } from '@/modules/search'
 import { settings, SettingsDialog } from '@/modules/settings'
 import {
+  moduleNames,
   NewTaskButton,
   SidebarToggle,
   TaskSidebar,
@@ -20,19 +21,19 @@ import { onSettingsAsked, type ViewModule } from '@/shared/api'
 import { hasOpenLayer } from '@/shared/lib/shortcut'
 import { mayLeave } from '@/shared/lib/unsaved-input'
 import { Mark, Swap } from '@/shared/ui/motion'
+import { assistantDesk } from './assistant-desk'
 import { LeaveDialog } from './leave-dialog'
 
 /** The modules with a page, in the order of the rail. */
 const modules: readonly {
   module: ViewModule
   path: '/' | '/calendar' | '/focus' | '/report'
-  label: string
   Icon: LucideIcon
 }[] = [
-  { module: 'tasks', path: '/', label: 'Задачи', Icon: ListChecks },
-  { module: 'calendar', path: '/calendar', label: 'Календарь', Icon: CalendarDays },
-  { module: 'focus', path: '/focus', label: 'Фокус', Icon: Timer },
-  { module: 'report', path: '/report', label: 'Отчёт', Icon: BarChart3 },
+  { module: 'tasks', path: '/', Icon: ListChecks },
+  { module: 'calendar', path: '/calendar', Icon: CalendarDays },
+  { module: 'focus', path: '/focus', Icon: Timer },
+  { module: 'report', path: '/report', Icon: BarChart3 },
 ]
 
 /**
@@ -86,6 +87,7 @@ const WindowFrame = observer(function WindowFrame({ children }: { children: Reac
   const space = useOpenSpace()
   const { accountScope } = currentAccount
   const panel = space?.panel
+  const desk = useMemo(() => (space && place ? assistantDesk(space, place) : null), [space, place])
   return (
     <div
       className="today-window"
@@ -99,6 +101,7 @@ const WindowFrame = observer(function WindowFrame({ children }: { children: Reac
         account={currentAccount.accountId}
         scope={space && space.opening.scope === accountScope ? accountScope : null}
         place={space?.stores.place ?? null}
+        desk={desk}
       >
         {children}
       </AssistantProvider>
@@ -199,13 +202,13 @@ const ModuleRail = observer(function ModuleRail() {
   return (
     <nav aria-label="Разделы Steady" className="rail">
       <Mark className="rail-mark" at="[aria-current]" of={place?.module ?? ''} />
-      {modules.map(({ module, label, Icon }) => (
+      {modules.map(({ module, Icon }) => (
         <button
           key={module}
           type="button"
           className="module-button"
-          aria-label={label}
-          title={label}
+          aria-label={moduleNames[module]}
+          title={moduleNames[module]}
           aria-current={module === place?.module ? 'page' : undefined}
           onClick={() => place?.showModule(module)}
         >

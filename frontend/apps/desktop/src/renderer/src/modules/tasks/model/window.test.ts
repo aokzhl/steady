@@ -114,6 +114,38 @@ test('a found task opens before its list has it, by what the search told of it',
   expect(space.selection.selectedId).toBe('letter')
 })
 
+test('the Assistant sees the selected task, else the open list or module', async () => {
+  const { window, space, stores, send, listOf, list, item: rowOf } = await openWindow()
+  expect(space.seen).toEqual({ kind: 'list', id: 'all', name: 'Все задачи' })
+  list('report', '>text')
+  expect(space.seen).toEqual({ kind: 'task', id: 'task-report', name: 'report' })
+  space.select(rowOf('text'))
+  expect(space.seen).toEqual({ kind: 'task', id: 'task-text', name: 'report › text' })
+  // A project with its period, once nothing of it is selected.
+  const projects = [project('studio', 'Студия')]
+  send({ ...listOf(), projects })
+  window.showList({ project: 'studio' })
+  stores.place.narrow({ ...noFilter, period: 'tomorrow' })
+  send({ ...listOf(), projects })
+  expect(space.seen).toEqual({ kind: 'project', id: 'studio', name: 'Студия · Завтра' })
+  window.showModule('report')
+  expect(space.seen).toEqual({ kind: 'module', id: 'report', name: 'Отчёт' })
+})
+
+test('a task of a card opens where the user is, else in its own list', async () => {
+  const { window, space, list, api } = await openWindow({ view: { list: 'today' } })
+  list('report')
+  space.openTask(item('report'))
+  expect([window.list, space.found]).toEqual(['today', 'report'])
+  space.openTask(item('gift'))
+  expect([window.list, space.found]).toEqual(['all', 'gift'])
+  // One that is gone opens nothing.
+  expect(await space.openOccurrence('letter')).toBe(false)
+  api.readTask.mockResolvedValueOnce({ ...created('letter'), completed: true } as never)
+  expect(await space.openOccurrence('letter')).toBe(true)
+  expect([window.list, space.found]).toEqual(['completed', 'letter'])
+})
+
 test('a created task the list showed before the answer goes with its row all the same', async () => {
   const { space, list } = await openWindow()
   list()

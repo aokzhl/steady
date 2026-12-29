@@ -1,8 +1,7 @@
 import type { CommonPowerSyncDatabase, Transaction } from '@powersync/common'
 
 import { proposedTaskIds, type NewTaskIds } from '../model/derived-id.ts'
-import { hasLabel, type TaskLabel } from '../model/label.ts'
-import { takesTasks, type ProjectListItem, type TaskProject } from '../model/project.ts'
+import { hasLabel } from '../model/label.ts'
 import {
   changeProblems,
   draftOf,
@@ -21,20 +20,9 @@ import {
 import type { TaskDraft } from '../model/task-draft.ts'
 import type { ThemePort } from '../model/proposed-tools.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
+import type { AssignableCatalog } from './assistant-reads.ts'
 import { openProposedTools, type ToolChanges, type ToolPorts } from './proposed-tools.ts'
 import { openThemeChange } from './theme-change.ts'
-
-/** The projects a task can go to and the labels it can get. */
-export type AssignableCatalog = {
-  projects: (TaskProject & Pick<ProjectListItem, 'delivery'>)[]
-  labels: TaskLabel[]
-}
-
-/** What the Assistant reads of the tasks. */
-export type AssistantReads = {
-  /** What a new task can get now, which each request tells the model. */
-  readAssignable(): Promise<AssignableCatalog>
-}
 
 /** The Proposals of the Assistant (ADR-0016), each by the id `proposalId` gives it. */
 export type ProposalCommands = {
@@ -150,7 +138,7 @@ export function openProposals({
   removeTask,
   theme: themePort,
   ...toolPorts
-}: ProposalPorts): AssistantReads & ProposalCommands & { recover: () => Promise<void> } {
+}: ProposalPorts): ProposalCommands & { recover: () => Promise<void> } {
   const theme = openThemeChange(themePort, write)
   const rowOf = (tx: Pick<Transaction, 'getOptional'>, proposal: string) =>
     tx.getOptional<StoredProposal>('SELECT * FROM proposals WHERE id = ?', [proposal])
@@ -242,11 +230,6 @@ export function openProposals({
   return {
     /** Ends what a crash has left half done; the space does it as it opens. */
     recover: () => theme.recover((sql) => read((tx) => tx.getAll(sql))),
-    async readAssignable() {
-      await opened()
-      const { projects, labels } = await read(readChoices)
-      return { projects: projects.filter(takesTasks), labels }
-    },
     async checkChange(proposal, change) {
       await opened()
       return write(async (tx) => {

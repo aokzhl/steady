@@ -1,7 +1,4 @@
-import { isCalendarDay } from './calendar-day.ts'
-import type { SeriesSource } from './derived-id.ts'
 import { isPlan, planNumberProblem, type PlanNumber, type PomodoroPlan } from './pomodoro.ts'
-import { mondayOf } from './recurrence.ts'
 import { normalProfileName, profileNameProblem } from './profile.ts'
 import {
   sessionActionLabels,
@@ -22,7 +19,7 @@ export type AskedTimer = {
   kind: 'timer'
   action: TimerAction
   tool: SessionTool | null
-  /** The name of an occurrence for the model, see `readOccurrenceName`. */
+  /** The name of an occurrence for the model, see `taskReference`. */
   task: string | null
 }
 
@@ -42,24 +39,6 @@ export type ProposedTimer = {
   owner: SessionOwner | null
   /** What a pomodoro starts with; null for any other action. */
   plan: PomodoroPlan | null
-}
-
-/**
- * An occurrence as the model names it: the id of the task, with the day or the Monday of the week in a series,
- * «…@2026-12-28» and «…@week-2026-12-28». Null for a text that is none.
- */
-export function readOccurrenceName(
-  name: string,
-): { task: string; source: SeriesSource | null } | null {
-  const found = /^([0-9a-f-]{36})(?:@(week-)?(\d{4}-\d\d-\d\d))?$/.exec(name)
-  if (!found) return null
-  const [, task, week, on] = found
-  if (on === undefined) return { task: task!, source: null }
-  if (!isCalendarDay(on)) return null
-  return {
-    task: task!,
-    source: week ? { period: 'week', on: mondayOf(on) } : { period: 'day', on },
-  }
 }
 
 /** What the themes are called. */

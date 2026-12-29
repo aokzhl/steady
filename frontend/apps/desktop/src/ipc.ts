@@ -31,6 +31,7 @@ import type {
   SpaceSnapshot,
   TaskSearch,
   TaskLabel,
+  TaskListItem,
   TaskOccurrence,
   TaskPriority,
   TaskProject,
@@ -125,6 +126,7 @@ export const searchTasksChannel = 'tasks:search'
 export const watchSearchedChannel = 'tasks:watchSearched'
 export const watchFirstLoadChannel = 'tasks:watchFirstLoad'
 export const watchTaskChannel = 'tasks:watchTask'
+export const watchReferredChannel = 'tasks:watchReferred'
 export const unwatchTasksChannel = 'tasks:unwatch'
 export const tasksChangedChannel = 'tasks:changed'
 export const createTaskChannel = 'tasks:create'
@@ -248,6 +250,12 @@ export interface DesktopApi {
     scope: string,
     occurrence: string,
     listener: (details: TaskDetails | null) => void,
+  ): () => void
+  /** Watches tasks by their references for a card of the Assistant, see `AssistantApi.watchTasks`. */
+  watchReferred(
+    scope: string,
+    references: readonly string[],
+    listener: (tasks: (TaskListItem | null)[] | null) => void,
   ): () => void
   /**
    * Closes the space of `scope` with its watches, so the next call opens its file anew, as after

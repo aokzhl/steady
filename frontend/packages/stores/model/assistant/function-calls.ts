@@ -60,3 +60,15 @@ export function upToResults(message: UIMessage): UIMessage | null {
   const last = message.parts.map(isAnswered).lastIndexOf(true)
   return last < 0 ? null : { ...message, parts: message.parts.slice(0, last + 1) }
 }
+
+/** Whether the model has written words since the last results, so that what it shows now has them. */
+export function hasWordsSinceResults({ parts }: UIMessage): boolean {
+  const last = parts.map(isAnswered).lastIndexOf(true)
+  return parts.slice(last + 1).some((part) => part.type === 'text' && part.text.trim() !== '')
+}
+
+/** The function whose call ends the message; null when words end it. */
+export function lastCall({ parts }: UIMessage): Pick<FunctionCall, 'name' | 'input'> | null {
+  const last = parts.filter((part) => part.type !== 'step-start').at(-1)
+  return last && isToolUIPart(last) ? { name: getToolName(last), input: last.input } : null
+}

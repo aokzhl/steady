@@ -1,5 +1,15 @@
 import { observable, runInAction } from 'mobx'
-import type { AssistantApi, CallResult, FunctionCall } from './assistant-api.ts'
+import type {
+  AskedChoice,
+  AskedScreen,
+  AssistantApi,
+  CallResult,
+  FunctionCall,
+  OpenedCall,
+  OpenedProposal,
+  ReadNote,
+  ShownResult,
+} from './assistant-api.ts'
 import type { AnsweredCall } from './function-calls.ts'
 import { Proposal } from './proposal.ts'
 
@@ -9,8 +19,8 @@ type OpenedCallsProps = {
   onDecided: () => void
 }
 
-/** What came of an opened call: its card, the result for the model, or null for one the model has. */
-type Opened = Proposal | CallResult | null
+/** What came of an opened call: the card that waits for a decision, or what the client has told of it. */
+type Opened = Proposal | Exclude<OpenedCall, OpenedProposal>
 
 const keyOf = ({ message, call }: Pick<FunctionCall, 'message' | 'call'>) => `${message}/${call}`
 
@@ -31,6 +41,29 @@ export class OpenedCalls {
     const opened = this.opened.get(keyOf({ message, call }))
     return opened instanceof Proposal ? opened : null
   }
+  /** What the chat shows for a call besides a Proposal: a card or a question with choices; null for nothing. */
+  shown(message: string, call: string): ShownResult | AskedChoice | null {
+    const opened = this.opened.get(keyOf({ message, call }))
+    if (!opened || opened instanceof Proposal) return null
+    return opened.kind === 'asked' ? opened : (opened.shows ?? null)
+  }
+  /** Whether a call could not be carried out. */
+  isFailed(message: string, call: string): boolean {
+    const opened = this.opened.get(keyOf({ message, call }))
+    return Boolean(opened && 'result' in opened && opened.result && 'error' in opened.result)
+  }
+  /** The notes the model has read in the message `message`, each once. */
+  notesIn(message: string): ReadNote[] {
+    const notes = [...this.opened].flatMap(([key, opened]) =>
+      key.startsWith(message + '/') && 'note' in opened && opened.note ? [opened.note] : [],
+    )
+    return [...new Map(notes.map((note) => [note.task, note])).values()]
+  }
+  /** Whether the reply has nothing to say after the call, see `OpenedCall.isLast`. */
+  isLast(call: FunctionCall): boolean {
+    const opened = this.opened.get(keyOf(call))
+    return opened !== undefined && 'isLast' in opened && opened.isLast === true
+  }
   /** What the model gets for a call it has a result of: a decision that was taken back left nothing changed. */
   resultAgain({ call, result }: AnsweredCall): CallResult {
     const proposal = this.proposal(call.message, call.call)
@@ -40,13 +73,14 @@ export class OpenedCalls {
   }
   /** What the model gets for a call; null while there is nothing to tell. */
   resultOf(call: FunctionCall): CallResult | null {
-    const opened = this.opened.get(keyOf(call)) ?? null
-    return opened instanceof Proposal ? opened.result : opened
+    const opened = this.opened.get(keyOf(call))
+    return opened && 'result' in opened ? opened.result : null
   }
 
   /** Whether `call` still has to be opened. */
   readonly isNew = (call: FunctionCall) => !this.opened.has(keyOf(call))
 
+  /** Opens the calls; the result is the screens they ask for, each with the message of its call. */
   async open(calls: readonly FunctionCall[]) {
     const { api, onDecided } = this.props
     const answers = await api.openCalls(calls)
@@ -55,9 +89,8 @@ export class OpenedCalls {
         const call = calls[index]!
         this.opened.set(
           keyOf(call),
-          answer.kind === 'answered'
-            ? answer.result
-            : new Proposal({
+          answer.kind === 'proposed'
+            ? new Proposal({
                 ...{ call, opened: answer, onDecided },
                 reread: async () => {
                   const [again] = await api.openCalls([call])
@@ -65,9 +98,15 @@ export class OpenedCalls {
                 },
                 decide: (decision) => api.decide(call, decision),
                 keepTold: (version) => api.keepTold(call, version),
-              }),
+              })
+            : answer,
         )
       }),
+    )
+    return answers.flatMap((answer, index): { message: string; screen: AskedScreen }[] =>
+      answer.kind === 'answered' && answer.opens
+        ? [{ message: calls[index]!.message, screen: answer.opens }]
+        : [],
     )
   }
   /**

@@ -42,6 +42,8 @@ type Named = Pick<ProposedTask, 'title' | 'day' | 'project'>
 /** The functions of a device: it keeps what was decided, as the file of the account does, also over a restart. */
 function createFunctions() {
   const decisions = new Map<string, Decision>()
+  /** What the functions that read and ask give, by their names. */
+  const readings = new Map<string, (call: FunctionCall) => OpenedCall>()
   const heard: string[] = []
   let isBroken = false
   /** The working interval of the settings, and whether it is another one than the card shows. */
@@ -51,7 +53,10 @@ function createFunctions() {
   const waiting = { result: null, version: 0, isTold: true }
   const api: Pick<AssistantApi, 'openCalls' | 'decide' | 'keepTold'> = {
     openCalls: vi.fn(async (calls: readonly FunctionCall[]) =>
-      calls.map(({ call, name, input, output }): OpenedCall => {
+      calls.map((each): OpenedCall => {
+        const { call, name, input, output } = each
+        const reading = readings.get(name)
+        if (reading) return reading(each)
         const { tasks } = input as { tasks?: (Partial<ProposedTask> & Named)[] }
         if (name === 'propose_settings') {
           const values = input as SettingsValues
@@ -108,7 +113,7 @@ function createFunctions() {
     },
   }
   return {
-    ...{ api, heard, decisions },
+    ...{ api, heard, decisions, readings },
     changesWork(to: number) {
       work = to
       isStale = true
@@ -186,6 +191,7 @@ export function createService() {
       stopped.push(reply)
       return canStop
     },
+    watchTasks: () => () => {},
     watchOnline(listener) {
       online.add(listener)
       listener(true)

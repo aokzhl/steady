@@ -11,18 +11,28 @@ import {
 import {
   mostResults,
   type AskedReply,
+  type AskedScreen,
   type AssistantApi,
   type CallResult,
   type Limit,
+  type ReadNote,
   type ReplyEnding,
+  type Seen,
   type StoredChat,
 } from './assistant-api.ts'
 import { ChatMessages } from './chat-messages.ts'
-import { callsOf, upToResults, withResults } from './function-calls.ts'
+import {
+  callsOf,
+  hasWordsSinceResults,
+  lastCall,
+  upToResults,
+  withResults,
+} from './function-calls.ts'
 import { OpenedCalls } from './opened-calls.ts'
 import type { Proposal } from './proposal.ts'
 import { ReplyFeed, ReplyLimited, ReplyRefused } from './reply-feed.ts'
 import { Retry } from './retry.ts'
+import type { SeenContext } from './seen-context.ts'
 
 type AssistantChatProps = {
   api: AssistantApi
@@ -38,11 +48,15 @@ type AssistantChatProps = {
   onDenied: () => void
   /** Keeps the id of the open chat for the next start; null when the service does not have it any more. */
   remember: (chat: string | null) => void
+  /** What the user has open, for the messages. */
+  context: SeenContext
+  /** Opens a screen the user has asked for. */
+  openScreen: (screen: AskedScreen) => void
   /** A new UUID. */
   newId: () => string
 }
 
-/** What the Assistant does now. The functions it calls will name what they do here (#337). */
+/** What the Assistant does now; see also `AssistantChat.calling`. */
 export type Activity = 'thinking' | 'writing' | 'reconnecting' | 'stopping'
 /** Why no message can be sent. */
 export type Blocked = 'offline' | 'signIn' | 'limit' | 'unreachable'
@@ -91,8 +105,12 @@ export class AssistantChat {
   /** The functions the last reply has called are carried out, or the open cards are closed. */
   private isSettling = false
   private readonly calls: OpenedCalls
-  /** The message with the last reply that this device has asked for and heard to its end. */
-  private heardAnswer: string | null = null
+  /** The answer that was heard to its end here: what it asks to open is asked for now, not before a restart. */
+  private heard: string | null = null
+  /** What was open as the last message was sent: the reply to it goes on with the same. */
+  private seen: Seen | null | undefined
+  /** The same if this device has asked for it, not another one or an earlier run. */
+  private askedHere: string | null = null
   /** The reply that is written now. */
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
@@ -128,6 +146,7 @@ export class AssistantChat {
       | 'isSignInNeeded'
       | 'isStopping'
       | 'isSettling'
+      | 'isCarryingOut'
       | 'feed'
       | 'finish'
       | 'show'
@@ -138,6 +157,7 @@ export class AssistantChat {
       ...{ isSettling: observable, limit: observableRef, id: observable },
       isReadOnly: computed,
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
+      ...{ calling: computed, isCarryingOut: computed },
       ...{
         canSend: computed,
         isEmpty: computed,
@@ -171,6 +191,24 @@ export class AssistantChat {
   /** The card of the call `call` in the message `message`; null for a call without one. */
   readonly proposal = (message: string, call: string): Proposal | null =>
     this.calls.proposal(message, call)
+  /**
+   * The card or the question of the call `call` in the message `message`; null for a call that shows none. One that
+   * failed just now the model corrects; one from before a restart was shown then, and stays.
+   */
+  readonly shown = (message: string, call: string) =>
+    message === this.heard && this.calls.isFailed(message, call)
+      ? null
+      : this.calls.shown(message, call)
+  /** The tasks whose notes the model has read for the answer `message`: a stranger may have written in them. */
+  readonly notesReadFor = (message: string): ReadNote[] => this.calls.notesIn(message)
+  /** What the user has open and lets the Assistant see. */
+  get context() {
+    return this.props.context
+  }
+  /** Follows tasks a card shows, see `AssistantApi.watchTasks`. */
+  get watchTasks() {
+    return this.props.api.watchTasks
+  }
   /** Whether the chat is known to have no messages. */
   get isEmpty() {
     return this.reading === 'read' && this.messages.messages.length === 0
@@ -180,13 +218,24 @@ export class AssistantChat {
   }
   /** Null while it does nothing. */
   get activity(): Activity | null {
-    if (!this.isReplying) return null
+    if (!this.isReplying) return this.isCarryingOut ? 'thinking' : null
     if (this.isStopping) return 'stopping'
     if (this.feed?.isLost) return 'reconnecting'
     // The reply begins before the model does.
     const last = this.messages.messages.at(-1)
     const part = last?.role === 'assistant' ? last.parts.at(-1) : undefined
     return part?.type === 'text' && part.text !== '' ? 'writing' : 'thinking'
+  }
+  /** Whether the functions of the answer that has just come are being carried out, after which it goes on. */
+  private get isCarryingOut() {
+    const last = this.messages.messages.at(-1)
+    return this.isSettling && last !== undefined && last.id === this.heard
+  }
+  /** The function whose call or result the reply goes on from, while it says nothing yet; null for none. */
+  get calling(): { name: string; input: unknown } | null {
+    if (this.activity !== 'thinking') return null
+    const last = this.messages.messages.at(-1)
+    return last?.role === 'assistant' ? lastCall(last) : null
   }
   get blocked(): Blocked | null {
     if (!this.isOnline) return 'offline'
@@ -276,7 +325,8 @@ export class AssistantChat {
       this.props.remember(id)
     }
     const id = this.props.newId()
-    this.expect({ message: { id, text }, ...this.unheardResults() })
+    this.seen = this.context.shown
+    this.expect({ message: { id, text }, ...this.unheardResults(this.messages.messages.at(-1)) })
     void this.assembler.sendMessage({ id, role: 'user', parts: [{ type: 'text', text }] })
   }
 
@@ -294,7 +344,10 @@ export class AssistantChat {
       return this.goOn(callsOf(answer).answered.map((answered) => this.calls.resultAgain(answered)))
     }
     const { id } = last.asked
-    this.expect({ message: { id, text: textOf(last.asked) }, ...this.unheardResults() })
+    // The service may not have got the results that went with it.
+    const before = this.messages.messages.findIndex((message) => message.id === id) - 1
+    const results = this.unheardResults(this.messages.messages[before])
+    this.expect({ message: { id, text: textOf(last.asked) }, ...results })
     void this.assembler.regenerate()
   }
 
@@ -311,11 +364,10 @@ export class AssistantChat {
 
   /**
    * What the service has yet to hear: the results of the last calls, and what the user has decided since about the
-   * earlier ones, as after «Отменить».
+   * earlier ones, as after «Отменить». `answer` is the one before the message they go with.
    */
-  private unheardResults(): Pick<AskedReply, 'results'> {
-    const last = this.messages.messages.at(-1)
-    const open = last && !this.hasEnding ? callsOf(last).open : []
+  private unheardResults(answer: UIMessage | undefined): Pick<AskedReply, 'results'> {
+    const open = answer?.role === 'assistant' && !this.hasEnding ? callsOf(answer).open : []
     const results = new Map(
       this.calls.proposals.flatMap(({ call, isUntold, result }) =>
         isUntold && result ? [[call.call, result]] : [],
@@ -344,7 +396,7 @@ export class AssistantChat {
       message?.role === 'assistant' && !this.isReplying && !this.hasEnding
         ? callsOf(message).open.map((call) => ({
             ...call,
-            isAskedHere: message.id === this.heardAnswer,
+            isAskedHere: message.id === this.askedHere,
           }))
         : []
     const unopened = [
@@ -356,18 +408,25 @@ export class AssistantChat {
     if (unopened.length > 0) {
       runInAction(() => (this.isSettling = true))
       // Rejected, the space of the account is closed, and the chat with it.
-      const isOpened = await this.calls.open(unopened).then(
-        () => true,
-        () => false,
-      )
+      const screens = await this.calls.open(unopened).catch(() => null)
       runInAction(() => (this.isSettling = false))
+      if (this.isEnded || screens === null) return
+      for (const { message, screen } of screens)
+        if (message === this.heard) this.props.openScreen(screen)
       // A reply may have ended meanwhile with calls of its own.
-      return isOpened ? this.settle() : undefined
+      return this.settle()
     }
     if (this.isEnded || !this.canAnswer) return
-    const open = openIn(this.messages.messages.at(-1))
+    const last = this.messages.messages.at(-1)
+    const open = openIn(last)
     const results = open.flatMap((call) => this.calls.resultOf(call) ?? [])
-    if (open.length > 0 && results.length === open.length) this.goOn(results)
+    if (!last || open.length === 0 || results.length < open.length) return
+    // The model has said it and shown it: it hears of that with the next message. What failed it corrects at
+    // once, but not after a restart: the reply was over, and only its tasks have gone since.
+    const isWhole = last.id !== this.heard || results.every((result) => 'output' in result)
+    const isLast = open.every((call) => this.calls.isLast(call))
+    if (isLast && isWhole && hasWordsSinceResults(last)) return
+    this.goOn(results)
   }
 
   /** «Стоп»: the service ends the reply, and the last events of it tell so. */
@@ -393,9 +452,12 @@ export class AssistantChat {
   }
 
   /** Puts a request for a reply into the feed that the package `ai` opens next. */
-  private expect(asked: Omit<AskedReply, 'id'>) {
+  private expect(asked: Omit<AskedReply, 'id' | 'seen'>) {
     const id = this.props.newId()
-    this.follow(id, { id, ...asked })
+    // A reply from before a restart goes on with what is open now.
+    if (this.seen === undefined) this.seen = this.context.shown
+    const isShown = this.seen && !this.context.hides(this.seen)
+    this.follow(id, { id, ...asked, ...(isShown && { seen: this.seen! }) })
   }
   /** Listens next to the reply `reply`, which begins with the request `asked` or was asked for before. */
   private follow(reply: string, asked: AskedReply | null) {
@@ -435,7 +497,8 @@ export class AssistantChat {
     }
     if (feed.wasStopped) this.endings.set(asked.id, 'stopped')
     if (!isError) {
-      this.heardAnswer = feed.isAskedHere ? (this.messages.messages.at(-1)?.id ?? null) : null
+      this.heard = this.messages.messages.at(-1)?.id ?? null
+      this.askedHere = feed.isAskedHere ? this.heard : null
       return void this.settle()
     }
     if (error instanceof ReplyLimited) {
@@ -504,6 +567,7 @@ export class AssistantChat {
   private show(chat: StoredChat | null, asked?: UIMessage) {
     const messages = chat?.messages ?? []
     this.reading = 'read'
+    this.heard = null
     this.messages.messages = messages
     this.endings.clear()
     const last = messages.at(-1)
