@@ -1,0 +1,245 @@
+"""Counts the messages of people and the money of the service, and refuses what goes over the limits.
+
+Both are taken in the transaction that accepts a request, so requests at the same time cannot pass a limit
+together. The price of a request is known only after it: until then the most it can cost is taken.
+"""
+
+import asyncio
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic_ai import ModelMessage, RunContext
+from pydantic_ai.models import (
+    Model,
+    ModelRequestParameters,
+    StreamedResponse,
+)
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.settings import ModelSettings
+from sqlalchemy import ColumnElement, Date, Interval, cast, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as insert_new
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from assistant.chat_model import Bill, Billing, ChatModel
+from assistant.history import length_of
+from assistant.settings import Limits
+from assistant.tables import message_days, model_requests
+
+log = logging.getLogger(__name__)
+
+BUDGET_LOCK = 336
+"""Whoever adds to the spending of the month takes its turn here."""
+LOOK_UP_EVERY = 10.0
+UNSEEN = 30_000
+"""Characters that every request has beside the messages: the instructions and the functions."""
+
+Limit = Literal["daily_messages", "monthly_budget"]
+
+
+class LimitReached(Exception):
+    def __init__(self, limit: Limit, answers_again_at: datetime):
+        self.limit: Limit = limit
+        self.answers_again_at = answers_again_at
+
+
+def beginning_of(
+    period: Literal["day", "month"], time_zone: str, later: int = 0
+) -> ColumnElement[datetime]:
+    """When the current day or month begins, or one that comes `later`."""
+    here = func.date_trunc(period, func.timezone(time_zone, func.now()))
+    return func.timezone(time_zone, here + cast(f"{later} {period}", Interval))
+
+
+def taken() -> ColumnElement[Decimal]:
+    """The dollars of a request that count: what was reserved for it until its cost is known."""
+    return func.coalesce(model_requests.c.cost, model_requests.c.reserved)
+
+
+class Spending:
+    def __init__(self, engine: AsyncEngine, chat_model: ChatModel, limits: Limits):
+        self._engine = engine
+        self._model = chat_model.model
+        self._billing = chat_model.billing
+        self._limits = limits
+        self._closing: set[asyncio.Task[None]] = set()
+
+    async def count_message(self, db: AsyncConnection, owner: UUID) -> None:
+        zone = self._limits.time_zone
+        today = cast(func.timezone(zone, func.now()), Date)
+        await db.execute(
+            insert_new(message_days)
+            .values(owner_id=owner, day=today)
+            .on_conflict_do_nothing()
+        )
+        counted = await db.scalar(
+            update(message_days)
+            .where(
+                message_days.c.owner_id == owner,
+                message_days.c.day == today,
+                message_days.c.messages < self._limits.daily_messages,
+            )
+            .values(messages=message_days.c.messages + 1)
+            .returning(message_days.c.messages)
+        )
+        if counted is None:
+            raise await self._reached(db, "daily_messages", "day")
+
+    async def reserve(
+        self, db: AsyncConnection, owner: UUID, reply_key: int, messages: int
+    ) -> int | None:
+        """Take the most that a request with so many characters of messages can cost; none for a free model."""
+        if self._billing is None:
+            return None
+        most = self._billing.most(messages + UNSEEN)
+        await db.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK)))
+        month = beginning_of("month", self._limits.time_zone)
+        spent = (
+            await db.execute(
+                select(func.coalesce(func.sum(taken()), 0)).where(
+                    model_requests.c.created_at >= month
+                )
+            )
+        ).scalar_one()
+        if spent + most > self._limits.monthly_budget:
+            raise await self._reached(db, "monthly_budget", "month")
+        return (
+            await db.execute(
+                insert(model_requests)
+                .values(
+                    owner_id=owner,
+                    reply_key=reply_key,
+                    model=self._model.model_name,
+                    reserved=most,
+                )
+                .returning(model_requests.c.key)
+            )
+        ).scalar_one()
+
+    async def _reached(
+        self, db: AsyncConnection, limit: Limit, period: Literal["day", "month"]
+    ) -> LimitReached:
+        again = beginning_of(period, self._limits.time_zone, later=1)
+        return LimitReached(limit, (await db.execute(select(again))).scalar_one())
+
+    def metered(self, owner: UUID, reply_key: int, first: int | None) -> Model:
+        """The model for one reply; `first` is what `reserve` gave for its first request."""
+        if self._billing is None or first is None:
+            return self._model
+        return _MeteredModel(self._model, self, self._billing, owner, reply_key, first)
+
+    async def reserve_another(self, owner: UUID, reply_key: int, messages: int) -> int:
+        async with self._engine.begin() as db:
+            key = await self.reserve(db, owner, reply_key, messages)
+        assert key is not None
+        return key
+
+    async def close(self, request: int, bill: Bill) -> None:
+        """Write down what the bill of a request says, also when the reply is just being cancelled."""
+        task = asyncio.create_task(self._store(request, bill.cost, bill.generation))
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+        await asyncio.shield(task)
+
+    async def _store(
+        self, request: int, cost: Decimal | None, generation: str | None
+    ) -> None:
+        try:
+            async with self._engine.begin() as db:
+                await db.execute(
+                    update(model_requests)
+                    .where(model_requests.c.key == request)
+                    .values(cost=cost, generation=generation)
+                )
+        except (DBAPIError, PoolTimeout) as error:
+            # What was reserved for it stays taken.
+            log.warning("Could not store a cost: %s", type(error).__name__)
+
+    async def tend(self) -> None:
+        """Ask for the costs of the requests that broke off: the provider knows them some seconds later."""
+        while self._billing:
+            try:
+                await self._look_up_costs(self._billing)
+            except (DBAPIError, PoolTimeout) as error:
+                log.warning("Could not look up costs: %s", type(error).__name__)
+            await asyncio.sleep(LOOK_UP_EVERY)
+
+    async def _look_up_costs(self, billing: Billing) -> None:
+        async with self._engine.connect() as db:
+            unknown = (
+                await db.execute(
+                    select(model_requests.c.key, model_requests.c.generation)
+                    .where(
+                        model_requests.c.cost.is_(None),
+                        model_requests.c.generation.is_not(None),
+                        model_requests.c.created_at
+                        > func.now() - cast("1 day", Interval),
+                    )
+                    .order_by(model_requests.c.key)
+                    .limit(20)
+                )
+            ).all()
+        for request in unknown:
+            cost = await billing.look_up(request.generation)
+            if cost is not None:
+                await self._store(request.key, cost, request.generation)
+
+    async def shut_down(self) -> None:
+        await asyncio.gather(*self._closing, return_exceptions=True)
+        if self._billing:
+            await self._billing.close()
+
+
+class _MeteredModel(WrapperModel):
+    """Pays for each request of one reply."""
+
+    def __init__(
+        self,
+        wrapped: Model,
+        spending: Spending,
+        billing: Billing,
+        owner: UUID,
+        reply_key: int,
+        first: int,
+    ):
+        super().__init__(wrapped)
+        self._spending = spending
+        self._billing = billing
+        self._owner = owner
+        self._reply_key = reply_key
+        self._first: int | None = first
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        request, self._first = self._first, None
+        if request is None:
+            # The model has to correct itself, as after a call with wrong arguments.
+            request = await self._spending.reserve_another(
+                self._owner, self._reply_key, length_of(messages)
+            )
+        bill = self._billing.open()
+        answer = None
+        try:
+            async with self.wrapped.request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as answer:
+                yield answer
+        except Exception as error:
+            bill.fail(error)
+            raise
+        finally:
+            if answer:
+                bill.take(answer)
+            await self._spending.close(request, bill)

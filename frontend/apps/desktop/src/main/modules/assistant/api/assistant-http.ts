@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch'
 import type { paths } from '@steady/native-session/assistant'
-import type { AskedReply, StoredChat } from '@steady/stores/assistant-api'
+import type { AskedReply, Limit, StoredChat } from '@steady/stores/assistant-api'
 import { createParser } from 'eventsource-parser'
 import { z } from 'zod'
 
@@ -19,8 +19,13 @@ const storedChat = z.object({
   }),
 })
 
+const usedUp = z.object({
+  detail: z.enum(['daily_messages', 'monthly_budget']),
+  answers_again_at: z.iso.datetime(),
+})
+
 /** What the service answered: the data, or the status it refused with; `unreadable` is not of its contract. */
-export type Answer<T> = { data: T } | { refused: number | 'unreadable' }
+export type Answer<T> = { data: T } | { refused: number | 'unreadable'; limit?: Limit }
 
 /** The routes of the service, each for a token of the account. Without a network they throw. */
 export function createAssistantHttp(baseUrl: string) {
@@ -44,12 +49,18 @@ export function createAssistantHttp(baseUrl: string) {
       return { data: { messages: messages as unknown as StoredChat['messages'], lastReply } }
     },
     async startReply(token: string, chat: string, asked: AskedReply, signal: AbortSignal) {
-      const { data, response } = await http.POST('/chats/{chat_id}/replies', {
+      const { data, error, response } = await http.POST('/chats/{chat_id}/replies', {
         params: { path: { chat_id: chat } },
         headers: authorized(token),
         body: asked,
         ...{ parseAs: 'stream', signal },
       })
+      // A 429 of anything before the service says nothing of a limit.
+      const limit = response.status === 429 ? usedUp.safeParse(error).data : undefined
+      if (limit) {
+        const of = limit.detail === 'daily_messages' ? 'day' : 'month'
+        return { refused: 429, limit: { of, until: limit.answers_again_at } } as const
+      }
       return streamOf(response, data)
     },
     async followReply(

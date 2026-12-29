@@ -3,6 +3,7 @@ export type {
   AskedReply,
   AssistantApi,
   ChatReading,
+  Limit,
   Refusal,
   ReplyEnding,
   ReplyUpdate,

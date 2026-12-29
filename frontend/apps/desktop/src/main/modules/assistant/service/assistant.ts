@@ -99,7 +99,10 @@ export function createAssistant({ origin, session }: AssistantProps) {
     async function read(): Promise<ReplyUpdate> {
       const answer = await authorized(scope, (token) => connect(token, connection.signal))
       if (answer === null) return { kind: 'refused', reason: 'signIn' }
-      if ('refused' in answer) return refusalOf(answer.refused)
+      if ('refused' in answer) {
+        if (answer.limit) return { kind: 'limited', limit: answer.limit }
+        return refusalOf(answer.refused)
+      }
       tell({ kind: 'open' })
       await readEvents(answer.data, (number, data) => tell({ kind: 'event', number, data }), heard)
       return { kind: 'lost' }

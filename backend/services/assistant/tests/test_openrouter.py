@@ -1,0 +1,163 @@
+"""The requests to a real model, with OpenRouter replaced below the HTTP client."""
+
+import logging
+
+import pytest
+from openrouter_stub import KEY, Answer, called, words
+from pydantic_ai import ToolDefinition
+from script import Gate
+from service import message, read_events, read_until, results, text_of, until
+
+from assistant import expenses, replies
+from assistant.app import create_app
+
+FIND_TASKS = ToolDefinition(
+    name="find_tasks", parameters_json_schema={"type": "object"}
+)
+
+
+@pytest.fixture
+def expenses_of(capsys):
+    """What the owner of the service sees of the month, without its limit."""
+
+    def read() -> str:
+        capsys.readouterr()
+        expenses.main()
+        return capsys.readouterr().out.split("\n", 1)[1]
+
+    return read
+
+
+def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
+    serve, router
+):
+    router.answers = [Answer([words("При"), words("вет")])]
+    events = serve(tools=[FIND_TASKS]).chat().say("Здравствуй")
+    assert text_of(events) == "Привет"
+    [asked] = router.asked
+    assert asked["model"] == "somebody/good-model"
+    assert asked["provider"] == {
+        "zdr": True,
+        "data_collection": "deny",
+        "require_parameters": True,
+        "max_price": {"prompt": 1, "completion": 5},
+    }
+    assert [tool["function"]["name"] for tool in asked["tools"]] == ["find_tasks"]
+
+
+def test_without_a_fitting_provider_the_person_sees_an_error(serve, router, caplog):
+    router.answers = [Answer([], refused=(404, "No endpoints found")), Answer([])]
+    chat = serve().chat()
+    events = chat.say("Привет")
+    assert {"type": "error", "errorText": "interrupted"} in [c for _, c in events]
+    assert chat.read()["last_reply"]["status"] == "interrupted"
+    # One request, and the owner finds the reason.
+    assert len(router.asked) == 1
+    assert "404" in caplog.text
+
+
+@pytest.mark.parametrize("status", [400, 401, 500])
+def test_the_key_and_the_words_of_the_person_stay_out_of_logs_and_answers(
+    serve, router, caplog, status
+):
+    caplog.set_level(logging.DEBUG)
+    router.answers = [Answer([], refused=(status, f"Bad key {KEY} for «Тайна»"))]
+    chat = serve().chat()
+    response = chat.ask(message("Тайна"))
+    assert router.keys == ["Bearer " + KEY]
+    for shown in (caplog.text, response.text, str(response.headers)):
+        assert KEY not in shown
+    assert KEY not in str(chat.read())
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert errors and "Тайна" not in str(errors)
+
+
+def test_the_cost_of_every_request_is_written_down(serve, router, expenses_of):
+    router.answers = [
+        Answer([called("find_tasks", "{}", "call-1")], cost=0.0125),
+        Answer([words("Нашёл")], cost=0.0025),
+    ]
+    chat = serve(tools=[FIND_TASKS]).chat()
+    assert "ещё не было" in expenses_of()
+    chat.say("Найди")
+    chat.ask(results(call_1="одна"))
+    seen = expenses_of()
+    assert "somebody/good-model  запросов: 2  $0.0150" in seen
+    assert "без цены" not in seen
+
+
+def test_a_request_that_the_model_has_to_repeat_costs_as_well(
+    serve, router, expenses_of
+):
+    router.answers = [
+        Answer([called("no_such_function", "{}", "call-1")], cost=0.01),
+        Answer([words("Без функций")], cost=0.02),
+    ]
+    assert text_of(serve(tools=[FIND_TASKS]).chat().say("Найди")) == "Без функций"
+    assert "запросов: 2  $0.0300" in expenses_of()
+
+
+def test_the_cost_of_a_reply_that_broke_off_is_asked_for_later(
+    serve, router, expenses_of
+):
+    router.answers = [Answer([words("Начало "), Gate()])]
+    chat = serve().chat()
+    asked = message("Расскажи")
+    with chat.asking(asked) as response:
+        read_until(read_events(response), "Начало")
+        chat.stop(asked["id"])
+    assert "без цены от провайдера: 1" in expenses_of()
+    router.generations["gen-1"] = 0.0033
+    until(lambda: "$0.0033" in expenses_of())
+    assert "без цены" not in expenses_of()
+
+
+@pytest.mark.parametrize("begins", [False, True])
+def test_a_silent_model_does_not_hold_the_reply_for_ever(
+    serve, router, monkeypatch, expenses_of, begins
+):
+    monkeypatch.setattr(replies, "FIRST_WORD_TIMEOUT", 0.3)
+    monkeypatch.setattr(replies, "ANSWER_TIMEOUT", 0.6)
+    router.answers = [Answer([*([words("Начало ")] if begins else []), Gate()])]
+    chat = serve().chat()
+    chat.say("Расскажи")
+    assert chat.read()["last_reply"]["status"] == "interrupted"
+    # Also a request without a single word has a number to ask for its cost by.
+    router.generations["gen-1"] = 0.0001
+    until(lambda: "$0.0001" in expenses_of())
+
+
+def test_a_refused_request_costs_nothing(serve, router, expenses_of):
+    router.answers = [Answer([], refused=(429, "Busy"))]
+    serve().chat().say("Привет")
+    assert "запросов: 1  $0.0000\n" in expenses_of()
+
+
+@pytest.mark.parametrize(
+    ("changed", "named"),
+    [
+        ({"ASSISTANT_OPENROUTER_API_KEY": ""}, "ASSISTANT_OPENROUTER_API_KEY"),
+        ({"ASSISTANT_ISSUER": "https://sso.up.railway.app"}, "ASSISTANT_ISSUER"),
+        ({"ASSISTANT_ISSUER": ""}, "ASSISTANT_ISSUER"),
+        ({"ASSISTANT_DAILY_MESSAGES": "many"}, "ASSISTANT_DAILY_MESSAGES"),
+        ({"ASSISTANT_DAILY_MESSAGES": "1.5"}, "ASSISTANT_DAILY_MESSAGES"),
+        ({"ASSISTANT_MONTHLY_BUDGET_USD": "-1"}, "ASSISTANT_MONTHLY_BUDGET_USD"),
+        ({"ASSISTANT_MAX_INPUT_PRICE_USD": "x"}, "ASSISTANT_MAX_INPUT_PRICE_USD"),
+        ({"ASSISTANT_TIME_ZONE": "Nowhere"}, "ASSISTANT_TIME_ZONE"),
+    ],
+    ids=str,
+)
+def test_the_service_does_not_start_with_a_real_model_and_wrong_settings(
+    router, key_endpoint, monkeypatch, changed, named
+):
+    for name, value in changed.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=named) as error:
+        create_app()
+    assert KEY not in str(error.value)
+
+
+def test_a_key_alone_leaves_the_scripted_model(serve, router, monkeypatch):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "")
+    assert "подставная модель" in text_of(serve().chat().say("Привет"))
+    assert router.asked == []

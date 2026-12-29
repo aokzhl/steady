@@ -1,6 +1,6 @@
 import type { UIMessageChunk } from 'ai/ui'
 import { makeObservable, observable, runInAction } from 'mobx'
-import type { AskedReply, AssistantApi, Refusal, ReplyUpdate } from './assistant-api.ts'
+import type { AskedReply, AssistantApi, Limit, Refusal, ReplyUpdate } from './assistant-api.ts'
 import { Retry } from './retry.ts'
 
 export class ReplyRefused extends Error {
@@ -9,6 +9,15 @@ export class ReplyRefused extends Error {
   constructor(reason: Refusal) {
     super(reason)
     this.reason = reason
+  }
+}
+
+export class ReplyLimited extends Error {
+  readonly limit: Limit
+
+  constructor(limit: Limit) {
+    super('limited')
+    this.limit = limit
   }
 }
 
@@ -82,6 +91,7 @@ export class ReplyFeed {
       isOver = true
       this.close()
       if (update.kind === 'refused') return controller.error(new ReplyRefused(update.reason))
+      if (update.kind === 'limited') return controller.error(new ReplyLimited(update.limit))
       this.retry.later(() => this.connect(controller))
       this.setLost(true)
     }

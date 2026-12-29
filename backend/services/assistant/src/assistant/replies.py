@@ -8,6 +8,7 @@ of its reply and only then sent, so a client that lost the connection goes on fr
 import asyncio
 import json
 import logging
+import traceback
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
@@ -23,8 +24,9 @@ from pydantic_ai import (
     ModelResponse,
     TextPart,
 )
-from pydantic_ai.exceptions import RunCancelled
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, RunCancelled
 from pydantic_ai.run import AgentRunResult
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, UIMessage
@@ -46,7 +48,14 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.history import store_messages, without_pending_calls
+from assistant.history import (
+    calls_since_message,
+    store_messages,
+    without_calls,
+    without_pending_calls,
+)
+from assistant.instructions import CALLS_USED_UP
+from assistant.spending import Spending
 from assistant.tables import replies, reply_events
 
 log = logging.getLogger(__name__)
@@ -59,6 +68,12 @@ LEASE = timedelta(seconds=15)
 POLL = 1.0
 """How often a listener looks for the events of a reply that another process writes or has closed."""
 STOP_PATIENCE = 5.0
+FIRST_WORD_TIMEOUT = 30.0
+"""How long the model may be silent before it begins."""
+ANSWER_TIMEOUT = 120.0
+"""How long one answer of the model may take from the request to its last word."""
+MOST_CALLS = 8
+"""How many functions the model may call to answer one message of the person."""
 
 # The client shows its own words for it. What went wrong stays in the log: the text of an exception
 # may hold the request to the model.
@@ -77,12 +92,44 @@ class ReplyClosed(Exception):
 class Turn:
     """What the model is asked to answer. The history comes from the database, never from the client."""
 
+    owner: UUID
     chat_id: UUID
     reply_id: UUID
     reply_key: int
     answer_id: UUID
     history: list[ModelMessage]
     message: UIMessage | None
+    model_request: int | None
+    """What `Spending.reserve` gave for the first request to the model."""
+
+
+class _Calls:
+    """Lets through the first calls of a reply, as many as are left for the message."""
+
+    def __init__(self, left: int):
+        self._left = left
+        self._allowed: set[str] = set()
+        self.refused: set[str] = set()
+
+    def allow(self, chunk: BaseChunk) -> bool:
+        call = getattr(chunk, "tool_call_id", None)
+        if call is None or call in self._allowed:
+            return True
+        if len(self._allowed) == self._left:
+            self.refused.add(call)
+            return False
+        self._allowed.add(call)
+        return True
+
+
+def without_words(error: Exception) -> str:
+    """What failed and where, for the log. Its own text may quote the request to the model, or the key."""
+    if isinstance(error, ModelHTTPError):
+        return f"{type(error).__name__} {error.status_code}"
+    if isinstance(error, ModelAPIError):
+        return type(error).__name__
+    frames = "".join(traceback.format_tb(error.__traceback__))
+    return f"{type(error).__name__}\n{frames}"
 
 
 @dataclass
@@ -177,9 +224,10 @@ async def store_written_text(db: AsyncConnection, reply_key: int) -> None:
 class Replies:
     """The replies that this process writes, and the events of all replies."""
 
-    def __init__(self, engine: AsyncEngine, agent: ReplyAgent):
+    def __init__(self, engine: AsyncEngine, agent: ReplyAgent, spending: Spending):
         self._engine = engine
         self._agent = agent
+        self._spending = spending
         self._runs: dict[int, _Run] = {}
 
     def start(self, turn: Turn) -> None:
@@ -259,8 +307,10 @@ class Replies:
         except asyncio.CancelledError:
             await self._close(turn.reply_key, "interrupted")
             raise
-        except Exception:
-            log.exception("Could not write reply %s", turn.reply_id)
+        except Exception as error:
+            log.error(
+                "Could not write reply %s: %s", turn.reply_id, without_words(error)
+            )
             # When the database is away as well, the lease runs out and `tend` closes the reply.
             with suppress(DBAPIError, PoolTimeout):
                 await self._close(turn.reply_key, "interrupted")
@@ -272,10 +322,19 @@ class Replies:
         status: Ending | None = None
         new_messages: list[ModelMessage] = []
         last_events: list[str] = []
+        called = 0 if turn.message else calls_since_message(turn.history)
+        calls_left = max(MOST_CALLS - called, 0)
+        calls = _Calls(calls_left)
+        settings = ModelSettings(
+            first_event_timeout=FIRST_WORD_TIMEOUT, request_timeout=ANSWER_TIMEOUT
+        )
+        if calls_left == 0:
+            settings["tool_choice"] = "none"
 
         def completed(result: AgentRunResult[str | DeferredToolRequests]) -> None:
             nonlocal status, new_messages
-            status, new_messages = "completed", result.new_messages()
+            status = "completed"
+            new_messages = without_calls(result.new_messages(), calls.refused)
 
         def stopped(cancelled: RunCancelled) -> None:
             nonlocal status, new_messages
@@ -296,6 +355,11 @@ class Replies:
                 adapter.run_stream_native(
                     message_history=turn.history,
                     cancellation_token=run.token,
+                    model=self._spending.metered(
+                        turn.owner, turn.reply_key, turn.model_request
+                    ),
+                    model_settings=settings,
+                    instructions=None if calls_left else CALLS_USED_UP,
                 ),
                 turn,
             ),
@@ -304,6 +368,8 @@ class Replies:
         )
         async with aclosing(cast(AsyncGenerator[BaseChunk], chunks)):
             async for chunk in chunks:
+                if not calls.allow(chunk):
+                    continue
                 if isinstance(chunk, ErrorChunk):
                     status, chunk = "interrupted", ErrorChunk(error_text=INTERRUPTED)
                 if status is None:
@@ -330,8 +396,10 @@ class Replies:
                     yield event
         except RunCancelled:
             raise
-        except Exception:
-            log.exception("The model failed in reply %s", turn.reply_id)
+        except Exception as error:
+            log.error(
+                "The model failed in reply %s: %s", turn.reply_id, without_words(error)
+            )
             raise
 
     async def _append(self, run: _Run, reply_key: int, data: str) -> None:
