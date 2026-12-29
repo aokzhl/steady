@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { addDays } from "date-fns";
-import { Activity, ArrowLeft, ChevronRight as ChevronRightIcon, BarChart3, CalendarDays, Command as CommandIcon, Ellipsis, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Timer, X } from "lucide-react";
+import { Activity, ArrowLeft, ChevronRight as ChevronRightIcon, BarChart3, CalendarDays, Command as CommandIcon, Ellipsis, LayoutGrid, ListChecks, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sparkles, Timer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AccountMenu } from "./account-dialog";
-import type { Theme } from "./settings-dialog";
+import { applyTheme, type Theme } from "./settings-dialog";
 import { DesignSystem } from "./design-system";
 import { MenuBarDemo, menuBarStates, type MenuBarState } from "./menubar-demo";
 import { FocusPanel, FocusShelf } from "./focus-panels";
@@ -22,8 +22,10 @@ import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels
 import { useStoredState } from "./storage";
 import { sameLabel, type CatalogActions } from "./catalog";
 import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
-import { DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
-import { emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
+import { scopeName, DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
+import { assistantPreview, emptyStorage, isAndroidPreview, isPhonePreview, minimalCreate } from "./preview-platform";
+import { assistantTasks, useAssistant, variants, type Variant } from "./assistant-engine";
+import { AssistantBar, AssistantPanel, AssistantStage, PrototypeSwitcher, hasStage } from "./assistant-prototype";
 import "./index.css";
 import "./phone-preview.css";
 import "./android-preview.css";
@@ -51,9 +53,10 @@ function ModuleNav({ current, onChange, iconOnly = false }: { current: Module; o
   );
 }
 
-function PhoneModuleNav({ current, onChange }: {
+function PhoneModuleNav({ current, onChange, openAssistant }: {
   current: Module;
   onChange: (module: Module) => void;
+  openAssistant?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
@@ -94,6 +97,7 @@ function PhoneModuleNav({ current, onChange }: {
             <Icon aria-hidden="true" />
           </Button>
         ))}
+        {openAssistant && <Button variant="ghost" className="ios-nav-button" aria-label="Ассистент" onClick={openAssistant}><Sparkles aria-hidden="true" /></Button>}
         <Button ref={more} variant="ghost" className="ios-nav-button" aria-label="Ещё"
           aria-controls={panelId} aria-expanded={expanded} data-current={!expanded && (current === reportId || current === "settings") || undefined}
           onClick={() => setExpanded(open => !open)}>
@@ -128,7 +132,7 @@ function contextualDate(scope: string) {
 
 function App() {
   const [module, setModule] = useStoredState<Module>("module", "tasks");
-  const [tasks, setTasks] = useStoredState("tasks", emptyStorage ? [] : demoTasks);
+  const [tasks, setTasks] = useStoredState("tasks", emptyStorage ? [] : assistantPreview ? assistantTasks(demoTasks) : demoTasks);
   const [catalogProjects, setProjects] = useStoredState<Project[]>("projects", demoProjects);
   const [labels, setLabels] = useStoredState<string[]>("labels", demoLabels);
   syncCatalog(catalogProjects, labels);
@@ -146,9 +150,9 @@ function App() {
   const [listsOpen, setListsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("main");
   // The account, the profile name and the theme of «Настройки» (M15 (#136)); the capture seeds them.
-  const [account, setAccount] = useStoredState<string | null>("account", null);
+  const [account, setAccount] = useStoredState<string | null>("account", assistantPreview ? "demo@example.com" : null);
   const [profileName, setProfileName] = useStoredState("profile-name", "");
-  const [theme, setTheme] = useStoredState<Theme>("theme", "system");
+  const [theme, setTheme] = useStoredState<Theme>("theme", assistantPreview ? (new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark") : "system");
   const [beforeSettings, setBeforeSettings] = useState<Module>("tasks");
   const [globalSearch, setGlobalSearch] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -166,6 +170,42 @@ function App() {
   };
 
   const activeTask = tasks.find(task => task.id === selected?.id);
+  // PROTOTYPE: «Ассистент».
+  const a = useAssistant({ tasks, setTasks, records: focus.records });
+  const [variant, setVariantState] = useState<Variant>(() => {
+    const asked = new URLSearchParams(location.search).get("variant") ?? "A";
+    return asked in variants ? asked as Variant : "A";
+  });
+  const [assistantOpen, setAssistantOpen] = useState(assistantPreview);
+  const [assistantTab, setAssistantTab] = useState(true);
+  const [stageTurn, setStageTurn] = useState<string | null>(null);
+  const [contextOff, setContextOff] = useState("");
+  const lastTurn = a.turns.at(-1);
+  const lastStage = hasStage(lastTurn) ? lastTurn?.id ?? null : null;
+  useEffect(() => { if (lastStage) setStageTurn(lastStage); }, [lastStage]);
+  const setVariant = (next: Variant) => {
+    setVariantState(next);
+    const url = new URL(location.href);
+    url.searchParams.set("variant", next);
+    history.replaceState(null, "", url);
+  };
+  useEffect(() => { if (assistantPreview) applyTheme(theme); }, [theme]);
+  const showAssistant = () => { setAssistantOpen(true); setAssistantTab(true); };
+  const sidePanel = assistantPreview && assistantOpen && variant !== "C" && !isPhonePreview;
+  const stage = sidePanel && variant === "B" ? a.turns.find(turn => turn.id === stageTurn && hasStage(turn)) : undefined;
+  const seen = module === "tasks" && selected && (!isPhonePreview || detailsOpen) && activeTask && !activeTask.deleted ? `задача «${activeTask.title}»` : module === "tasks" ? scopeName(scope) : modules.find(([id]) => id === module)?.[1] ?? "";
+  const assistantShared = {
+    a, tasks,
+    context: contextOff === seen ? null : { label: seen, clear: () => setContextOff(seen) },
+    close: () => setAssistantOpen(false),
+    openTask: (id: string) => {
+      const task = tasks.find(entry => entry.id === id);
+      if (!task) return;
+      setModule("tasks"); setScope("all"); setStageTurn(null); setAssistantTab(false);
+      if (isPhonePreview) setAssistantOpen(false);
+      openTask({ id, date: findOccurrence(task, "all") });
+    },
+  };
   const guest = {
     tasks: tasks.filter(task => !task.deleted).length,
     results: focus.records.length,
@@ -177,7 +217,7 @@ function App() {
   };
   const onImport = () => setNotice({ label: "Гостевые данные перенесены в аккаунт" });
   const pomodoroTask = pomodoroOwner && tasks.find(task => task.id === pomodoroOwner.id && !task.deleted);
-  const docked = !isPhonePreview && wide && (module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
+  const docked = !isPhonePreview && wide && (sidePanel || module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
   const searching = globalSearch || module !== "tasks"
     ? tasks.filter(task => !task.deleted).map(task => ({ task, date: findOccurrence(task, "all") }))
     : scopedTasks(tasks, scope);
@@ -208,6 +248,11 @@ function App() {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey)) return;
       const key = event.key.toLowerCase();
+      if (key === "j" && assistantPreview) {
+        event.preventDefault();
+        setAssistantOpen(open => !open);
+        setAssistantTab(true);
+      }
       if (key === "k") {
         event.preventDefault();
         setGlobalSearch(false);
@@ -482,7 +527,7 @@ function App() {
         },
       } : null}>
       <div className="preview-scene">
-        <div className={cn("app-shell", docked && "has-inspector", sidebarHidden && "sidebar-hidden", focus.session && "has-session")}>
+        <div className={cn("app-shell", docked && "has-inspector", sidePanel && docked && "has-assistant", sidebarHidden && "sidebar-hidden", focus.session && "has-session")}>
           {isPhonePreview ? <PhoneHeader
             focus={focus} openFocus={openPhoneFocus}
             openLists={() => setListsOpen(true)}
@@ -495,6 +540,7 @@ function App() {
               <Button variant="ghost" size="icon-sm" className="sidebar-toggle" aria-label={sidebarHidden ? "Показать боковую панель" : "Скрыть боковую панель"} onClick={() => setSidebarHidden(value => !value)}>
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
+              {assistantPreview && <Button variant="ghost" size="sm" aria-pressed={assistantOpen} onClick={() => assistantOpen ? setAssistantOpen(false) : showAssistant()}><Sparkles />Ассистент<kbd className="app-kbd"><CommandIcon /> J</kbd></Button>}
               <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} settings={settings} />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
@@ -505,6 +551,8 @@ function App() {
           {!isPhonePreview && <aside className="rail"><ModuleNav current={module} onChange={selectModule} iconOnly /></aside>}
           {!isPhonePreview && !sidebarHidden && <Sidebar scope={scope} onScope={selectScope} tasks={tasks} actions={catalog} />}
           <main className="workspace" ref={workspaceRef}>
+            {stage && <AssistantStage turn={stage} {...assistantShared} close={() => setStageTurn(null)} />}
+            <div hidden={!!stage} className="contents">
             <ModuleSurface show={module === "tasks"}><DeskWorkspace {...workspace} /></ModuleSurface>
             <ModuleSurface show={module === "calendar"}>{isPhonePreview ? <PhoneCalendar {...workspace} /> : <MonthWorkspace {...workspace} />}</ModuleSurface>
             <ModuleSurface show={module === "focus"}><FocusPanel {...focusPanel} /></ModuleSurface>
@@ -513,9 +561,15 @@ function App() {
               <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} account={account} setAccount={setAccount} {...settings}
                 guest={guest} onImport={onImport} pending={focus.records.filter(record => record.delivery === "pending").length} />
             </ModuleSurface>}
+            </div>
           </main>
-          {docked && (
+          {sidePanel && (assistantTab || !docked) && <AssistantPanel variant={variant} {...assistantShared} docked={docked} stage={setStageTurn}
+            header={<div className="as-tabs"><button aria-pressed={false} onClick={() => setAssistantTab(false)}>Детали</button><button aria-pressed>Ассистент</button></div>} />}
+          {assistantPreview && assistantOpen && isPhonePreview && <AssistantPanel variant={variant} {...assistantShared} />}
+          {assistantPreview && assistantOpen && variant === "C" && !isPhonePreview && <AssistantBar {...assistantShared} />}
+          {docked && !(sidePanel && assistantTab) && (
             <aside className="inspector" aria-label="Инспектор">
+              {sidePanel && <div className="as-head"><div className="as-tabs"><button aria-pressed>Детали</button><button aria-pressed={false} onClick={() => setAssistantTab(true)}>Ассистент</button></div></div>}
               <div className="inspector-label"><PanelRight /> {createOpen ? "Новая задача" : "Детали"}
                 {(createOpen || (module === "calendar" && detailsOpen)) && <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Закрыть панель" onClick={() => { setCreateOpen(false); setDetailsOpen(false); }}><X /></Button>}
               </div>
@@ -524,11 +578,12 @@ function App() {
           )}
           {isPhonePreview ? module === "tasks" && !["done", "trash"].includes(scope) && <PhoneNewTask onClick={() => createTask()} /> :
             <FocusShelf focus={focus} openFocus={() => selectModule("focus")} />}
-          {isPhonePreview ? <PhoneModuleNav current={module} onChange={selectModule} /> :
+          {isPhonePreview ? <PhoneModuleNav current={module} onChange={selectModule} openAssistant={assistantPreview ? showAssistant : undefined} /> :
             <div className="mobile-modules"><ModuleNav current={module} onChange={selectModule} /></div>}
         </div>
         {notice && <div className="app-notice" role="status">{notice.label}{notice.undo && <Button size="xs" variant="ghost" onClick={() => { notice.undo?.(); setNotice(null); }}>Отменить</Button>}</div>}
       </div>
+      {assistantPreview && <PrototypeSwitcher variant={variant} setVariant={setVariant} a={a} open={showAssistant} light={theme === "light"} toggleTheme={() => setTheme(theme === "light" ? "dark" : "light")} />}
       {isPhonePreview && <Sheet open={listsOpen} onOpenChange={setListsOpen}>
         <SheetContent side="left" showCloseButton={false} className="ios-drawer">
           <SheetHeader className="flex-row items-center justify-between">
