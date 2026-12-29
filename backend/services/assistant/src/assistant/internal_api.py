@@ -1,6 +1,6 @@
 """What Focus calls to hand over the texts of the tasks.
 
-It listens on a port of its own, `ASSISTANT_INTERNAL_PORT`, that is never published: the public address of the
+It listens on a port of its own, `ASSISTANT_INTERNAL_ADDRESS`, that is never published: the public address of the
 service leads to another one. The secret is for the case that it is published by mistake.
 """
 
@@ -125,10 +125,12 @@ async def internal_server(
     server = _Server(
         uvicorn.Config(
             create_internal_app(engine, access.secret, consent),
-            host="0.0.0.0",
+            host=access.host,
             port=access.port,
             timeout_graceful_shutdown=1,
             log_config=None,
+            # Focus asks every few seconds.
+            access_log=False,
         )
     )
     serving = asyncio.create_task(server.serve())

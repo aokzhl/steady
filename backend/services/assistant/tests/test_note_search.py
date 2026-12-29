@@ -43,17 +43,10 @@ def start(serve, database_url):
         access = internal_access()
         service = serve(internal=access, **options)
         focus = FocusSide(access)
-        until(lambda: is_open(focus))
+        until(focus.is_open)
         return service, focus
 
     return started
-
-
-def is_open(focus: FocusSide) -> bool:
-    try:
-        return focus.request("GET", "/text-indexes").status_code == 200
-    except httpx2.ConnectError:
-        return False
 
 
 def asking(question: str) -> list[Any]:

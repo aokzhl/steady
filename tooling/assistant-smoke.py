@@ -1,7 +1,8 @@
-"""One reply of the Assistant on the stand: real sso tokens, HTTPS and the scripted model."""
+"""Replies of the Assistant on the stand: real sso tokens, HTTPS, the scripted model and a note out of Focus."""
 
 import json
 import os
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -44,7 +45,7 @@ def tokens(suffix=""):
 
 
 focus_token, sync, token_a = tokens()
-token_b = tokens("_B")[-1]
+_, _, token_b = tokens("_B")
 chat = f"{assistant}/chats/{uuid4()}"
 
 for foreign in (focus_token, sync):
@@ -68,6 +69,52 @@ assert "Проверка стенда" in shown["messages"][-1]["parts"][-1]["te
 for hidden in (chat, events):
     call("GET", hidden, token=token_b, status=404)
 assert json.loads(call("GET", assistant + "/chats", token=token_b)) == {"chats": []}
+
+
+def found_by(token):
+    """The titles the search gives for the question about the insurance."""
+    asked = {
+        "id": str(uuid4()),
+        "message": {"id": "m1", "text": "Где я писал про страховку машины?"},
+    }
+    url = f"{assistant}/chats/{uuid4()}/replies"
+    for line in call("POST", url, token=token, body=asked).splitlines():
+        if line.startswith("data: {") and '"tool-output-available"' in line:
+            notes = json.loads(line[6:])["output"]["notes"]
+            return [note["title"] for note in notes]
+    raise AssertionError("No search")
+
+
+def changed(token, operation):
+    operation = {"id": str(uuid4()), "table": "tasks", "row_id": task, **operation}
+    body = {"operations": [operation]}
+    answer = json.loads(call("POST", focus + "/task-changes", token=token, body=body))
+    assert answer["outcomes"][0]["status"] == "applied", answer
+
+
+def eventually(token, titles):
+    deadline = time.monotonic() + 20
+    while (found := found_by(token)) != titles:
+        assert time.monotonic() < deadline, (found, titles)
+        time.sleep(0.5)
+
+
+# The note goes from Focus to the index of its account, and only that account finds it.
+task = str(uuid4())
+note = {"title": "Документы", "note": "Полис ОСАГО заканчивается 12 декабря"}
+changed(focus_token, {"op": "put", "data": note})
+eventually(token_a, ["Документы"])
+call("PUT", assistant + "/consent", token=token_b, body=agreed)
+assert found_by(token_b) == []
+call("DELETE", assistant + "/consent", token=token_b, status=204)
+for path in ("/text-indexes", "/internal/text-indexes"):
+    call("GET", assistant + path, token=token_a, status=404)
+internal = os.environ["FOCUS_ASSISTANT_URL"] + "/text-indexes"
+call("GET", internal, status=401)
+call("GET", internal, token=token_a, status=401)
+changed(focus_token, {"op": "delete"})
+eventually(token_a, [])
+
 call("DELETE", assistant + "/consent?delete_chats=true", token=token_a, status=204)
 call("GET", chat, token=token_a, status=404)
-print("The Assistant answered on the stand after a consent, for its own token and account only.")
+print("The Assistant answered on the stand after a consent, for its own token and account only, also about a note.")

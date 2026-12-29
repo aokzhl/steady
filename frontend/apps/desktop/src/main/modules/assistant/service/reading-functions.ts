@@ -3,7 +3,6 @@ import type {
   AskedChoice,
   AskedScreen,
   OpenedCall,
-  ReadNote,
   ShownResult,
 } from '@steady/stores/assistant-api'
 import type {
@@ -24,6 +23,7 @@ import {
   taskReference,
   taskState,
 } from '@steady/task-sync/asked-tasks'
+import { noteQuote } from '@steady/task-sync/note-quote'
 import { projectLabel } from '@steady/task-sync/project'
 import { repeatOf } from '@steady/task-sync/series'
 import { isTaskList, localDay } from '@steady/task-sync/task-list'
@@ -43,7 +43,7 @@ import { FunctionProblem } from './function-problem'
 // they give is of the contract of the service (`functions.py`).
 
 type Schemas = components['schemas']
-type Told = Pick<Extract<OpenedCall, { kind: 'answered' }>, 'shows' | 'note'>
+type Told = Pick<Extract<OpenedCall, { kind: 'answered' }>, 'shows' | 'notes'>
 
 /** A function that runs at once. */
 export type RunningFunction = {
@@ -64,6 +64,9 @@ export type RunningFunction = {
 
 /** A question to the person, whose answer is their next message. */
 export type AskingFunction = { kind: 'asks'; read: (input: unknown) => AskedChoice }
+
+/** A function of the service: here is only what the chat has of its result. */
+export type HeardFunction = { kind: 'heard'; told: (output: unknown) => Told }
 
 /** The longest part of a note the model gets, in characters. */
 const longestNote = 20_000
@@ -109,6 +112,18 @@ const showTasks = z.strictObject({
   tasks: references,
 } satisfies Record<keyof Schemas['ShowTasks'], z.ZodType>)
 
+const showNotes = z.strictObject({
+  notes: z
+    .array(
+      z.strictObject({
+        id: reference,
+        words: z.string().max(200).nullable().default(null),
+      } satisfies Record<keyof Schemas['ShownNote'], z.ZodType>),
+    )
+    .min(1)
+    .max(10),
+} satisfies Record<keyof Schemas['ShowNotes'], z.ZodType>)
+
 const askChoice = z.strictObject({
   question: z.string().min(1).max(300),
   options: z.array(z.string().trim().min(1).max(100)).min(2).max(6),
@@ -123,6 +138,10 @@ const openScreen = z.strictObject({
 const keptTask = z.object({
   task: z.object({ id: z.string(), title: z.string() }),
   note: z.object({ text: z.string() }).nullable(),
+})
+/** What the service has found: see `note_search.py`. A task without a note comes with its title alone. */
+const foundNotes = z.object({
+  notes: z.array(z.object({ id: z.string(), title: z.string(), text: z.string().nullable() })),
 })
 const keptReport = z.object({
   first_day: z.iso.date(),
@@ -287,10 +306,47 @@ export const readingFunctions = {
     },
     told(_input, output) {
       const kept = keptTask.safeParse(output).data
-      const note: ReadNote | null = kept?.note
-        ? { task: kept.task.id, title: kept.task.title }
-        : null
-      return note ? { note } : {}
+      return kept?.note ? { notes: [{ task: kept.task.id, title: kept.task.title }] } : {}
+    },
+  },
+  search_notes: {
+    kind: 'heard',
+    told(output) {
+      const found = foundNotes.safeParse(output).data?.notes ?? []
+      const read = found.filter(({ text }) => text !== null)
+      return { notes: read.map(({ id: task, title }) => ({ task, title })) }
+    },
+  },
+  show_notes: {
+    kind: 'runs',
+    isLast: true,
+    async run(space, input) {
+      const { notes } = showNotes.parse(input)
+      const read = await readAll(
+        space,
+        notes.map(({ id }) => id),
+      )
+      // The model may not make up a quotation: the card takes it out of the note.
+      const wrong = notes.findIndex(
+        ({ words }, index) => words !== null && !noteQuote(read[index]!.note, words),
+      )
+      if (wrong >= 0)
+        throw new FunctionProblem(
+          `words: в заметке задачи «${read[wrong]!.item.title}» нет слов «${notes[wrong]!.words}». ` +
+            'Возьми кусок из text буква в букву или оставь null.',
+        )
+      return { output: { status: 'shown' } satisfies Schemas['Shown'] }
+    },
+    told(input) {
+      const asked = showNotes.safeParse(input).data
+      if (!asked) return {}
+      const { notes } = input as { notes: { id: string }[] }
+      return {
+        shows: {
+          kind: 'notes',
+          notes: asked.notes.map(({ words }, index) => ({ task: notes[index]!.id, words })),
+        },
+      }
     },
   },
   get_report: {
@@ -355,4 +411,4 @@ export const readingFunctions = {
       return { output: { status: 'opened' } satisfies Schemas['Opened'], opens }
     },
   },
-} satisfies Record<string, RunningFunction | AskingFunction>
+} satisfies Record<string, RunningFunction | AskingFunction | HeardFunction>

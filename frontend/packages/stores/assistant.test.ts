@@ -960,7 +960,7 @@ function readsTasks({ functions }: ReturnType<typeof createService>) {
       ...{ kind: 'answered' as const, ...more },
       result: call.output === undefined ? { call: call.call, output } : null,
     })
-  readings.set('find_tasks', answered({ tasks: [], total: 0, all_shown: true }, { note }))
+  readings.set('find_tasks', answered({ tasks: [], total: 0, all_shown: true }, { notes: [note] }))
   readings.set('get_report', answered({ seconds: 0 }))
   const shows = { kind: 'tasks', title: 'Не закрыто', tasks: ['task'] }
   readings.set('show_tasks', answered({ status: 'shown' }, { shows, isLast: true }))

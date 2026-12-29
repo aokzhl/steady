@@ -361,6 +361,29 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    show_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show Notes
+         * @description Показать карточку с цитатами из заметок: строка открывает задачу.
+         *
+         *     Покажи только те заметки из search_notes или get_task, которые отвечают на вопрос. Цитату карточка берёт из
+         *     самой заметки. Сначала напиши ответ одной-двумя фразами: после карточки ответ заканчивается.
+         */
+        post: operations["showNotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     show_tasks: {
         parameters: {
             query?: never;
@@ -1063,6 +1086,14 @@ export interface components {
              */
             work?: number | null;
         };
+        /** ShowNotes */
+        ShowNotes: {
+            /**
+             * Notes
+             * @description Лучшие первыми
+             */
+            notes: components["schemas"]["ShownNote"][];
+        };
         /** ShowTasks */
         ShowTasks: {
             /** Tasks */
@@ -1103,6 +1134,19 @@ export interface components {
             summary: string;
             /** Version */
             version: string;
+        };
+        /** ShownNote */
+        ShownNote: {
+            /**
+             * Id
+             * @description id задачи из результата функции или из seen, слово в слово. После @ – день или неделя повтора
+             */
+            id: string;
+            /**
+             * Words
+             * @description Короткий кусок text, который отвечает на вопрос, буква в букву: «полис ОСАГО». Его выделят. null – нашлось только название
+             */
+            words?: string | null;
         };
         /** SubtaskCount */
         SubtaskCount: {
@@ -2141,6 +2185,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimerApplied"] | components["schemas"]["Cancelled"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    showNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowNotes"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shown"];
                 };
             };
             /** @description Validation Error */

@@ -93,6 +93,7 @@ def embedder_from(environ: Mapping[str, str]) -> Embedder:
 class InternalAccess:
     """Where Focus hands over the texts of the tasks, and the secret both of them know."""
 
+    host: str
     port: int
     secret: SecretStr
 
@@ -102,5 +103,8 @@ def internal_access_from(environ: Mapping[str, str]) -> InternalAccess | None:
     secret = environ.get("ASSISTANT_INTERNAL_SECRET")
     if not secret:
         return None
-    port = _number(environ, "ASSISTANT_INTERNAL_PORT", Decimal(8001))
-    return InternalAccess(int(port), SecretStr(secret))
+    address = environ.get("ASSISTANT_INTERNAL_ADDRESS") or "0.0.0.0:8001"
+    host, _, port = address.rpartition(":")
+    if not host or not port.isdecimal():
+        raise ValueError("ASSISTANT_INTERNAL_ADDRESS must be such as 0.0.0.0:8001")
+    return InternalAccess(host, int(port), SecretStr(secret))

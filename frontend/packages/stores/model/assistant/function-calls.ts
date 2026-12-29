@@ -6,10 +6,15 @@ import type { CallResult, FunctionCall } from './assistant-api.ts'
 type Part = UIMessage['parts'][number]
 type CallPart = Extract<Part, { toolCallId: string }>
 
+/** The functions the service carries out itself: what they gave is its own, and it takes none of it back. */
+const ofService: ReadonlySet<string> = new Set(['search_notes'])
+
 const isAnswered = (part: Part): part is CallPart =>
   isToolUIPart(part) && (part.state === 'output-available' || part.state === 'output-error')
 
-/** A call with what the model has been given for it. */
+const isAnsweredHere = (part: Part) => isAnswered(part) && !ofService.has(getToolName(part))
+
+/** A call with what the client has given the model for it. */
 export type AnsweredCall = { call: FunctionCall; result: CallResult }
 
 export type CallsOfMessage = {
@@ -53,11 +58,11 @@ export function withResults(message: UIMessage, results: readonly CallResult[]):
 }
 
 /**
- * The message up to its last results: without what a reply that went on from them has written, which is tried again.
+ * The message up to the last results of the client: without what a reply that went on from them has written, which is tried again.
  * Null for a message without results.
  */
 export function upToResults(message: UIMessage): UIMessage | null {
-  const last = message.parts.map(isAnswered).lastIndexOf(true)
+  const last = message.parts.map(isAnsweredHere).lastIndexOf(true)
   return last < 0 ? null : { ...message, parts: message.parts.slice(0, last + 1) }
 }
 

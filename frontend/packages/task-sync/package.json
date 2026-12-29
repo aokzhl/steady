@@ -15,6 +15,7 @@
     "./list-filter": "./model/list-filter.ts",
     "./name-keeper": "./model/name-keeper.ts",
     "./note-keeper": "./model/note-keeper.ts",
+    "./note-quote": "./model/note-quote.ts",
     "./pomodoro": "./model/pomodoro.ts",
     "./profile": "./model/profile.ts",
     "./project": "./model/project.ts",

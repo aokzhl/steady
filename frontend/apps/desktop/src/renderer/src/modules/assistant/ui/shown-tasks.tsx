@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { AssistantChat, ShownResult } from '@steady/stores/assistant'
@@ -8,6 +7,7 @@ import { ProjectDot } from '@/modules/projects'
 import { useSpace } from '@/modules/space'
 import type { TaskListItem } from '@/shared/api'
 import { useAssistant } from '../model/assistant-context'
+import { useReferred } from '../model/use-referred'
 
 type ShownTasksProps = {
   shown: Extract<ShownResult, { kind: 'tasks' }>
@@ -17,11 +17,7 @@ type ShownTasksProps = {
 /** The tasks the Assistant shows, as they are now: a row opens the details of its task. */
 export const ShownTasks = observer(function ShownTasks({ shown, watchTasks }: ShownTasksProps) {
   const { title } = shown
-  // The answer is read anew with the chat: the same tasks need no new watch.
-  const references = shown.tasks.join()
-  /** Null when they cannot be read; undefined until they are. */
-  const [tasks, setTasks] = useState<(TaskListItem | null)[] | null>()
-  useEffect(() => watchTasks(references.split(','), setTasks), [watchTasks, references])
+  const tasks = useReferred(watchTasks, shown.tasks)
   return (
     <section className="assistant-card" aria-label={title}>
       <header>
@@ -35,7 +31,7 @@ export const ShownTasks = observer(function ShownTasks({ shown, watchTasks }: Sh
         {tasks?.map((task, index) => (
           <li key={shown.tasks[index]}>
             {task ? (
-              <TaskLink task={task} />
+              <TaskLink task={task.item} />
             ) : (
               <p className="assistant-row assistant-row-gone">Задачи больше нет</p>
             )}

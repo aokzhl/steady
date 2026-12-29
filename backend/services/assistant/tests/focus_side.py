@@ -16,7 +16,7 @@ SECRET = "the secret of both"
 def internal_access() -> InternalAccess:
     with socket() as free:
         free.bind(("127.0.0.1", 0))
-        return InternalAccess(free.getsockname()[1], SecretStr(SECRET))
+        return InternalAccess("127.0.0.1", free.getsockname()[1], SecretStr(SECRET))
 
 
 def text(
@@ -42,6 +42,12 @@ class FocusSide:
             headers={"Authorization": f"Bearer {self.secret}"},
             **options,
         )
+
+    def is_open(self) -> bool:
+        try:
+            return self.request("GET", "/text-indexes").status_code == 200
+        except httpx2.ConnectError:
+            return False
 
     def index_of(self, account: str) -> int | None:
         response = self.request("GET", "/text-indexes")

@@ -4,6 +4,8 @@ import type { AssistantChat } from '@steady/stores/assistant'
 const words: Record<string, string> = {
   find_tasks: 'Ищу задачи…',
   get_task: 'Читаю задачу…',
+  search_notes: 'Ищу в заметках…',
+  show_notes: 'Собираю цитаты…',
   get_report: 'Считаю по отчёту…',
   show_tasks: 'Собираю список…',
   ask_choice: 'Готовлю вопрос…',

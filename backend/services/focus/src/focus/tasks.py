@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from focus.auth import Account, ErrorDetail, bearer_account
 from focus.task_tables import TASK_TABLES, Group, Row, SyncedTable
+from focus.unsent_texts import ChangedTexts
 
 
 class ClosedModel(BaseModel):
@@ -436,10 +437,13 @@ def task_changes_router(tables: Iterable[SyncedTable] = TASK_TABLES) -> APIRoute
         database: Engine = request.app.state.database
         with database.begin() as connection:
             changing = AccountChanges(connection, account.id, datetime.now(UTC))
-            outcomes = [
-                apply_once(changing, registry[operation.table], operation)
-                for operation in changes.operations
-            ]
+            texts = ChangedTexts(connection, account.id)
+            outcomes = []
+            for operation in changes.operations:
+                texts.before(operation)
+                table = registry[operation.table]
+                outcomes.append(apply_once(changing, table, operation))
+            texts.keep()
         return TaskChangesResult(outcomes=outcomes)
 
     return router

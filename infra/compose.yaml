@@ -71,6 +71,9 @@ services:
     depends_on: *database-ready
     environment:
       FOCUS_DATABASE_URL: postgresql+psycopg://focus:steady-local-focus@postgres:5432/focus
+      # The texts of the tasks go there once an account has consented. That port is never published.
+      FOCUS_ASSISTANT_URL: http://assistant:8001
+      FOCUS_ASSISTANT_SECRET: &internal-secret steady-local-internal
       WATCHFILES_FORCE_POLLING: "true"
     command:
       - sh
@@ -93,6 +96,8 @@ services:
       ASSISTANT_DATABASE_URL: postgresql+psycopg://assistant:steady-local-assistant@postgres:5432/assistant
       # The only service that gets the key. Only `assistant:try` names a model for it: here a script answers.
       ASSISTANT_OPENROUTER_API_KEY: ${ASSISTANT_OPENROUTER_API_KEY:-}
+      ASSISTANT_INTERNAL_ADDRESS: 0.0.0.0:8001
+      ASSISTANT_INTERNAL_SECRET: *internal-secret
       WATCHFILES_FORCE_POLLING: "true"
     command:
       - sh

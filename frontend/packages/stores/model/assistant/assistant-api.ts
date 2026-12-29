@@ -4,7 +4,7 @@ import type {
   ProposalState,
   ProposedChange,
   TaskList,
-  TaskListItem,
+  ReferredTask,
   ViewModule,
 } from '@steady/task-sync'
 import type { UIMessage } from 'ai/ui'
@@ -129,6 +129,8 @@ export type ShownResult =
   /** The tasks by their references: the card reads them itself, so it has them as they are now. */
   | { kind: 'tasks'; title: string; tasks: readonly string[] }
   | { kind: 'report'; report: ShownReport }
+  /** Notes by the references of their tasks, with the words of each to mark; null when only its title fits. */
+  | { kind: 'notes'; notes: readonly { task: string; words: string | null }[] }
 
 /** A screen the model opens for the user. */
 export type AskedScreen =
@@ -149,7 +151,8 @@ export type OpenedCall =
       result: CallResult | null
       shows?: ShownResult
       opens?: AskedScreen
-      note?: ReadNote
+      /** The notes the model has got with it. */
+      notes?: readonly ReadNote[]
       /** Nothing is left to say after it: once the model has written its words, the reply is over, unless it failed. */
       isLast?: true
     }
@@ -218,12 +221,12 @@ export type AssistantApi = {
   /** Keeps that the service has heard of the decision `version` about a call. */
   keepTold(call: FunctionCall, version: number): Promise<void>
   /**
-   * Calls `listener` with the tasks of the references, in the same order, now and after each change; null for one
+   * Calls `listener` with the tasks of the references and their notes, in the same order, now and after each change; null for one
    * that is gone, and for all of them when they cannot be read.
    */
   watchTasks(
     references: readonly string[],
-    listener: (tasks: (TaskListItem | null)[] | null) => void,
+    listener: (tasks: (ReferredTask | null)[] | null) => void,
   ): () => void
   /** Tells whether the device has a network, now and with every change. */
   watchOnline(listener: (isOnline: boolean) => void): () => void

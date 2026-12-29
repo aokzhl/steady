@@ -10,15 +10,19 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from focus_side import FocusSide, internal_access, text
 from script import Gate, Script, call
-from service import Chat, message, read_events, read_until, results
+from service import Chat, message, read_events, read_until, results, until
+from sqlalchemy import create_engine, func, select, update
 
 from assistant.settings import Limits
+from assistant.tables import text_indexes, text_parts
 
 FOLDER = Path(__file__).parents[4] / "contracts" / "assistant-streams"
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -38,6 +42,10 @@ class Recording:
     stopped: bool = False
     results: dict[str, Any] = field(default_factory=dict)
     after: str | None = None
+    texts: list[dict[str, Any]] = field(default_factory=list)
+    """What Focus has handed over before."""
+    then: list[Any] = field(default_factory=list)
+    """What the model says once the service has carried out its search."""
 
 
 # The days, the project, the label and the task are of the client, which replays it on another day.
@@ -68,6 +76,10 @@ REPORT = {
 }
 CHOICE = """{"question": "На какой день записать созвон с Аней?",
   "options": ["Сегодня", "Завтра", "В понедельник", "Без даты"]}"""
+
+
+NOTED = "5d0e2f4a-93b1-4c7d-8e6f-1a2b3c4d5e6f"
+"""The task of the note that is found; `{task}` in the recording is the one of the client."""
 
 
 def proposing(asked: str, said: str, function: str, arguments: str) -> Recording:
@@ -194,6 +206,32 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
             ),
         ],
     ),
+    "notes": lambda: Recording(
+        "Где я писал про страховку машины?",
+        [call("search_notes", '{"question": "страховка машины"}', "call-1")],
+        texts=[
+            text(
+                "Записать идеи для следующей недели",
+                "Проверить полис ОСАГО: заканчивается 12 декабря.",
+                task=NOTED,
+            )
+        ],
+        then=[
+            "Про страховку есть одна заметка. ",
+            Gate(),
+            "Полис ОСАГО заканчивается 12 декабря.",
+            call(
+                "show_notes",
+                json.dumps({"notes": [{"id": NOTED, "words": "полис ОСАГО"}]}),
+                "call-2",
+            ),
+        ],
+    ),
+    "notes-interrupted": lambda: Recording(
+        "Найди заметку про страховку",
+        [call("search_notes", '{"question": "страховка"}', "call-1")],
+        then=["Сейчас ", Gate(), RuntimeError("no model")],
+    ),
     "screen": lambda: Recording(
         "Открой отчёт",
         [
@@ -206,10 +244,10 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
 
 def without_chance(taken: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
     """The same with a name for every id and one moment for all: they differ from run to run."""
-    text = MOMENT.sub("2026-12-29T12:00:00Z", json.dumps(taken))
+    written = MOMENT.sub("2026-12-29T12:00:00Z", json.dumps(taken))
     names = dict(names)
     named = UUID_TEXT.sub(
-        lambda found: names.setdefault(found[0], f"id-{len(names) - 1}"), text
+        lambda found: names.setdefault(found[0], f"id-{len(names) - 2}"), written
     )
     return json.loads(named)
 
@@ -221,14 +259,15 @@ def recorded(chat: Chat, recording: Recording, answer_id: str) -> dict[str, Any]
         if recording.asked
         else results(**recording.results)
     )
-    gate = next((step for step in recording.answer if isinstance(step, Gate)), None)
-    words = [step for step in recording.answer if isinstance(step, str)]
+    said_last = recording.then or recording.answer
+    gate = next((step for step in said_last if isinstance(step, Gate)), None)
+    words = [step for step in said_last if isinstance(step, str)]
     with chat.asking(asked) as response:
         stream = read_events(response)
         events = []
         waits_after = None
         if gate:
-            said = "".join(words[: recording.answer.index(gate)])
+            said = "".join(words[: said_last.index(gate)])
             events = read_until(stream, said)
             waits_after = events[-1][0]
             if recording.stopped:
@@ -243,16 +282,44 @@ def recorded(chat: Chat, recording: Recording, answer_id: str) -> dict[str, Any]
         "events": [event for _, event in events],
         "chat": chat.read(),
     }
-    names = {asked["id"]: "{reply}", chat.id: "{chat}", answer_id: "{answer}"}
+    names = {
+        **{asked["id"]: "{reply}", chat.id: "{chat}", answer_id: "{answer}"},
+        NOTED: "{task}",
+    }
     return without_chance(taken, names)
 
 
+def has_vectors(database_url: str, owner: str) -> bool:
+    engine = create_engine(database_url)
+    with engine.begin() as db:
+        # An index of some minutes is a whole one.
+        db.execute(update(text_indexes).values(created_at=datetime(2026, 1, 1)))
+        waiting = db.scalar(
+            select(func.count())
+            .select_from(text_parts)
+            .join(text_indexes, text_indexes.c.id == text_parts.c.index_id)
+            .where(text_indexes.c.owner_id == owner, text_parts.c.vector.is_(None))
+        )
+    engine.dispose()
+    return waiting == 0
+
+
 @pytest.mark.parametrize("name", RECORDINGS)
-def test_the_replayed_streams_are_the_ones_the_service_sends(serve, name):
+def test_the_replayed_streams_are_the_ones_the_service_sends(serve, database_url, name):
     recording = RECORDINGS[name]()
     before = [RECORDINGS[recording.after]()] if recording.after else []
-    script = Script(*(each.answer for each in [*before, recording]))
-    chat = serve(model=script.model).chat()
+    script = Script(
+        *(each.answer for each in [*before, recording]),
+        *([recording.then] if recording.then else []),
+    )
+    access = internal_access()
+    account = serve(model=script.model, internal=access).account()
+    chat = account.chat()
+    if recording.texts:
+        focus = FocusSide(access)
+        until(focus.is_open)
+        focus.give(account.id, *recording.texts)
+        until(lambda: has_vectors(database_url, account.id))
     for each in before:
         assert each.asked
         chat.ask(message(each.asked, "message"))
