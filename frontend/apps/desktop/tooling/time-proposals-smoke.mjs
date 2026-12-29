@@ -21,6 +21,7 @@ let page
 const panel = () => page.getByRole('complementary', { name: 'Ассистент' })
 const field = () => panel().getByRole('textbox', { name: 'Сообщение Ассистенту' })
 const card = (name) => panel().getByRole('region', { name, exact: true }).last()
+const replies = () => panel().locator('.assistant-text')
 const button = (name) => page.getByRole('button', { name, exact: true })
 const inCard = (of, name) => card(of).getByRole('button', { name, exact: true })
 const inShelf = (name) =>
@@ -29,11 +30,12 @@ const inShelf = (name) =>
     .getByRole('button', { name, exact: true })
 const theme = () => page.evaluate(() => document.documentElement.dataset.colorTheme)
 
-const look = async (n) => { if (process.env.SHOTS) for (const c of ['light','dark']) { await page.emulateMedia({ colorScheme: c, reducedMotion: 'reduce' }); await page.waitForTimeout(150); await page.screenshot({ path: `${process.env.SHOTS}/${c}-${n}.png` }) } if (process.env.SHOTS) await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' }) } // SHOT
 async function open(env) {
   app = await openPackagedApp(scratch, env)
   page = app.window
   page.setDefaultTimeout(15_000)
+  // The window follows the theme of the app: Playwright would keep it light.
+  await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1280, height: 820 })
 }
 async function signIn({ email, password }) {
@@ -69,9 +71,9 @@ async function ask(recording, phrase) {
 async function decide(of, name) {
   service.answersWith('decided')
   await inCard(of, name).dblclick()
-  await expect.poll(() => service.asked.at(-1).tool_results?.length).toBe(1)
+  await expect(replies().last()).toHaveText('Хорошо,')
   service.writeOn()
-  await expect(panel().locator('.assistant-text').last()).toHaveText('Хорошо, учёл.')
+  await expect(replies().last()).toHaveText('Хорошо, учёл.')
   return service.asked.at(-1).tool_results[0].output
 }
 
@@ -82,7 +84,7 @@ async function verifyStart() {
   await expect(card('Помодоро')).toContainText('Студия')
   expect(await session()).toBeNull()
 
-  await look('timer-start') // SHOT  // Two presses.
+  // Two presses.
   const told = await decide('Помодоро', 'Начать')
   expect(told).toMatchObject({
     ...{ status: 'applied', timer: { action: 'start', title: 'Подготовить лендинг' } },
@@ -90,7 +92,7 @@ async function verifyStart() {
   await expect(card('Помодоро')).toContainText('Запущено')
   await expect(inCard('Помодоро', 'Отменить')).toHaveCount(0)
 
-  await look('timer-started') // SHOT  expect(await session()).toMatchObject({ tool: 'pomodoro', title: 'Подготовить лендинг' })
+  expect(await session()).toMatchObject({ tool: 'pomodoro', title: 'Подготовить лендинг' })
 }
 
 /** A second session does not begin: the card leads to the task of the one that goes on. */
@@ -102,7 +104,7 @@ async function verifyBusy() {
     'Уже идёт помодоро «Подготовить лендинг». Остановите эту сессию, чтобы начать новую.',
   )
 
-  await look('timer-busy') // SHOT  await expect(inCard('Секундомер', 'Начать')).toHaveCount(0)
+  await expect(inCard('Секундомер', 'Начать')).toHaveCount(0)
   await page.setViewportSize({ width: 520, height: 700 })
   expect(await fitsWidth(card('Секундомер'))).toBe(true)
   await page.setViewportSize({ width: 1280, height: 820 })
@@ -123,13 +125,15 @@ async function verifyPauseAndResume(env) {
   // The message has taken the place of a decision about the busy card.
   await expect(card('Секундомер')).toContainText('Закрыто новым сообщением. Ничего не изменилось')
 
-  await look('timer-pause') // SHOT  await decide('Помодоро', 'Поставить на паузу')
+  await decide('Помодоро', 'Поставить на паузу')
   await expect(card('Помодоро')).toContainText('На паузе')
   expect(await session()).toMatchObject({ running: false })
   await inCard('Помодоро', 'Отменить').click()
   await expect(inCard('Помодоро', 'Поставить на паузу')).toBeEnabled()
   expect(await session()).toMatchObject({ running: true })
-  await decide('Помодоро', 'Поставить на паузу')
+  // The service hears of this one with the next message: its reply is over.
+  await inCard('Помодоро', 'Поставить на паузу').click()
+  await expect(card('Помодоро')).toContainText('На паузе')
 
   // Kept over a restart, with its «Отменить».
   await app.close()
@@ -140,7 +144,7 @@ async function verifyPauseAndResume(env) {
   await ask('timer-resume', 'Продолжай')
   await expect(inCard('Помодоро', 'Продолжить')).toBeVisible()
 
-  await look('timer-resume') // SHOT  // Its button below does the same: the card has nothing left to do.
+  // Its button below does the same: the card has nothing left to do.
   await inShelf('Продолжить').click()
   await expect(card('Помодоро')).toContainText('Сессия уже идёт')
   await inShelf('Пауза').click()
@@ -158,21 +162,19 @@ async function verifyStop() {
   await expect(card('Помодоро')).toContainText('Эта сессия уже закончилась')
   await expect(card('Помодоро').getByRole('button')).toHaveCount(0)
 
-  await look('timer-gone') // SHOT
   await ask('timer-free', 'Запусти секундомер')
   await expect(inCard('Секундомер', 'Начать')).toBeVisible()
-  await look('timer-free') // SHOT
   await decide('Секундомер', 'Начать')
   await ask('timer-stop', 'Останови')
   await expect(card('Секундомер')).toContainText('Время сохранится в отчёте')
 
-  await look('timer-stop') // SHOT  // The time of at least a second is kept.
+  // The time of at least a second is kept.
   await expect.poll(async () => (await session()).activeMs).toBeGreaterThan(1000)
   await decide('Секундомер', 'Остановить')
   await expect(card('Секундомер')).toContainText('Остановлено')
   await expect(inCard('Секундомер', 'Отменить')).toHaveCount(0)
 
-  await look('timer-stopped') // SHOT  expect(await session()).toBeNull()
+  expect(await session()).toBeNull()
 }
 
 async function verifySettings(env) {
@@ -187,7 +189,7 @@ async function verifySettings(env) {
   const shown = () => card('Настройки').locator('dt, dd > :is(s, span)')
   await expect(shown()).toHaveText(rows)
 
-  await look('change-settings') // SHOT  // Changed elsewhere since the card came.
+  // Changed elsewhere since the card came.
   await page.evaluate(async () => {
     const { scope } = await window.steady.getAccountContext()
     await window.steady.setProfileName(scope, 'Аня')
@@ -195,7 +197,7 @@ async function verifySettings(env) {
   await inCard('Настройки', 'Изменить').click()
   await expect(card('Настройки')).toContainText('Настройки уже изменились')
 
-  await look('settings-stale') // SHOT  expect(await theme()).toBe('light')
+  expect(await theme()).toBe('light')
   await inCard('Настройки', 'Обновить').click()
   await expect(shown()).toHaveText(rows.with(1, 'Аня'))
   const told = await decide('Настройки', 'Изменить')
