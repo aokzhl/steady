@@ -30,6 +30,14 @@ The MVP ships on Mac, iPhone and Android, and screens are built for all of them 
 
 VoiceOver and TalkBack are out of the MVP (decision of the product owner, 23.12.2026): skip the ticket criteria about them, and do no work, tests or review for spoken announcements. Leave what is there. Keep giving controls a role and a name, because the Playwright and Maestro scenarios find them by it, and keep the keyboard working on the Mac.
 
+Secrets for local runs live in one place: `.env` in the main checkout, next to its `.git` folder. Git does not carry it to other worktrees. If the root of your worktree has no `.env`, copy it before a command that needs a key; an existing one stays as it is:
+
+```sh
+[ -e .env ] || cp "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.env" .env
+```
+
+Change a key in the main checkout, not in a copy: a copy is lost with its worktree. Never print or commit the values. Add the name of a new variable, without its value, to `.env.example`. If the main checkout has no `.env` or a key in it is empty, ask the user.
+
 Superpowers is disabled for this project; do not invoke its skills or apply its workflows, including brainstorming. For unresolved product decisions, present proposals and wait for the user's answer before implementation.
 
 ## Issue tracker
