@@ -978,6 +978,43 @@ test('a card without a word before it goes on, and so does one that failed', asy
   expect(service.last().asked!.results).toEqual([{ call: 'call-2', error: 'Задачи нет.' }])
 })
 
+test('a card whose tasks are gone by the next start stays, and asks for nothing', async () => {
+  const service = createService()
+  readsTasks(service)
+  const shows = { kind: 'tasks' as const, title: 'Не закрыто', tasks: ['task'] }
+  service.functions.readings.set('show_tasks', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, error: 'Задачи нет.' }, shows, isLast: true },
+  }))
+  const kept = recording('found', 'reply', 'message', 'answer').chat
+  const chat = { messages: kept.messages, lastReply: kept.last_reply }
+  service.stores({ kind: 'read', chat })
+  const { store } = createChat(service, 'chat')
+  await store.open()
+  await settled()
+  expect([service.connections.length, store.isReady]).toEqual([0, true])
+  expect(store.shown('answer', 'call-2')).toEqual(shows)
+})
+
+test('a message that is sent again takes the results before it along once more', async () => {
+  const service = createService()
+  readsTasks(service)
+  const { store } = createChat(service)
+  await store.open()
+  store.send(question)
+  service.play('search', 1)
+  await settled()
+  service.play('found', 1, Infinity, store.turns[0]!.answer!.id)
+  await settled()
+  store.send('Дальше')
+  const results = [{ call: 'call-2', output: { status: 'shown' } }]
+  expect(service.last().asked!.results).toEqual(results)
+  service.last().send({ kind: 'lost' })
+  store.stop()
+  await settled()
+  store.retry()
+  expect(service.last().asked).toMatchObject({ message: { text: 'Дальше' }, results })
+})
+
 test('a question with choices waits for the next message, whatever it is', async () => {
   const service = createService()
   readsTasks(service)
@@ -1035,8 +1072,20 @@ test('what is open goes with a message until the person hides it, and shows agai
   service.play('found', 1, Infinity, store.turns[0]!.answer!.id)
   await settled()
 
+  // What is hidden goes with nothing any more, neither with another try.
+  store.send('Ещё раз')
+  expect(service.last().asked).toHaveProperty('seen')
+  service.last().send({ kind: 'lost' })
+  store.stop()
+  await settled()
   store.context.hide()
   expect(store.context.shown).toBeNull()
+  store.retry()
+  expect(service.last().asked).toMatchObject({ message: { text: 'Ещё раз' } })
+  expect(service.last().asked).not.toHaveProperty('seen')
+  service.last().send({ kind: 'lost' })
+  store.stop()
+  await settled()
   store.send('А здесь?')
   expect(service.last().asked).not.toHaveProperty('seen')
   place.seen = layout
@@ -1044,4 +1093,7 @@ test('what is open goes with a message until the person hides it, and shows agai
   // The one that was hidden stays so.
   place.seen = { kind: 'list', id: 'today', name: 'Сегодня · важное' }
   expect(store.context.shown).toBeNull()
+  // The service takes no name of any length.
+  place.seen = { ...layout, name: '🎄'.repeat(1003) }
+  expect([...store.context.shown!.name]).toHaveLength(301)
 })

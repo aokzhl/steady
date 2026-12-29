@@ -7,16 +7,19 @@ import type {
   ShownResult,
 } from '@steady/stores/assistant-api'
 import type {
+  AskedList,
   AssistantReads,
   FoundTask,
   ReferredTask,
   ReportRequest,
   TaskListItem,
+  TaskQuery,
   TaskReference,
 } from '@steady/task-sync'
 import {
   askedLists,
   markedAt,
+  mostFound,
   readTaskReference,
   taskReference,
   taskState,
@@ -45,12 +48,16 @@ type Told = Pick<Extract<OpenedCall, { kind: 'answered' }>, 'shows' | 'note'>
 /** A function that runs at once. */
 export type RunningFunction = {
   kind: 'runs'
-  /** The result for the model: what it throws as `FunctionProblem` or `ZodError` the model gets as an error. */
-  run: (space: AssistantReads, input: unknown) => Promise<unknown>
-  /** What the chat has of a result, also of one that was given before a restart or on another device. */
+  /**
+   * Gives the result for the model, and the screen that opens with it, once. What it throws as `FunctionProblem`
+   * or `ZodError` the model gets as an error.
+   */
+  run: (space: AssistantReads, input: unknown) => Promise<{ output: unknown; opens?: AskedScreen }>
+  /**
+   * What the chat has of a call: `output` is its result, also one that was given before a restart or on another
+   * device, and undefined for a call that failed.
+   */
   told?: (input: unknown, output: unknown) => Told
-  /** The screen that opens with it, once. */
-  opens?: (space: AssistantReads, input: unknown) => Promise<AskedScreen>
   /** See `OpenedCall.isLast`. */
   isLast?: true
 }
@@ -58,8 +65,6 @@ export type RunningFunction = {
 /** A question to the person, whose answer is their next message. */
 export type AskingFunction = { kind: 'asks'; read: (input: unknown) => AskedChoice }
 
-/** The most rows and tasks one result has. */
-const mostRows = 50
 /** The longest part of a note the model gets, in characters. */
 const longestNote = 20_000
 
@@ -70,6 +75,8 @@ const reference = z.string().transform((text, context) => {
   context.addIssue(`Это не id задачи: ${text}. Возьми id из результата функции.`)
   return z.NEVER
 })
+/** The tasks a card is of. */
+export const references = z.array(reference).min(1).max(mostFound)
 const narrowing = {
   project: z.string().nullable().default(null),
   labels: z.array(z.uuid()).max(50).default([]),
@@ -99,7 +106,7 @@ const getReport = z.strictObject({
 
 const showTasks = z.strictObject({
   title: z.string().min(1).max(60),
-  tasks: z.array(reference).min(1).max(mostRows),
+  tasks: references,
 } satisfies Record<keyof Schemas['ShowTasks'], z.ZodType>)
 
 const askChoice = z.strictObject({
@@ -134,7 +141,7 @@ async function projectOf(space: AssistantReads, asked: string | null) {
     projects.find(({ id }) => id === asked) ??
     projects.find((project) => project.name.toLocaleLowerCase('ru-RU') === name)
   if (known) return known.id
-  const archived = projects.filter((project) => project.archived).slice(0, mostRows)
+  const archived = projects.filter((project) => project.archived).slice(0, mostFound)
   const names = archived.map((project) => `«${project.name}»`).join(', ')
   throw new FunctionProblem(
     `project: такого проекта нет. ${names ? `В архиве: ${names}.` : 'В архиве проектов нет.'}`,
@@ -188,15 +195,22 @@ async function readAll(space: AssistantReads, references: readonly TaskReference
   })
 }
 
+/** The first of the subtasks, with how many are left out. */
+const someOf = <T>(all: readonly T[]) => ({
+  subtasks: all.slice(0, mostFound),
+  ...(all.length > mostFound && { subtasks_left: all.length - mostFound }),
+})
+
 const row = ({ title, project, seconds, share, children }: ReportGroupRow) => ({
   title: project ? projectLabel({ name: title, archived: project.archived }) : title,
   ...{ seconds, time: durationLabel(seconds), percent: Math.round(share * 100) },
-  ...(children.length > 0 && {
-    subtasks: children.map((child) => ({
-      title: child.title ?? '',
-      ...{ seconds: child.seconds, time: durationLabel(child.seconds) },
-    })),
-  }),
+  ...(children.length > 0 &&
+    someOf(
+      children.map((child) => ({
+        title: child.title ?? '',
+        ...{ seconds: child.seconds, time: durationLabel(child.seconds) },
+      })),
+    )),
 })
 
 async function screenOf(space: AssistantReads, input: unknown): Promise<AskedScreen> {
@@ -210,9 +224,21 @@ async function screenOf(space: AssistantReads, input: unknown): Promise<AskedScr
     const [task] = await readAll(space, [reference.parse(id)])
     return { kind: 'task', occurrence: task!.item.id }
   }
-  if (screen === 'project') return { kind: 'project', id: (await projectOf(space, id))! }
+  if (screen === 'project') {
+    const project = (await projectOf(space, id))!
+    return project === inboxProject
+      ? { kind: 'list', list: 'inbox' }
+      : { kind: 'project', id: project }
+  }
   if (screen === 'label') return { kind: 'label', id: (await labelsOf(space, [id]))[0]! }
   throw new FunctionProblem(`screen: экрана ${screen} нет.`)
+}
+
+/** Where to look when the model has not said it. */
+function listFor({ days, state, words }: Pick<TaskQuery, 'days' | 'state' | 'words'>): AskedList {
+  if (days) return 'calendar'
+  if (state === 'done') return 'completed'
+  return words.length > 0 ? 'everywhere' : 'all'
 }
 
 export const readingFunctions = {
@@ -224,17 +250,18 @@ export const readingFunctions = {
       const from = first ?? last
       const days = from === null ? null : { from, through: last ?? from }
       const answer = await space.findTasks({
-        list: asked.where ?? (days ? 'calendar' : words.length > 0 ? 'everywhere' : 'all'),
+        list: asked.where ?? listFor({ days, state, words }),
         ...{ days, state, words, match },
         project: await projectOf(space, asked.project),
         labels: await labelsOf(space, asked.labels),
       })
       if ('problem' in answer) throw new FunctionProblem(answer.problem)
       const { found, total } = answer
-      return {
+      const output = {
         tasks: found.map(({ item, isByNote }: FoundTask) => foundTask(item, isByNote)),
         ...{ total, all_shown: found.length === total },
       } satisfies Record<keyof Schemas['TasksFound'], unknown>
+      return { output }
     },
   },
   get_task: {
@@ -242,7 +269,7 @@ export const readingFunctions = {
     async run(space, input) {
       const [read] = await readAll(space, [getTask.parse(input).id])
       const { item, note } = read!
-      return {
+      const output = {
         task: foundTask(item),
         note: note
           ? {
@@ -250,10 +277,13 @@ export const readingFunctions = {
               ...{ text: note.slice(0, longestNote), cut: note.length > longestNote },
             }
           : null,
-        subtasks: item.children.map((child) => ({
-          ...{ id: taskReference(child), title: child.title, done: child.completed },
-        })),
-      } satisfies Omit<Schemas['TaskRead'], 'task'> & { task: unknown }
+        ...someOf(
+          item.children.map((child) => ({
+            ...{ id: taskReference(child), title: child.title, done: child.completed },
+          })),
+        ),
+      } satisfies Omit<Schemas['TaskRead'], 'task' | 'subtasks_left'> & { task: unknown }
+      return { output }
     },
     told(_input, output) {
       const kept = keptTask.safeParse(output).data
@@ -276,14 +306,15 @@ export const readingFunctions = {
       const { from, through } = reportDays(period, asked.day)
       const now = today()
       const rows = report.groups[by]
-      return {
+      const output = {
         // The rest of the period is still to come.
         ...{ first_day: from, last_day: from <= now && now < through ? now : through, by },
         ...{ seconds: report.seconds, time: durationLabel(report.seconds) },
         full_pomodoros: report.fullPomodoros,
-        rows: rows.slice(0, mostRows).map(row),
-        ...{ total: rows.length, all_shown: rows.length <= mostRows },
+        rows: rows.slice(0, mostFound).map(row),
+        ...{ total: rows.length, all_shown: rows.length <= mostFound },
       } satisfies Omit<Schemas['Report'], 'rows'> & { rows: unknown }
+      return { output }
     },
     told(_input, output) {
       const kept = keptReport.safeParse(output).data
@@ -299,7 +330,7 @@ export const readingFunctions = {
     isLast: true,
     async run(space, input) {
       await readAll(space, showTasks.parse(input).tasks)
-      return { status: 'shown' } satisfies Schemas['Shown']
+      return { output: { status: 'shown' } satisfies Schemas['Shown'] }
     },
     told(input) {
       const asked = showTasks.safeParse(input).data
@@ -320,9 +351,8 @@ export const readingFunctions = {
     kind: 'runs',
     isLast: true,
     async run(space, input) {
-      await screenOf(space, input)
-      return { status: 'opened' } satisfies Schemas['Opened']
+      const opens = await screenOf(space, input)
+      return { output: { status: 'opened' } satisfies Schemas['Opened'], opens }
     },
-    opens: screenOf,
   },
 } satisfies Record<string, RunningFunction | AskingFunction>

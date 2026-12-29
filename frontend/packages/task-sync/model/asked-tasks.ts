@@ -3,7 +3,7 @@ import type { SeriesSource } from './derived-id.ts'
 import type { LabelMatch } from './list-filter.ts'
 import { mondayOf } from './recurrence.ts'
 import { until } from './series.ts'
-import { hasOpen } from './subtask.ts'
+import { isOpen } from './subtask.ts'
 import { isDeleted, matchesLabels, type TaskListItem } from './task-lists.ts'
 import { isOverdue } from './task-row.ts'
 import { searchKey, type SearchedText } from './task-search.ts'
@@ -87,15 +87,18 @@ function isIn(item: TaskListItem, { list, days }: TaskQuery): boolean {
   return isUndatedWeek && series.on <= through && addDays(series.on, 6) >= from
 }
 
+/** The lists of what is still to do: a done task is there only for its open subtasks. */
+const listsOfOpen: readonly AskedList[] = ['all', 'inbox', 'overdue', 'undated']
+
 const isOfState = {
   any: () => true,
-  open: hasOpen,
+  open: isOpen,
   done: ({ completed }: TaskListItem) => completed,
 }
 
 /**
  * The tasks of `query` among the items of its list. Without words a task stands for its subtasks; a subtask is a
- * task of its own where words or labels find it. With words the ones that have them in the title go first, and the
+ * task of its own where words or labels find it, and where it is what is left to do of a done task. With words the ones that have them in the title go first, and the
  * open ones before the done, as in the search. `isFiltered` tells that the list has taken the labels already.
  */
 export function askedTasks(
@@ -106,6 +109,7 @@ export function askedTasks(
   const { project, labels, match, state } = query
   const words = query.words.map((word) => searchKey(word.trim())).filter(Boolean)
   const fits = (item: TaskListItem) => isFiltered || matchesLabels(item.labels, labels, match)
+  const isOfOpen = listsOfOpen.includes(query.list) || state === 'open'
   const places = items
     .filter((item) => {
       const own = item.project?.id ?? null
@@ -117,13 +121,18 @@ export function askedTasks(
       if (kept) return kept
       return words.length > 0 ? [item, ...item.children] : [item]
     })
+    .flatMap((item) => {
+      if (!isOfOpen || isOpen(item)) return [item]
+      // With words its subtasks are among the places already.
+      return words.length > 0 ? [] : item.children.filter((child) => fits(child) && isOpen(child))
+    })
     .filter(isOfState[state])
   const groups: FoundTask[][] = [[], [], [], []]
   for (const item of places) {
     const { title, note } = words.length > 0 ? textOf(item.taskId) : { title: '', note: '' }
     const isByNote = !words.every((word) => title.includes(word))
     if (isByNote && !words.every((word) => title.includes(word) || note.includes(word))) continue
-    const isLater = words.length > 0 && !hasOpen(item)
+    const isLater = words.length > 0 && !isOpen(item)
     groups[Number(isByNote) * 2 + Number(isLater)]!.push({ item, isByNote })
   }
   const found = groups.flat()

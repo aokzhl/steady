@@ -189,8 +189,14 @@ export class AssistantChat {
   /** The card of the call `call` in the message `message`; null for a call without one. */
   readonly proposal = (message: string, call: string): Proposal | null =>
     this.calls.proposal(message, call)
-  /** The card or the question of the call `call` in the message `message`; null for a call that shows none. */
-  readonly shown = (message: string, call: string) => this.calls.shown(message, call)
+  /**
+   * The card or the question of the call `call` in the message `message`; null for a call that shows none. One that
+   * failed just now the model corrects; one from before a restart was shown then, and stays.
+   */
+  readonly shown = (message: string, call: string) =>
+    message === this.heard && this.calls.isFailed(message, call)
+      ? null
+      : this.calls.shown(message, call)
   /** The tasks whose notes the model has read for the answer `message`: a stranger may have written in them. */
   readonly notesReadFor = (message: string): ReadNote[] => this.calls.notesIn(message)
   /** What the user has open and lets the Assistant see. */
@@ -318,7 +324,7 @@ export class AssistantChat {
     }
     const id = this.props.newId()
     this.seen = this.context.shown
-    this.expect({ message: { id, text }, ...this.unheardResults() })
+    this.expect({ message: { id, text }, ...this.unheardResults(this.messages.messages.at(-1)) })
     void this.assembler.sendMessage({ id, role: 'user', parts: [{ type: 'text', text }] })
   }
 
@@ -336,7 +342,10 @@ export class AssistantChat {
       return this.goOn(callsOf(answer).answered.map((answered) => this.calls.resultAgain(answered)))
     }
     const { id } = last.asked
-    this.expect({ message: { id, text: textOf(last.asked) }, ...this.unheardResults() })
+    // The service may not have got the results that went with it.
+    const before = this.messages.messages.findIndex((message) => message.id === id) - 1
+    const results = this.unheardResults(this.messages.messages[before])
+    this.expect({ message: { id, text: textOf(last.asked) }, ...results })
     void this.assembler.regenerate()
   }
 
@@ -353,11 +362,10 @@ export class AssistantChat {
 
   /**
    * What the service has yet to hear: the results of the last calls, and what the user has decided since about the
-   * earlier ones, as after «Отменить».
+   * earlier ones, as after «Отменить». `answer` is the one before the message they go with.
    */
-  private unheardResults(): Pick<AskedReply, 'results'> {
-    const last = this.messages.messages.at(-1)
-    const open = last && !this.hasEnding ? callsOf(last).open : []
+  private unheardResults(answer: UIMessage | undefined): Pick<AskedReply, 'results'> {
+    const open = answer?.role === 'assistant' && !this.hasEnding ? callsOf(answer).open : []
     const results = new Map(
       this.calls.proposals.flatMap(({ call, isUntold, result }) =>
         isUntold && result ? [[call.call, result]] : [],
@@ -408,8 +416,11 @@ export class AssistantChat {
     const open = openIn(last)
     const results = open.flatMap((call) => this.calls.resultOf(call) ?? [])
     if (!last || open.length === 0 || results.length < open.length) return
-    // The model has said it and shown it: it hears of that with the next message.
-    if (open.every((call) => this.calls.isLast(call)) && hasWordsSinceResults(last)) return
+    // The model has said it and shown it: it hears of that with the next message. What failed it corrects at
+    // once, but not after a restart: the reply was over, and only its tasks have gone since.
+    const isWhole = last.id !== this.heard || results.every((result) => 'output' in result)
+    const isLast = open.every((call) => this.calls.isLast(call))
+    if (isLast && isWhole && hasWordsSinceResults(last)) return
     this.goOn(results)
   }
 
@@ -440,7 +451,8 @@ export class AssistantChat {
     const id = this.props.newId()
     // A reply from before a restart goes on with what is open now.
     if (this.seen === undefined) this.seen = this.context.shown
-    this.follow(id, { id, ...asked, ...(this.seen && { seen: this.seen }) })
+    const isShown = this.seen && !this.context.hides(this.seen)
+    this.follow(id, { id, ...asked, ...(isShown && { seen: this.seen! }) })
   }
   /** Listens next to the reply `reply`, which begins with the request `asked` or was asked for before. */
   private follow(reply: string, asked: AskedReply | null) {

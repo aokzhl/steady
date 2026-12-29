@@ -145,7 +145,7 @@ export type OpenedCall =
       shows?: ShownResult
       opens?: AskedScreen
       note?: ReadNote
-      /** Nothing is left to say after it: once the model has written its words, the reply is over. */
+      /** Nothing is left to say after it: once the model has written its words, the reply is over, unless it failed. */
       isLast?: true
     }
   /** It waits for the person, and a card shows it. */

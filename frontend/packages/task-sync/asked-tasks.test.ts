@@ -211,6 +211,43 @@ describe('what the Assistant finds', () => {
     expect(await found(tasks, labelled)).toEqual([`Макет › Черновик ${today}`])
   })
 
+  test('is the open subtask of a done task, and no done subtask among the open ones', async () => {
+    const tasks = open(accountA, ticking())
+    const label = await tasks.createLabel({ name: 'важное' })
+    const done = await tasks.createTask({ title: 'Отчёт', day: monday })
+    await tasks.addChild(done.taskId, { title: 'Проверить' })
+    await tasks.setCompleted(done.id, true)
+    const parent = await tasks.createTask({ title: 'Макет', day: monday })
+    const child = await tasks.addChild(parent.taskId, { title: 'Черновик' })
+    await tasks.setTaskLabel(child.taskId, label.id, true)
+    await tasks.setCompleted(child.id, true)
+    const left = [`Отчёт › Проверить ${monday}`, `Макет ${monday}`]
+    for (const list of ['all', 'overdue'] as const) {
+      expect(await found(tasks, { list }), list).toEqual(left)
+      expect(await found(tasks, { list, labels: [label.id] }), list).toEqual([])
+    }
+    const days = { from: monday, through: monday }
+    expect(await found(tasks, { list: 'calendar', days, state: 'open' })).toEqual(left)
+    expect(await found(tasks, { list: 'calendar', days, state: 'done' })).toEqual([
+      'Отчёт ' + monday,
+    ])
+    expect(await found(tasks, { list: 'all', words: ['провер'] })).toEqual([left[0]])
+  })
+
+  test('is what an archived project shows, whatever the period', async () => {
+    const tasks = open(accountA, ticking())
+    const { old } = await fill(tasks)
+    const wallpaper = 'Обои ' + monday
+    const ofOld = (more: Partial<TaskQuery>) => found(tasks, { project: old.id, ...more })
+    expect(await ofOld({ list: 'overdue' })).toEqual([wallpaper])
+    expect(await ofOld({ list: 'today' })).toEqual([wallpaper])
+    expect(await ofOld({ list: 'undated' })).toEqual([])
+    const days = { from: monday, through: tuesday }
+    expect(await ofOld({ list: 'calendar', days })).toEqual(['Краска ' + monday, wallpaper])
+    expect(await ofOld({ list: 'calendar', days, words: ['крас'] })).toEqual(['Краска ' + monday])
+    expect(await ofOld({ list: 'calendar', days: { from: today, through: today } })).toEqual([])
+  })
+
   test('is told as cut when there is more', async () => {
     const tasks = open(accountA, ticking())
     for (let count = 0; count < mostFound + 1; count += 1)
@@ -281,6 +318,21 @@ describe('an occurrence by its name', () => {
     const [moved] = await tasks.readTasks([readTaskReference(`${gym.taskId}@${today}`)!])
     await tasks.setSchedule(moved!.item.id, { day: sunday, plannedTime: null })
     expect(await read(tasks, `${gym.taskId}@${today}`)).toEqual([['Зал', sunday, 'open', null]])
+  })
+
+  test('is read back for a subtask that was deleted by itself', async () => {
+    const tasks = open(accountA, ticking())
+    const task = await tasks.createTask({ title: 'Макет', day: today })
+    const child = await tasks.addChild(task.taskId, { title: 'Черновик' })
+    const gym = await addSeries(tasks, 'Зал', { day: monday, repeat: { kind: 'daily' } })
+    const warm = await tasks.addChild(gym.taskId, { title: 'Разминка' })
+    await tasks.deleteTask(child.taskId)
+    await tasks.deleteTask(warm.taskId)
+    const deleted = (await find(tasks, { list: 'deleted' })).found.map(({ item }) => item)
+    expect(await read(tasks, ...deleted.map(taskReference))).toEqual(
+      deleted.map((item) => [pathLabel(item), item.scheduledOn, 'deleted', null]),
+    )
+    expect(deleted).toHaveLength(2)
   })
 
   test('is watched live', async () => {

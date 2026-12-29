@@ -273,7 +273,7 @@ function inPlace(
 }
 
 /** Whether a day before `today` still has something to do: the task itself or a subtask of it. */
-const isLate = (occurrence: TaskOccurrence, today: string) =>
+export const isLate = (occurrence: TaskOccurrence, today: string) =>
   isOverdue({ ...occurrence, completed: !hasOpen(occurrence) }, today)
 
 /** The group of an occurrence in `list`: only Today has «Просроченные». */

@@ -180,9 +180,10 @@ class FindTasks(Arguments):
             description="Где искать. all – все открытые, повторяющаяся один раз, ближайшим днём. today – список "
             "«Сегодня»: на сегодня, просроченные и недельные без дня. tomorrow, next7 – завтра и следующие 7 дней. "
             "inbox – открытые без проекта. overdue – просроченные. undated – без даты. calendar – по дням от first_day до last_day, каждый день "
-            "повтора отдельно, открытые и выполненные. completed – выполненные. deleted – удалённые. everywhere – "
-            "все, кроме удалённых, и из архива тоже: для поиска по словам. null – calendar, если названы дни, "
-            "everywhere, если только слова, иначе all"
+            "повтора отдельно, открытые и выполненные. completed – выполненные, выполненные дни повтора есть только "
+            "здесь и в calendar. deleted – удалённые. everywhere – все, кроме удалённых, и из архива тоже: для "
+            "поиска по словам. null – calendar, если названы дни, completed, если state = done, everywhere, если "
+            "есть слова, иначе all"
         ),
     ] = None
     first_day: Annotated[
@@ -294,7 +295,8 @@ class ReadSubtask(BaseModel):
 class TaskRead(BaseModel):
     task: FoundTask
     note: NoteText | None
-    subtasks: list[ReadSubtask]
+    subtasks: Annotated[list[ReadSubtask], Field(max_length=50)]
+    subtasks_left: Annotated[int, Field(description="How many are left out")] = 0
 
 
 @webhooks.post("get_task", operation_id="getTask")
@@ -337,7 +339,8 @@ class ReportRow(BaseModel):
     seconds: int
     time: Annotated[str, Field(description="As «Отчёт» shows it: «1 ч 15 мин»")]
     percent: int
-    subtasks: list[SubtaskTime] = []
+    subtasks: Annotated[list[SubtaskTime], Field(max_length=50)] = []
+    subtasks_left: Annotated[int, Field(description="How many are left out")] = 0
 
 
 class Report(BaseModel):

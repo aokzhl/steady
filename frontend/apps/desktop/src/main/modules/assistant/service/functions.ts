@@ -113,12 +113,12 @@ async function open(space: FunctionSpace, call: FunctionCall): Promise<OpenedCal
   if (known === null) throw new FunctionProblem(`Функции ${name} нет в этой версии Steady.`)
   if (known.kind === 'asks') return readInput(() => known.read(input))
   if (known.kind === 'runs') {
-    const { told = () => ({}), opens, isLast } = known
+    const { told = () => ({}), isLast } = known
     if (isAnswered) return { kind: 'answered', result: null, ...told(input, output) }
-    const result = await readInput(() => known.run(space, input))
+    const { output: result, opens } = await readInput(() => known.run(space, input))
     return {
       ...{ kind: 'answered', result: { call: call.call, output: result }, ...told(input, result) },
-      ...(opens && { opens: await opens(space, input) }),
+      ...(opens && { opens }),
       ...(isLast && { isLast }),
     }
   }
@@ -140,8 +140,14 @@ export async function openCall(space: FunctionSpace, call: FunctionCall): Promis
     return await open(space, call)
   } catch (error) {
     if (!(error instanceof FunctionProblem)) throw error
-    const result = { call: call.call, error: error.message }
-    return { kind: 'answered', result: call.output === undefined ? result : null }
+    if (call.output !== undefined) return { kind: 'answered', result: null }
+    const { told, isLast } = { told: undefined, isLast: undefined, ...functionOf(call.name) }
+    return {
+      ...{ kind: 'answered', result: { call: call.call, error: error.message } },
+      // Its tasks may have gone since it was shown: the card stays.
+      ...told?.(call.input, undefined),
+      ...(isLast && { isLast }),
+    }
   }
 }
 

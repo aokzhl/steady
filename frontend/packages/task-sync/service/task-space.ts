@@ -1016,7 +1016,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       const reported = await readReported(tx, tasks)
       const roots = new Map(reported.map(({ id, parent }) => [id, parent?.task ?? id]))
       const catalog = await readCatalog(tx)
-      const ids = [JSON.stringify([...new Set(roots.values())])]
+      // A subtask deleted by itself is with its task no more, so its own rows are read too.
+      const ids = [JSON.stringify([...new Set([...roots.keys(), ...roots.values()])])]
       const family = await readFamily(tx, among('i.task_id'), ids, { children: true, note: true })
       const notes = notesOf(family, catalog)
       return {

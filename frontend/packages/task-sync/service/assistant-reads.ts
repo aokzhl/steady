@@ -21,6 +21,7 @@ import {
 } from '../model/series.ts'
 import {
   asListItem,
+  isLate,
   listItems,
   type ListContext,
   type ListedOccurrence,
@@ -131,6 +132,27 @@ export function openAssistantReads({
   watch,
 }: ReadsPorts): AssistantReads {
   async function itemsOf(tx: Reading, query: TaskQuery, today: string) {
+    const { list, project, words } = query
+    const { projects } = await readChoices(tx)
+    const isArchived = projects.some(({ id, archived }) => archived && id === project)
+    if (!isArchived || ['completed', 'deleted', 'everywhere'].includes(list))
+      return listedFor(tx, query, today)
+    // Only its own list shows the open tasks of an archived project, whatever the period.
+    const open = await listedFor(tx, { ...query, list: 'all', days: null }, today)
+    const items = open.items.filter(
+      (item) =>
+        (list !== 'overdue' || isLate(item, today)) &&
+        (list !== 'undated' || (item.scheduledOn === null && !item.series)),
+    )
+    if (list !== 'calendar') return { ...open, items }
+    const done = await listedFor(tx, query, today)
+    const textOf = (task: string) => {
+      const text = open.textOf(task)
+      return text.title === '' && words.length > 0 ? done.textOf(task) : text
+    }
+    return { items: [...done.items, ...items], textOf, isFiltered: false }
+  }
+  async function listedFor(tx: Reading, query: TaskQuery, today: string) {
     const { list, days, project, labels, match, words } = query
     const withNotes = words.length > 0
     if (list === 'everywhere') {

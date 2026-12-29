@@ -19,17 +19,18 @@ export const ShownTasks = observer(function ShownTasks({ shown, watchTasks }: Sh
   const { title } = shown
   // The answer is read anew with the chat: the same tasks need no new watch.
   const references = shown.tasks.join()
-  const [tasks, setTasks] = useState<(TaskListItem | null)[] | null>(null)
-  useEffect(
-    () => watchTasks(references.split(','), (read) => read && setTasks(read)),
-    [watchTasks, references],
-  )
+  /** Null when they cannot be read; undefined until they are. */
+  const [tasks, setTasks] = useState<(TaskListItem | null)[] | null>()
+  useEffect(() => watchTasks(references.split(','), setTasks), [watchTasks, references])
   return (
     <section className="assistant-card" aria-label={title}>
       <header>
         <b>{title}</b>
         <small>{shown.tasks.length}</small>
       </header>
+      {tasks === null && (
+        <p className="assistant-row assistant-row-gone">Не удалось прочитать задачи</p>
+      )}
       <ul>
         {tasks?.map((task, index) => (
           <li key={shown.tasks[index]}>

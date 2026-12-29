@@ -47,6 +47,11 @@ export class OpenedCalls {
     if (!opened || opened instanceof Proposal) return null
     return opened.kind === 'asked' ? opened : (opened.shows ?? null)
   }
+  /** Whether a call could not be carried out. */
+  isFailed(message: string, call: string): boolean {
+    const opened = this.opened.get(keyOf({ message, call }))
+    return Boolean(opened && 'result' in opened && opened.result && 'error' in opened.result)
+  }
   /** The notes the model has read in the message `message`, each once. */
   notesIn(message: string): ReadNote[] {
     const notes = [...this.opened].flatMap(([key, opened]) =>
@@ -54,7 +59,7 @@ export class OpenedCalls {
     )
     return [...new Map(notes.map((note) => [note.task, note])).values()]
   }
-  /** Whether the reply has nothing to say after the call, see `OpenedCall.isLast`; a failed one it corrects. */
+  /** Whether the reply has nothing to say after the call, see `OpenedCall.isLast`. */
   isLast(call: FunctionCall): boolean {
     const opened = this.opened.get(keyOf(call))
     return opened !== undefined && 'isLast' in opened && opened.isLast === true

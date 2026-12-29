@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CircleAlert, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
@@ -43,6 +43,15 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
     const { current } = region
     if (current && follows.current) current.scrollTop = current.scrollHeight
   })
+  useEffect(() => {
+    // A card reads its tasks by itself, after the talk is drawn.
+    const grown = new MutationObserver(() => {
+      const { current } = region
+      if (current && follows.current) current.scrollTop = current.scrollHeight
+    })
+    grown.observe(region.current!, { childList: true, subtree: true })
+    return () => grown.disconnect()
+  }, [])
   const doing = activity && (functionWords(chat.calling) ?? activities[activity])
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
@@ -133,7 +142,7 @@ const Answer = observer(function Answer({ answer, chat, isLast }: AnswerProps) {
           asked={shown}
           before={wordsBefore(answer, index)}
           onChoose={isLast && !isReadOnly ? chat.send : null}
-          isReady={chat.isReady}
+          isReady={isLast && chat.isReady}
         />
       )
     )
