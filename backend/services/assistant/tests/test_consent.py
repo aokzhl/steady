@@ -28,9 +28,13 @@ def test_the_consent_names_what_is_sent_to_whom_and_that_nothing_changes_by_itse
     text = access["consent"]
     assert text["recipients"] == ["OpenRouter", "провайдер модели"]
     assert text["sent"] == (
-        "Ваши сообщения, задачи, заметки, проекты и результаты фокуса"
+        "Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата и часовой пояс"
     )
     assert "OpenRouter и провайдеру модели" in text["recipients_note"]
+    assert text["summary"] == (
+        "Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата и часовой пояс "
+        "отправляются OpenRouter и провайдеру модели"
+    )
     assert text["changes"] == "Ничего без вашего нажатия"
 
 

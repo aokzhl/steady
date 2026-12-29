@@ -102,7 +102,7 @@ async function verifyConsent() {
   await button().click()
   await expect(consent()).toContainText('Ассистенту нужны ваши задачи')
   await expect(consent()).toContainText(
-    'Ваши сообщения, задачи, заметки, проекты и результаты фокуса',
+    'Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата и часовой пояс',
   )
   await expect(consent()).toContainText('OpenRouter и провайдеру модели')
   await expect(consent()).toContainText('Ничего без вашего нажатия')
@@ -165,7 +165,9 @@ async function verifyTurningOff() {
   await expect(replies()).toHaveText('Начну с начала.')
   await openSettings('Аккаунт')
   await expect(section()).toContainText('Включён')
-  await expect(section()).toContainText('отправляются OpenRouter и провайдеру модели')
+  await expect(section()).toContainText(
+    'метки, результаты фокуса, дата и часовой пояс отправляются OpenRouter и провайдеру модели',
+  )
   const turnOff = section().getByRole('button', { name: 'Отключить…' })
   await turnOff.click()
   const dialog = dialogOf('Отключить Ассистента?')
