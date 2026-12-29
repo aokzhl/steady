@@ -148,6 +148,87 @@ test('what a function throws by itself is no answer for the model', async () => 
   await expect(openCall(space, call({ tasks: [doctor] }))).rejects.toThrow('disk')
 })
 
+describe('the changes of tasks that are there', () => {
+  const task = randomUUID()
+  const day = `${randomUUID()}@2026-12-28`
+  async function asked(name: string, input: unknown) {
+    const space = createSpace()
+    const opened = await openCall(space, call(input, { name }))
+    return space.checkChange.mock.calls[0]?.[1] ?? opened
+  }
+
+  test('one change of many tasks is one of each, and null leaves a value alone', async () => {
+    const label = randomUUID()
+    const changes = [
+      { ids: [task, day, task], day: '2027-01-04', time: null, project: null, note: null },
+      { ids: [task], time: 'none', project: 'inbox', priority: 'none', note: 'none', title: null },
+      { ids: [day], add_labels: [label], remove_labels: [], add_to_note: ' ', mark: 'done' },
+      { ids: [day], day: 'none', project, title: 'Бег', priority: 'high', add_to_note: 'Вода' },
+    ]
+    expect(await asked('propose_changes', { changes })).toEqual({
+      kind: 'edit',
+      tasks: [
+        { task, edit: { day: '2027-01-04' } },
+        { task: day, edit: { day: '2027-01-04' } },
+        { task, edit: { time: null, project: null, priority: null, note: null } },
+        { task: day, edit: { add_labels: [label], mark: 'done' } },
+        {
+          task: day,
+          edit: { day: null, project, title: 'Бег', priority: 'high', add_to_note: 'Вода' },
+        },
+      ],
+    })
+    expect(await asked('propose_subtasks', { task, titles: ['Раз'] })).toEqual({
+      ...{ kind: 'subtasks', task, titles: ['Раз'] },
+    })
+    expect(await asked('propose_delete', { tasks: [task, day] })).toEqual({
+      ...{ kind: 'delete', tasks: [task, day] },
+    })
+  })
+
+  test.each([
+    ['propose_changes', { changes: [{ ids: [], day: '2027-01-04' }] }, /ids/],
+    ['propose_changes', { changes: [{ ids: [task], repeat: 'daily' }] }, /repeat/],
+    ['propose_changes', { changes: [{ ids: [task], project: 'Личное' }] }, /project/],
+    ['propose_changes', { changes: [{ ids: [task], mark: 'later' }] }, /mark/],
+    ['propose_subtasks', { task, titles: [] }, /titles/],
+    ['propose_delete', { tasks: 'all' }, /tasks/],
+  ])('%s with %j has no card, and the model is told', async (name, input, told) => {
+    expect(await asked(name, input)).toMatchObject({
+      result: { error: expect.stringMatching(told) },
+    })
+  })
+
+  test('what was applied is read back, also by another device', async () => {
+    const results: [name: string, input: unknown, output: unknown][] = [
+      [
+        'propose_changes',
+        { changes: [{ ids: [task], day: 'none' }] },
+        // What is null was taken away, and what is not there has not changed.
+        { status: 'applied', changed: [{ id: task, title: 'Анкета', day: null, mark: 'done' }] },
+      ],
+      [
+        'propose_subtasks',
+        { task, titles: ['Раз'] },
+        {
+          ...{ status: 'applied', parent: { id: task, title: 'Анкета' } },
+          added: [{ id: project, title: 'Раз' }],
+        },
+      ],
+      [
+        'propose_delete',
+        { tasks: [task] },
+        { status: 'applied', deleted: [{ id: task, title: 'Анкета' }] },
+      ],
+    ]
+    for (const [name, input, output] of results) {
+      const space = createSpace()
+      await openCall(space, call(input, { name, output }))
+      expect(space.readProposal.mock.calls[0]![1]).toEqual(output)
+    }
+  })
+})
+
 describe('the time tools and the settings', () => {
   const tool = (name: string, input: unknown, more: Partial<FunctionCall> = {}) =>
     call(input, { name, ...more })

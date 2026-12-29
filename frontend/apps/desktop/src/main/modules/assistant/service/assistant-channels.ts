@@ -70,12 +70,16 @@ const repeat: z.ZodType<Repeat> = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['daily', 'weekdays', 'weekly']) }),
   z.strictObject({ kind: z.literal('days'), days: z.array(z.int()).max(7) }),
 ])
+/** The place of a task or a subtask among the proposed ones. */
+const place = z
+  .int()
+  .min(0)
+  .max(mostProposed - 1)
+/** What the model calls a task. */
+const name = z.string().max(100)
 const acceptedTask = z.strictObject({
   ...{
-    index: z
-      .int()
-      .min(0)
-      .max(mostProposed - 1),
+    index: place,
     title: z.string(),
     project: id.nullable(),
   },
@@ -89,6 +93,20 @@ const decision: z.ZodType<ProposalDecision> = z.discriminatedUnion('kind', [
       z.strictObject({
         kind: z.literal('create'),
         tasks: z.array(acceptedTask).max(mostProposed),
+      }),
+      z.strictObject({
+        kind: z.literal('edit'),
+        tasks: z
+          .array(z.strictObject({ task: name, day: z.iso.date().nullable().exactOptional() }))
+          .max(mostProposed),
+      }),
+      z.strictObject({
+        kind: z.literal('subtasks'),
+        subtasks: z.array(z.strictObject({ index: place, title: z.string() })).max(mostProposed),
+      }),
+      z.strictObject({
+        kind: z.literal('delete'),
+        ...{ tasks: z.array(name).max(mostProposed), stopSession: z.boolean() },
       }),
       z.strictObject({ kind: z.enum(['timer', 'settings']) }),
     ]),

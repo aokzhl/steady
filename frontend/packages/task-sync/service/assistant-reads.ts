@@ -46,6 +46,8 @@ export type ReferredTask = {
   item: TaskListItem
   /** The note of the task; null without one. */
   note: string | null
+  /** The notes of its subtasks, in their order. */
+  childNotes: readonly (string | null)[]
 }
 
 /** What the Assistant reads of the tasks, by the same rules as the screens; nothing of it changes them. */
@@ -202,13 +204,14 @@ export function openAssistantReads({
       if (!place) return null
       const { createdAt: _createdAt, ...shown } = place
       const item = asListItem('all', today, shown)
-      if (task === root) return { item, note: noteOf(task) }
+      const childNotes = item.children.map(({ taskId }) => noteOf(taskId))
+      if (task === root) return { item, note: noteOf(task), childNotes }
       // One deleted by itself is with its parent no more.
       const deleted = [...tasks, ...(whole ? deletedSubtasks(whole, place) : [])]
         .filter(({ taskId }) => taskId === task)
         .map(({ createdAt: _moment, ...subtask }) => asListItem('all', today, subtask))
       const child = item.children.find(({ taskId }) => taskId === task) ?? deleted[0]
-      return child ? { item: child, note: noteOf(task) } : null
+      return child ? { item: child, note: noteOf(task), childNotes: [] } : null
     })
   }
 

@@ -1,9 +1,10 @@
 import { Fragment } from 'react'
-import { ArrowRight, CircleAlert } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import type { ProposedSettings, ProposedTimer, SessionTool } from '@steady/task-sync'
 import { settingsRows } from '@steady/task-sync/proposal'
 import { planLabel } from '@steady/task-sync/time-session'
 import { ProjectName } from './project-name'
+import { Turned } from './turned'
 
 /** The session that keeps the tools busy, for a card that starts another one. */
 export type BusySession = { tool: SessionTool; title: string | null }
@@ -55,13 +56,11 @@ export const SettingsBody = ({ settings }: { settings: ProposedSettings }) => (
       <Fragment key={label}>
         <dt>{label}</dt>
         <dd>
-          {before !== null && (
-            <>
-              <s>{before}</s>
-              <ArrowRight aria-label="станет" />
-            </>
+          {before === null ? (
+            <span>{after}</span>
+          ) : (
+            <Turned was={before} now={<span>{after}</span>} />
           )}
-          <span>{after}</span>
         </dd>
       </Fragment>
     ))}

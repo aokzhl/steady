@@ -5,6 +5,7 @@ import { hasLabel } from '../model/label.ts'
 import {
   changeProblems,
   draftOf,
+  isOfTools,
   mostProposed,
   proposalChangedProblem,
   readChange,
@@ -16,12 +17,14 @@ import {
   type ProposalResult,
   type ProposalState,
   type ProposedChange,
+  type ShownChanges,
 } from '../model/proposal.ts'
 import type { TaskDraft } from '../model/task-draft.ts'
 import type { ThemePort } from '../model/proposed-tools.ts'
 import { sessionOwnerProblem } from '../model/time-session.ts'
 import type { AssignableCatalog } from './assistant-reads.ts'
-import { openProposedTools, type ToolChanges, type ToolPorts } from './proposed-tools.ts'
+import { openProposedEdits, type EditPorts } from './proposed-edits.ts'
+import { openProposedTools, type ToolPorts } from './proposed-tools.ts'
 import { openThemeChange } from './theme-change.ts'
 
 /** The Proposals of the Assistant (ADR-0016), each by the id `proposalId` gives it. */
@@ -29,12 +32,13 @@ export type ProposalCommands = {
   /**
    * What is wrong in the change of a Proposal, in words for the model; empty for a valid one. One found valid stays
    * so: what happens to its project while the card waits is for the user to correct, not for the model. A pause, a
-   * resume and a stop are for the session of this moment from then on, also after a restart.
+   * resume and a stop are for the session of this moment from then on, also after a restart. Of changes of tasks
+   * what is so already is left out.
    */
   checkChange(proposal: string, change: AskedChange): Promise<string[]>
   /**
-   * The change as its card shows it, `state` being what `readProposal` has told. Settings that wait are read anew
-   * each time: what the card shows then is what `applyProposal` goes by. Null for a time tool of another device
+   * The change as its card shows it, `state` being what `readProposal` has told. Settings and tasks that wait are
+   * read anew each time: what the card shows then is what `applyProposal` goes by. Null for a time tool of another device
    * that nothing was done with.
    */
   showChange(
@@ -52,7 +56,8 @@ export type ProposalCommands = {
    * Applies a Proposal: everything the user left in it with the decision, in one transaction. One that is
    * decided already stays as it is, so a second press changes nothing. A task that is there already, for
    * another device has applied the same Proposal, is not made again. A session is only of this device, so it gets
-   * a new id. Settings that are not as the card shows them are `stale`.
+   * a new id. Settings and tasks that are not as the card shows them are `stale`. What has not come to this device
+   * yet Focus finds, as for any change (ADR-0012).
    */
   applyProposal(proposal: string, change: AcceptedChange): Promise<ProposalAnswer>
   /** «Не надо», or `byMessage` the next message instead of a decision: nothing is changed. */
@@ -62,7 +67,8 @@ export type ProposalCommands = {
    * again. Refused as a whole if they have worked with any of it since: that would be lost. One they have deleted
    * is no reason to refuse. `heard` is as in `readProposal`: another device may have applied it. A pause and a
    * resume are taken back while the session is as they left it, a start and a stop never, and the settings on the
-   * device that has changed them.
+   * device that has changed them. The old values of tasks come back there too, unless a task has got others since;
+   * deleted ones come back on any device.
    */
   undoProposal(proposal: string, heard: ProposalResult | null): Promise<ProposalAnswer>
   /** Keeps that the service of the Assistant has heard of the decision `version`, unless there is a later one. */
@@ -72,6 +78,7 @@ export type ProposalCommands = {
 type Reading = Pick<Transaction, 'getAll' | 'getOptional'>
 
 type ProposalPorts = Omit<ToolPorts, 'theme'> & {
+  edits: EditPorts
   theme: ThemePort | null
   /** Refuses the commands of a closed space, and waits until it is open. */
   opened(): Promise<void>
@@ -137,6 +144,7 @@ export function openProposals({
   isInSession,
   removeTask,
   theme: themePort,
+  edits: editPorts,
   ...toolPorts
 }: ProposalPorts): ProposalCommands & { recover: () => Promise<void> } {
   const theme = openThemeChange(themePort, write)
@@ -152,20 +160,25 @@ export function openProposals({
     }
     return state
   }
-  /** The tasks of a Proposal that are there, whoever has applied it. */
-  async function createdOf(tx: Reading, proposal: string): Promise<CreatedTask[]> {
+  /** What a Proposal has created that is there, whoever has applied it; null without any. */
+  async function createdOf(tx: Reading, proposal: string): Promise<ProposalResult | null> {
     const ids = proposedRows(proposal)
-    const there = await tx.getAll<{ id: string }>(
-      'SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+    const there = await tx.getAll<{ id: string; parent_id: string | null }>(
+      'SELECT id, parent_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
       [JSON.stringify(ids)],
     )
     const known = new Set(there.map(({ id }) => id))
+    if (there.some(({ parent_id: parent }) => parent !== null))
+      return edits.addedOf(
+        tx,
+        ids.filter((id) => known.has(id)),
+      )
     const tasks: CreatedTask[] = []
     for (const id of ids) {
       const task = known.has(id) ? await readCreated(tx, id) : null
       if (task) tasks.push(task.created)
     }
-    return tasks
+    return tasks.length > 0 ? { status: 'applied', tasks } : null
   }
   async function stateOf(
     tx: Reading,
@@ -174,9 +187,8 @@ export function openProposals({
   ): Promise<ProposalState> {
     const own = await stored(tx, proposal)
     if (heard === null && !own?.version) {
-      const tasks = await createdOf(tx, proposal)
-      if (tasks.length > 0)
-        return { result: { status: 'applied', tasks }, version: 0, isTold: false }
+      const result = await createdOf(tx, proposal)
+      if (result) return { result, version: 0, isTold: false }
     }
     if (own && (!own.isTold || heard === null)) return own
     return { result: heard, version: own?.version ?? 0, isTold: true }
@@ -198,14 +210,19 @@ export function openProposals({
       ...[proposal, shown && JSON.stringify(shown)],
     ])
   }
-  /** What the card of a tool or of the settings shows here; null without it. */
-  async function shownOf<Kind extends keyof ToolChanges>(
+  async function keepShown(tx: Transaction, proposal: string, shown: ProposedChange) {
+    await tx.execute('UPDATE proposals SET shown = ? WHERE id = ?', [
+      ...[JSON.stringify(shown), proposal],
+    ])
+  }
+  /** What the card of any change but new tasks shows here; null without it. */
+  async function shownOf<Kind extends keyof ShownChanges>(
     tx: Pick<Transaction, 'getOptional'>,
     proposal: string,
     kind: Kind,
   ) {
     const shown = JSON.parse((await rowOf(tx, proposal))?.shown ?? 'null') as ProposedChange | null
-    return shown?.kind === kind ? (shown as ToolChanges[Kind]) : null
+    return shown?.kind === kind ? (shown as ShownChanges[Kind]) : null
   }
 
   async function create(tx: Transaction, proposal: string, { tasks }: AcceptedTasks) {
@@ -222,10 +239,9 @@ export function openProposals({
     return created
   }
 
-  const tools = openProposedTools(
-    { read, stored, shownOf, decide, keepRow },
-    { ...toolPorts, theme },
-  )
+  const decisions = { read, stored, shownOf, decide, keepRow, keepShown }
+  const tools = openProposedTools(decisions, { ...toolPorts, theme })
+  const edits = openProposedEdits(decisions, { ...editPorts, now, readChoices, removeTask })
 
   return {
     /** Ends what a crash has left half done; the space does it as it opens. */
@@ -237,7 +253,9 @@ export function openProposals({
         const checked =
           change.kind === 'create'
             ? { shown: null, problems: changeProblems(change, await readChoices(tx)) }
-            : await tools.check(tx, change)
+            : isOfTools(change)
+              ? await tools.check(tx, change)
+              : await edits.check(tx, change)
         if (checked.problems.length === 0) await keepRow(tx, proposal, checked.shown)
         return checked.problems
       })
@@ -245,7 +263,11 @@ export function openProposals({
     async showChange(proposal, change, { result }) {
       if (change.kind === 'create') return readChange(change)
       await opened()
-      return write((tx) => tools.show(tx, proposal, change, result))
+      return write((tx) =>
+        isOfTools(change)
+          ? tools.show(tx, proposal, change, result)
+          : edits.show(tx, proposal, change, result),
+      )
     },
     async readProposal(proposal, heard) {
       await opened()
@@ -253,7 +275,8 @@ export function openProposals({
     },
     async applyProposal(proposal, change) {
       await opened()
-      if (change.kind !== 'create') return tools.apply[change.kind](proposal)
+      if (isOfTools(change)) return tools.apply[change.kind](proposal)
+      if (change.kind !== 'create') return edits.apply(proposal, change)
       return write(async (tx): Promise<ProposalAnswer> => {
         const own = await stored(tx, proposal)
         if (own?.result) return { state: own }
@@ -277,8 +300,13 @@ export function openProposals({
     async undoProposal(proposal, heard) {
       await opened()
       const { result } = await read((tx) => stateOf(tx, proposal, heard))
-      if (result?.status === 'applied' && 'timer' in result) return tools.undo.timer(proposal)
-      if (result?.status === 'applied' && 'settings' in result) return tools.undo.settings(proposal)
+      if (result?.status === 'applied') {
+        if ('timer' in result) return tools.undo.timer(proposal)
+        if ('settings' in result) return tools.undo.settings(proposal)
+        for (const kind of ['changed', 'deleted', 'added'] as const)
+          if (kind in result)
+            return edits.undo[kind](proposal, (tx) => stateOf(tx, proposal, heard))
+      }
       return write(async (tx): Promise<ProposalAnswer> => {
         const state = await stateOf(tx, proposal, heard)
         if (state.result?.status !== 'applied' || !('tasks' in state.result)) return { state }
