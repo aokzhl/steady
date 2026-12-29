@@ -351,7 +351,21 @@ try {
   await whileLocked(guestFile, async () => {
     await newTitle().fill('Не сохранится')
     await expect(alert()).toHaveText('Не сохранено')
+    // The page hangs for a while: the system asks in its place, until it can ask by itself.
+    await page.evaluate(
+      () =>
+        void setTimeout(() => {
+          const until = Date.now() + 7000
+          while (Date.now() < until);
+        }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 200))
     app.quit()
+    await expect
+      .poll(() => app.log.some((line) => line.includes('Steady asks in place of its page')), {
+        timeout: 15_000,
+      })
+      .toBe(true)
     await clickToQuit(page.getByRole('dialog').getByRole('button', { name: 'Не сохранять' }))
     await app.quitted
   })

@@ -188,10 +188,35 @@ const life = createWindowLife({
   window: () => mainWindow,
   start: startWindow,
   askPage: () => mainWindow?.webContents.send(leaveRequestedChannel),
+  pageAnswers: async () => mainWindow?.webContents.executeJavaScript('0'),
+  askUser: askWithoutPage,
   isUnsaved: () => unsavedInput && mainWindow !== null,
   quit: () => app.quit(),
   background,
 })
+
+/** Asks what the page cannot, for it hangs: whether to quit without what was typed. */
+async function askWithoutPage(signal: AbortSignal) {
+  if (!mainWindow) return true
+  if (background) {
+    console.error('Steady asks in place of its page')
+    // On a Mac it would stand over the apps the developer works in.
+    if (process.platform === 'darwin')
+      return new Promise<boolean>((resolve) =>
+        signal.addEventListener('abort', () => resolve(false)),
+      )
+  }
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    message: 'Ввод не сохранён. Закрыть Steady?',
+    detail: 'Окно не отвечает, поэтому последние изменения сохранить не удалось.',
+    buttons: ['Остаться', 'Не сохранять'],
+    defaultId: 0,
+    cancelId: 0,
+    signal,
+  })
+  return response === 1
+}
 
 // --background of the design tokens in the system appearance, shown before the page paints.
 // Keep in step with design/steady-focus/shadcn-prototype/src/design-tokens.json.
@@ -863,7 +888,7 @@ function startApplication() {
   // Something could not be saved: the window has to be there to ask, and nothing shows it before.
   ipcMain.handle(leaveAskedChannel, (event) => {
     assertTrustedSender(event)
-    life.show()
+    life.questionShown()
   })
   ipcMain.handle(answerLeaveChannel, (event, leave: unknown) => {
     assertTrustedSender(event)
