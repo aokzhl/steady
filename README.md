@@ -74,6 +74,11 @@ mise run assistant:try
 | --- | --- | --- |
 | `ASSISTANT_CHAT_MODEL` | подставная модель | Модель чата, её id в [OpenRouter](https://openrouter.ai/models). `assistant:try` берёт временную `anthropic/claude-haiku-5.5`, выбор – #342 |
 | `ASSISTANT_OPENROUTER_API_KEY` | – | Ключ, обязателен вместе с моделью |
+| `ASSISTANT_EMBEDDING_MODEL` | `cohere/embed-5-fast` | Модель векторов для поиска по заметкам; без модели чата – подставная. После смены индекс собирается заново |
+| `ASSISTANT_MAX_EMBEDDING_PRICE_USD` | `0.2` | Самая высокая цена векторов за миллион токенов |
+| `ASSISTANT_INTERNAL_SECRET`, `FOCUS_ASSISTANT_SECRET` | – | Один секрет в двух сервисах: с ним Focus передаёт тексты задач. Без него поиск по заметкам пуст |
+| `ASSISTANT_INTERNAL_ADDRESS` | `0.0.0.0:8001` | Где Ассистент ждёт Focus. Этот порт нельзя публиковать |
+| `FOCUS_ASSISTANT_URL` | – | Адрес этого порта для Focus: `http://assistant:8001` |
 | `ASSISTANT_DAILY_MESSAGES` | `50` | Сообщений в день на человека |
 | `ASSISTANT_MONTHLY_BUDGET_USD` | `20` | Долларов в месяц на весь сервис |
 | `ASSISTANT_MAX_INPUT_PRICE_USD`, `ASSISTANT_MAX_OUTPUT_PRICE_USD` | `1`, `5` | Самая высокая цена провайдера за миллион токенов запроса и ответа |

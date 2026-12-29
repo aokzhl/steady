@@ -1007,6 +1007,48 @@ test('what a question needs is read at once, and the card ends the answer', asyn
   })
 })
 
+test('a search of the service goes on within the reply, and its notes are read ones', async () => {
+  const service = createService()
+  readsTasks(service)
+  const found = [{ task: 'found', title: 'Документы' }]
+  service.functions.readings.set('search_notes', () => ({
+    ...{ kind: 'answered', result: null, notes: found },
+  }))
+  const shows = { kind: 'notes' as const, notes: [{ task: 'found', words: 'полис ОСАГО' }] }
+  service.functions.readings.set('show_notes', ({ call }) => ({
+    ...{ kind: 'answered', result: { call, output: { status: 'shown' } }, shows, isLast: true },
+  }))
+  const { store } = createChat(service)
+  await store.open()
+  store.send(recording('notes').asked)
+  service.play('notes', 1, 5)
+  await settled()
+  expect(store.calling?.name).toBe('search_notes')
+  service.play('notes', 6)
+  await settled()
+  const { answer } = store.turns[0]!
+  expect(store.notesReadFor(answer!.id)).toEqual(found)
+  expect(store.shown(answer!.id, 'call-2')).toEqual(shows)
+  expect([service.connections.length, store.isReady]).toEqual([1, true])
+  // The service has its own result: only the card is told of.
+  store.send('Спасибо')
+  expect(service.last().asked!.results).toEqual([{ call: 'call-2', output: { status: 'shown' } }])
+})
+
+test('a reply that broke off after a search of the service is asked for by its message again', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  const { asked } = recording('notes-interrupted')
+  store.send(asked)
+  service.play('notes-interrupted', 1)
+  await settled()
+  expect(store.turns[0]!.ending).toBe('interrupted')
+  const { message } = service.last().asked!
+  store.retry()
+  expect(service.last().asked).toEqual({ id: expect.any(String), message })
+})
+
 test('a card without a word before it goes on, and so does one that failed', async () => {
   const service = createService()
   readsTasks(service)

@@ -1,5 +1,5 @@
 // The answers of the Assistant from the data of the account in the packaged app (#337): what it sees of the screen, a
-// card of tasks that opens them, the time of «Отчёт», a question with choices and a screen it opens. The service is
+// card of tasks that opens them, the notes it quotes (#341), the time of «Отчёт», a question with choices and a screen it opens. The service is
 // a stub that replays the streams recorded by the tests of the real one; the app itself carries the functions out.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -136,6 +136,44 @@ async function verifyTasks(seenTask) {
   await expect(found.getByRole('button', { name: letter })).toContainText('Выполнено сегодня')
 }
 
+/** The service searches by itself; the card quotes the note of this Mac, and a row opens its task. */
+async function verifyNotes() {
+  const title = 'Записать идеи для следующей недели'
+  const task = await page.evaluate(async (title) => {
+    const { scope } = await window.steady.getAccountContext()
+    const { taskId } = await window.steady.createTask(scope, { title, day: null })
+    const note = 'Купить стикеры\n**Проверить** полис ОСАГО: заканчивается 12 декабря.'
+    await window.steady.setTaskNote(scope, taskId, note)
+    return taskId
+  }, title)
+  service.meansTask(task)
+  const before = service.asked.length
+  await ask('Где я писал про страховку машины?', 'notes')
+  const notes = card('Найденные заметки')
+  await expect(replies().last()).toHaveText('Про страховку есть одна заметка.')
+  service.writeOn()
+  await expect(replies().last()).toHaveText(
+    'Про страховку есть одна заметка. Полис ОСАГО заканчивается 12 декабря.',
+  )
+  const row = notes.getByRole('button')
+  await expect(row).toHaveText(
+    `Проверить полис ОСАГО: заканчивается 12 декабря.Заметка задачи «${title}»`,
+  )
+  await expect(notes.locator('mark')).toHaveText('полис ОСАГО')
+  // One reply: the service has asked nothing of this Mac.
+  await expect(field()).toBeEnabled()
+  expect(service.asked).toHaveLength(before + 1)
+  await row.click()
+  await expect(details().getByRole('textbox', { name: 'Название' })).toHaveValue(title)
+  // The card quotes the note as it is now.
+  await page.evaluate(async (task) => {
+    const { scope } = await window.steady.getAccountContext()
+    await window.steady.setTaskNote(scope, task, 'Полис ОСАГО продлён')
+  }, task)
+  await details().getByRole('button', { name: 'Ассистент', exact: true }).click()
+  await expect(row).toContainText('Полис ОСАГО продлён')
+}
+
 async function verifyReport() {
   await ask('На что ушло время фокуса за неделю?', 'report', 'reported')
   await expect(replies().last()).toHaveText('Больше всего времени забрал лендинг.')
@@ -189,7 +227,7 @@ async function verifyRestart(env) {
   await expect(card('Новые задачи').getByRole('button', { name: 'Добавить' })).toBeEnabled()
   await expect(rail('Задачи')).toHaveAttribute('aria-current', 'page')
   await page.setViewportSize({ width: 520, height: 700 })
-  for (const each of [card('Не закрыто'), card(/^Фокус, /)])
+  for (const each of [card('Не закрыто'), card('Найденные заметки'), card(/^Фокус, /)])
     expect(await fitsWidth(each)).toBe(true)
 }
 
@@ -215,11 +253,12 @@ try {
   await open(env)
   await openAssistant()
   await verifyTasks(await verifySeen(ids))
+  await verifyNotes()
   await verifyReport()
   await verifyChoice()
   await verifyRestart(env)
   console.log(
-    'Packaged fixture verified the answers of the Assistant: what it sees, tasks that open, the time of «Отчёт», a question with choices, a screen and a restart.',
+    'Packaged fixture verified the answers of the Assistant: what it sees, tasks that open, a quoted note, the time of «Отчёт», a question with choices, a screen and a restart.',
   )
 } finally {
   await app?.close()

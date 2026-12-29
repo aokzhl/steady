@@ -13,8 +13,7 @@ from assistant.openrouter import OpenRouterEmbedder, openrouter_model
 from assistant.scripted_model import scripted_model
 
 EMBEDDING_MODEL = "cohere/embed-5-fast"
-"""Found the right one of fifty Russian notes for every one of 78 questions among the first five, and in a third of
-the time of the next best."""
+"""The right one of some fifty Russian notes was among its first five for each of 78 questions (ADR-0016)."""
 
 
 @dataclass(frozen=True)

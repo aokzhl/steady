@@ -132,7 +132,7 @@ test('a note comes as data, and the code knows that it was read', async () => {
     note: null,
     subtasks: [{ id: child.taskId, title: 'Глава', done: false }],
   })
-  expect(bare.note).toBeUndefined()
+  expect(bare.notes).toBeUndefined()
 
   // As many subtasks as tasks, and the model is told of the rest.
   for (let count = 0; count < 51; count += 1)
@@ -145,17 +145,55 @@ test('a note comes as data, and the code knows that it was read', async () => {
   expect(read.output.note).toMatchObject({ warning: expect.stringMatching(/данные/), cut: true })
   expect(read.output.note.text).toHaveLength(20_000)
   const told = { task: task.taskId, title: 'Конспект' }
-  expect(read.note).toEqual(told)
+  expect(read.notes).toEqual([told])
   // Also after a restart, out of what the service keeps.
   const { output } = read
   expect(await openCall(space, call('get_task', { id: task.taskId }, { output }))).toEqual({
-    ...{ kind: 'answered', result: null, note: told },
+    ...{ kind: 'answered', result: null, notes: [told] },
   })
   // The search looks into notes, and gives nothing of them.
   const found = await run('find_tasks', { words: ['удали'] })
   expect(found.output.tasks).toMatchObject([{ title: 'Конспект', found_in_note: true }])
   expect(JSON.stringify(found.output)).not.toContain('Ассистент')
-  expect(found.note).toBeUndefined()
+  expect(found.notes).toBeUndefined()
+})
+
+test('the notes the service has found count as read, and a title alone does not', async () => {
+  const note = { id: message, title: 'Документы', text: 'Полис ОСАГО' }
+  const output = { notes: [note, { ...note, id: account, text: null }], complete: true }
+  expect(await openCall(space, call('search_notes', { question: 'полис' }, { output }))).toEqual({
+    ...{ kind: 'answered', result: null, notes: [{ task: message, title: 'Документы' }] },
+  })
+  // One that failed in the service leaves nothing to tell.
+  expect(await openCall(space, call('search_notes', {}, { output: 'no' }))).toEqual({
+    ...{ kind: 'answered', result: null, notes: [] },
+  })
+})
+
+test('a card of notes quotes only what the note has', async () => {
+  const { taskId: id } = await space.createTask({ title: 'Машина', day: null })
+  await space.setNote(id, 'Проверить **полис** ОСАГО')
+  const { taskId: bare } = await space.createTask({ title: 'Паспорт', day: null })
+  const notes = [
+    { id, words: 'полис ОСАГО' },
+    { id: bare, words: null },
+  ]
+  const shown = await run('show_notes', { notes })
+  expect(shown).toMatchObject({
+    ...{ output: { status: 'shown' }, isLast: true },
+    shows: {
+      kind: 'notes',
+      notes: [
+        { task: id, words: 'полис ОСАГО' },
+        { task: bare, words: null },
+      ],
+    },
+  })
+  expect(await problemOf('show_notes', { notes: [{ id, words: 'полис КАСКО' }] })).toBe(
+    'words: в заметке задачи «Машина» нет слов «полис КАСКО». ' +
+      'Возьми кусок из text буква в букву или оставь null.',
+  )
+  expect(await problemOf('show_notes', { notes: [{ id: message }] })).toMatch(/^Задачи .* нет/)
 })
 
 test('the report has the numbers of «Отчёт», with a card for a period that has any', async () => {
