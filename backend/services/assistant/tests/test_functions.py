@@ -27,6 +27,7 @@ def test_the_model_gets_the_functions_of_the_client(serve):
     assert {each.name for each in script.functions} == {
         *("find_tasks", "get_task", "get_report", "show_tasks"),
         *("ask_choice", "open_screen", "propose_create"),
+        *("propose_changes", "propose_subtasks", "propose_delete"),
         *("propose_timer", "propose_settings"),
     }
     [create] = [each for each in script.functions if each.name == "propose_create"]

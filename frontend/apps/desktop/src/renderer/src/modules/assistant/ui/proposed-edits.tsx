@@ -72,7 +72,8 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
           {edited ? (
             <PlannedDay edited={edited} item={item} isOpen={isOpen} />
           ) : (
-            <DayOf task={task} />
+            // A repeat goes whole, whatever day of it comes next.
+            !before?.repeat && <DayOf task={task} />
           )}
           <RepeatOf repeat={before?.repeat ?? null} />
           {before && edited?.edit.project === undefined && (
@@ -82,6 +83,9 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
           )}
         </div>
         {edited && <OtherValues edited={edited} />}
+        {!edited && before?.repeat && (
+          <p className="assistant-row-meta">Удалятся все дни повтора</p>
+        )}
         {isLeft && problem !== null && (
           <p className="assistant-row-problem">
             <CircleAlert aria-hidden />
@@ -196,12 +200,17 @@ export const ProposedSteps = observer(function ProposedSteps({
           onCheckedChange={(on) => change({ isChosen: on === true })}
         />
         <div className="assistant-row-body">
-          <input
+          {/* A step may be longer than the card is wide. */}
+          <textarea
             className="assistant-row-title"
             aria-label="Название"
+            rows={1}
             maxLength={500}
             value={title}
-            onChange={(event) => change({ title: event.target.value })}
+            onChange={(event) => change({ title: event.target.value.replace(/\s*\n\s*/g, ' ') })}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault()
+            }}
           />
         </div>
       </li>

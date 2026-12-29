@@ -3209,17 +3209,21 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-input.assistant-row-title {
+:is(input, textarea).assistant-row-title {
   width: 100%;
   margin: -2px -5px;
   padding: 1px 5px;
   border-radius: 5px;
   background: transparent;
 }
-input.assistant-row-title:hover {
+textarea.assistant-row-title {
+  resize: none;
+  field-sizing: content;
+}
+:is(input, textarea).assistant-row-title:hover {
   background: var(--secondary);
 }
-input.assistant-row-title:focus-visible {
+:is(input, textarea).assistant-row-title:focus-visible {
   outline: 1px solid var(--ring);
   background: var(--secondary);
 }
