@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { CircleUserRound, Monitor, Moon, Sun, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -44,11 +44,13 @@ export type SettingsProps = {
   signIn: () => void;
   signOut: () => void;
   onClose: () => void;
+  // PROTOTYPE: the section of «Ассистент» (#332); the approved mockup has none.
+  assistant?: (close: () => void) => ReactNode;
 };
 
 // The Mac dialog keeps the layout of the account dialog (#125, #189): its width, the actions on the
 // right with the main one last. The name and the theme apply on «Сохранить».
-export function SettingsDialog({ account, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, onClose }: SettingsProps) {
+export function SettingsDialog({ account, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, onClose, assistant }: SettingsProps) {
   const [name, setName] = useState(profileName);
   const [choice, setChoice] = useState<Theme>(theme);
   const [pomodoro, setPomodoro] = useState(false);
@@ -94,6 +96,12 @@ export function SettingsDialog({ account, profileName, setProfileName, theme, se
                 <Button type="button" variant="outline" size="sm" onClick={() => setPomodoro(true)}>Параметры помодоро…</Button>
               </div>
             </section>
+            {assistant && (
+              <section aria-labelledby={`${formId}-assistant`}>
+                <h3 id={`${formId}-assistant`}>Ассистент</h3>
+                {assistant(onClose)}
+              </section>
+            )}
             <section aria-labelledby={`${formId}-account`}>
               <h3 id={`${formId}-account`}>Аккаунт</h3>
               {account ? (
