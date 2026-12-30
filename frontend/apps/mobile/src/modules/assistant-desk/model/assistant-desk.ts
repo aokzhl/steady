@@ -1,7 +1,8 @@
 import type { AskedScreen, Seen } from '@steady/stores/assistant-api'
+import { isSessionOf } from '@steady/task-sync/time-session'
 import type { AssistantDesk } from '@/modules/assistant'
 import type { SettingsPlace } from '@/modules/settings'
-import { ScreenTasks, seenTask, type OpenSpace } from '@/modules/tasks'
+import { askToStop, ScreenTasks, seenTask, type OpenSpace } from '@/modules/tasks'
 
 type OpenDeskProps = {
   space: OpenSpace
@@ -46,6 +47,12 @@ export class OpenDesk implements AssistantDesk {
     }
     if (this.tasks.sheet) this.leaveTask(goOn)
     else goOn()
+  }
+  readonly stopsSession: AssistantDesk['stopsSession'] = async (tasks) => {
+    const session = this.props.space.stores.focus.session?.data ?? null
+    const own = tasks.find(({ taskId }) => isSessionOf(session, taskId))
+    if (!session || !own) return false
+    return (await askToStop(session, own)) || null
   }
   get notice() {
     return this.props.space.notice

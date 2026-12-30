@@ -1,4 +1,4 @@
-import type { CatalogAction, ProposedChange, TimerAction } from '@steady/task-sync'
+import type { CatalogAction, ProposedChange, TaskValues, TimerAction } from '@steady/task-sync'
 import { isMove, isOfTools } from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
 import type { ReadNote } from './assistant-api.ts'
@@ -77,6 +77,21 @@ export function cardAside(change: ProposedChange): string | null {
   if (onlyAction(change) === 'archive_project') return 'Можно вернуть из архива'
   return change.kind === 'timer' && change.action === 'stop' ? 'Время сохранится в отчёте' : null
 }
+
+/** What goes with a task that is deleted; null for nothing. */
+export function goesTooWords({
+  repeat,
+  subtasks,
+}: Pick<TaskValues, 'repeat' | 'subtasks'>): string | null {
+  const words = [
+    ...(repeat ? ['все дни повтора'] : []),
+    ...(subtasks.length > 0 ? [`подзадачи: ${subtasks.length}`] : []),
+  ]
+  return words.length > 0 ? `Удалятся и ${words.join(', ')}` : null
+}
+
+/** Under a change of one day of a series that all of them share. */
+export const ofAllDays = 'Изменится у всех дней повтора'
 
 /** Why the card as a whole cannot be applied; null when it can. */
 export function cardProblem(change: ProposedChange): string | null {

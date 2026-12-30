@@ -3,12 +3,8 @@ import type { ProposedTask, TaskSchedule } from '@steady/task-sync'
 import { proposedDayLabel, readChange } from '@steady/task-sync/proposal'
 import { formatPlannedTime, parsePlannedTime } from '@steady/task-sync/task-row'
 import { observer } from 'mobx-react-lite'
-import { useState } from 'react'
-import { Keyboard } from 'react-native'
 import { ProjectPick } from '@/modules/projects'
 import { useProjects, useSpace } from '@/modules/space'
-import { ScheduleSheet } from '@/modules/task-schedule'
-import { ValuePick } from '@/shared/ui/value-pick'
 import {
   CardRow,
   RowLabels,
@@ -21,6 +17,7 @@ import {
   TypedTitle,
 } from './card-row'
 import { ChangeCard, type ProposalCardProps } from './change-card'
+import { DayPick } from './day-pick'
 
 /** «Новые задачи»: to correct while they wait, then what was created, or what was not. */
 export const NewTasksCard = (props: ProposalCardProps) => (
@@ -91,33 +88,16 @@ function scheduled(task: ProposedTask, { day, plannedTime, repeat = null }: Task
 /** The day and the time of a proposed task, which open «Расписание» with its repeat. */
 const SchedulePick = observer(function SchedulePick({ item }: { item: ProposedItem }) {
   const { today } = useSpace()
-  const [isOpen, setOpen] = useState(false)
   const { value, change } = item
   const { day, time, repeat } = value
-  const text = proposedDayLabel(value, today)
   return (
-    <>
-      <ValuePick
-        text={text}
-        accessibilityLabel={`День: ${text}`}
-        accessibilityHint="Открывает расписание"
-        testID="schedule-pick"
-        onPress={() => {
-          Keyboard.dismiss()
-          setOpen(true)
-        }}
-      />
-      {isOpen && (
-        <ScheduleSheet
-          schedule={{ day, plannedTime: time === null ? null : parsePlannedTime(time), repeat }}
-          today={today}
-          save={async (schedule) => {
-            change(scheduled(value, schedule))
-            return null
-          }}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
+    <DayPick
+      text={proposedDayLabel(value, today)}
+      schedule={{ day, plannedTime: time === null ? null : parsePlannedTime(time), repeat }}
+      save={async (schedule) => {
+        change(scheduled(value, schedule))
+        return null
+      }}
+    />
   )
 })

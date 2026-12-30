@@ -22,6 +22,13 @@ export type AssistantDesk = {
   leaveTask: (left: (task: () => Seen | null) => void) => void
   /** Opens the screen in the place of the chat, which `leave` closes, and of all the details. */
   openScreen: (screen: AskedScreen, leave: () => void) => void
+  /**
+   * Asks to stop the session of a time tool that is of one of the tasks, by their ids, before they are deleted: whether
+   * there is one to stop, null when the user leaves everything as it is.
+   */
+  stopsSession: (
+    tasks: readonly { taskId: string; isSubtask: boolean }[],
+  ) => Promise<boolean | null>
   /** What the commands on the tasks have done. */
   readonly notice: NoticeStore
 }

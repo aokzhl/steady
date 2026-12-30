@@ -1,7 +1,13 @@
 import { Fragment } from 'react'
 import { CircleAlert } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { CardStatus, Proposal, ProposedTaskItem } from '@steady/stores/assistant'
+import {
+  goesTooWords,
+  ofAllDays,
+  type CardStatus,
+  type Proposal,
+  type ProposedTaskItem,
+} from '@steady/stores/assistant'
 import { projectLabel } from '@steady/task-sync/project'
 import {
   editedValues,
@@ -98,12 +104,9 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
 })
 
 /** What a deletion takes along. */
-const GoesToo = ({ repeat, subtasks }: Pick<TaskValues, 'repeat' | 'subtasks'>) => {
-  const words = [
-    ...(repeat ? ['все дни повтора'] : []),
-    ...(subtasks.length > 0 ? [`подзадачи: ${subtasks.length}`] : []),
-  ]
-  return words.length > 0 && <p className="assistant-row-meta">Удалятся и {words.join(', ')}</p>
+const GoesToo = (values: Pick<TaskValues, 'repeat' | 'subtasks'>) => {
+  const words = goesTooWords(values)
+  return words !== null && <p className="assistant-row-meta">{words}</p>
 }
 
 const DayOf = observer(function DayOf({ task }: Pick<ProposedTaskItem, 'task'>) {
@@ -165,7 +168,7 @@ const OtherValues = observer(function OtherValues({ edited }: { edited: EditedTa
           ))}
         </dl>
       )}
-      {isOfSeries(edited) && <p className="assistant-row-meta">Изменится у всех дней повтора</p>}
+      {isOfSeries(edited) && <p className="assistant-row-meta">{ofAllDays}</p>}
     </>
   )
 })

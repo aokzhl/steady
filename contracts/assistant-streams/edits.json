@@ -1,0 +1,135 @@
+{
+  "asked": "Лекция важная: завтра в 10, проект «Студия», название «Лекция о сетках», в заметке только «Взять наушники»",
+  "after": null,
+  "waits_after": null,
+  "events": [
+    {
+      "type": "start",
+      "messageId": "{reply}"
+    },
+    {
+      "type": "start-step"
+    },
+    {
+      "type": "text-start",
+      "id": "id-2"
+    },
+    {
+      "type": "text-delta",
+      "delta": "Вот что изменится.",
+      "id": "id-2"
+    },
+    {
+      "type": "text-end",
+      "id": "id-2"
+    },
+    {
+      "type": "tool-input-start",
+      "toolCallId": "call-1",
+      "toolName": "propose_changes"
+    },
+    {
+      "type": "tool-input-delta",
+      "toolCallId": "call-1",
+      "inputTextDelta": "{\"changes\": [{\n  \"ids\": [\"{task}\"], \"title\": \"Лекция о сетках\", \"day\": \"{tomorrow}\", \"time\": \"10:00\", \"project\": \"{project}\",\n  \"priority\": \"high\", \"add_labels\": [\"{label}\"], \"note\": \"Взять наушники\"\n}]}"
+    },
+    {
+      "type": "tool-input-available",
+      "toolCallId": "call-1",
+      "toolName": "propose_changes",
+      "input": {
+        "changes": [
+          {
+            "ids": [
+              "{task}"
+            ],
+            "title": "Лекция о сетках",
+            "day": "{tomorrow}",
+            "time": "10:00",
+            "project": "{project}",
+            "priority": "high",
+            "add_labels": [
+              "{label}"
+            ],
+            "note": "Взять наушники"
+          }
+        ]
+      }
+    },
+    {
+      "type": "message-metadata",
+      "messageMetadata": {
+        "pydantic_ai": {
+          "timestamp": "2026-12-29T12:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "finish-step"
+    },
+    {
+      "type": "finish"
+    },
+    "[DONE]"
+  ],
+  "chat": {
+    "id": "{chat}",
+    "messages": [
+      {
+        "id": "message",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "Лекция важная: завтра в 10, проект «Студия», название «Лекция о сетках», в заметке только «Взять наушники»",
+            "state": "done"
+          }
+        ]
+      },
+      {
+        "id": "{reply}",
+        "role": "assistant",
+        "metadata": {
+          "pydantic_ai": {
+            "timestamp": "2026-12-29T12:00:00Z"
+          }
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Вот что изменится.",
+            "state": "done"
+          },
+          {
+            "type": "tool-propose_changes",
+            "toolCallId": "call-1",
+            "state": "input-available",
+            "input": {
+              "changes": [
+                {
+                  "ids": [
+                    "{task}"
+                  ],
+                  "title": "Лекция о сетках",
+                  "day": "{tomorrow}",
+                  "time": "10:00",
+                  "project": "{project}",
+                  "priority": "high",
+                  "add_labels": [
+                    "{label}"
+                  ],
+                  "note": "Взять наушники"
+                }
+              ]
+            },
+            "providerExecuted": false
+          }
+        ]
+      }
+    ],
+    "last_reply": {
+      "id": "{reply}",
+      "status": "completed"
+    }
+  }
+}

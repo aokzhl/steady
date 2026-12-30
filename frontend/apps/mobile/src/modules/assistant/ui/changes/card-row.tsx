@@ -1,8 +1,9 @@
 import { projectLabel } from '@steady/task-sync/project'
 import { repeatWords } from '@steady/task-sync/proposal'
 import type { Repeat } from '@steady/task-sync'
+import ArrowRight from 'lucide-react-native/icons/arrow-right'
 import { observer } from 'mobx-react-lite'
-import { useState, type PropsWithChildren } from 'react'
+import { useState, type PropsWithChildren, type ReactNode } from 'react'
 import { Platform, Text, useWindowDimensions, View } from 'react-native'
 import { LabelBadge } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
@@ -33,10 +34,12 @@ type CardRowProps = PropsWithChildren<{
     disabled?: boolean
     onChange: (isChosen: boolean) => void
   } | null
+  /** Its title is all there is in it. */
+  isLine?: boolean
 }>
 
 /** One part of a change, with a checkbox while the user decides about it. */
-export const CardRow = ({ chosen = null, children }: CardRowProps) => {
+export const CardRow = ({ chosen = null, isLine = false, children }: CardRowProps) => {
   // Beside the first line of the title, however large.
   const besideTitle = Math.max(0, (said.lineHeight * (useWindowDimensions().fontScale - 1)) / 2)
   const isOff = chosen !== null && (!chosen.isChosen || chosen.disabled === true)
@@ -48,7 +51,8 @@ export const CardRow = ({ chosen = null, children }: CardRowProps) => {
         alignItems: 'flex-start',
         gap: besideCheckbox,
         paddingTop: chosen ? 2 : 0,
-        paddingBottom: 11,
+        // The checkbox has room of its own under the title.
+        paddingBottom: isLine && chosen ? 2 : 11,
         paddingHorizontal: cardPadding,
       }}
     >
@@ -70,7 +74,7 @@ export const CardRow = ({ chosen = null, children }: CardRowProps) => {
 }
 
 /** The title of a row that is only read. */
-export const RowTitle = ({ children }: { children: string }) => (
+export const RowTitle = ({ children }: PropsWithChildren) => (
   <Text style={{ ...titleStyle, paddingTop: titleRoom, color: useColors().foreground }}>
     {children}
   </Text>
@@ -149,15 +153,38 @@ export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked
   </View>
 )
 
-/** A value in the line under a title that is only read. */
-export const RowValue = ({ children }: { children: string }) => (
+/** A value in the line under a title that is only read; struck out, it `goes`. */
+export const RowValue = ({ goes = false, children }: { goes?: boolean; children: string }) => (
   <Text
     // Larger than this «понедельникам» would break inside the word.
     maxFontSizeMultiplier={largestValue}
-    style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
+    style={{
+      ...told,
+      flexShrink: 1,
+      color: useColors()['muted-foreground'],
+      textDecorationLine: goes ? 'line-through' : 'none',
+    }}
   >
     {children}
   </Text>
+)
+
+/** «Было → стало»; what comes goes to the next line when there is no room. */
+export const Turned = ({ was, now }: { was: string; now: ReactNode }) => (
+  <View
+    style={{
+      flexShrink: 1,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      columnGap: 11,
+      rowGap: 3,
+    }}
+  >
+    <RowValue goes>{was}</RowValue>
+    <ArrowRight size={13} color={useColors()['muted-foreground']} />
+    {now}
+  </View>
 )
 
 const Marked = ({ children }: PropsWithChildren) => (

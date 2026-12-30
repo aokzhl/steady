@@ -17,7 +17,7 @@ import type { SubtaskKeeper } from '@steady/task-sync/subtask-keeper'
 import { asListItem, isArchived, isDeleted } from '@steady/task-sync/task-list'
 import { moveOf } from '@steady/task-sync/task-schedule'
 import { titleProblem } from '@steady/task-sync/task-title'
-import { isSessionOf, sessionTitle } from '@steady/task-sync/time-session'
+import { isSessionOf } from '@steady/task-sync/time-session'
 import {
   compareStructural,
   computed,
@@ -44,6 +44,7 @@ import type { NoticeStore } from '@/shared/lib/notice-store'
 import { assertDone } from '../../commons/model/assert-done'
 import type { RowCommands } from '../../commons/model/row-commands'
 import { TypedSubtask } from '../../commons/model/subtasks'
+import { askToStop } from './ask-to-stop'
 import { TitleEdit, titleWriteFailed, type TitledTask } from './title-edit'
 
 const notSaved = 'Не удалось сохранить задачу. Повторите попытку.'
@@ -487,7 +488,7 @@ export class TaskSheet {
   readonly askToDelete = (session: ActiveSession | null) => {
     if (!this.buttons.still()) return
     if (this.isRefused) this.askToDiscard()
-    else if (session && isSessionOf(session, this.taskId)) this.askToStop(sessionTitle(session))
+    else if (session && isSessionOf(session, this.taskId)) void this.stopAndDelete(session)
     else void this.moveToDeleted(false)
   }
   /**
@@ -506,21 +507,8 @@ export class TaskSheet {
     this.owner.close(this)
     this.space.tellDeleted({ taskId, parent })
   }
-  /** The session of the task, or of a subtask of it, stops with the task, so the user is asked first. */
-  private askToStop(title: string) {
-    SystemDialog.alert(
-      `Остановить сессию и удалить ${this.parent ? 'подзадачу' : 'задачу'}?`,
-      `Идёт сессия: ${title}. Учтённое время сохранится в истории фокуса.`,
-      [
-        { text: 'Отмена', style: 'cancel' },
-        {
-          text: 'Остановить и удалить',
-          style: 'destructive',
-          onPress: () => void this.moveToDeleted(true),
-        },
-      ],
-      { cancelable: true },
-    )
+  private async stopAndDelete(session: ActiveSession) {
+    if (await askToStop(session, { isSubtask: this.parent !== null })) void this.moveToDeleted(true)
   }
   /** A task only this device has cannot be brought back, so the user is asked first. */
   private askToDiscard() {
