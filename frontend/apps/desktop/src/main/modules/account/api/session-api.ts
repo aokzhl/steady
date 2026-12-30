@@ -1,7 +1,12 @@
 import createClient from 'openapi-fetch'
 
 import { exchangedToken, identity, taskChangeOutcomes, tokenPair } from './session-schemas'
-import { EmailNotConfirmed, type Credentials, type SessionApi } from '@steady/native-session'
+import {
+  EmailNotConfirmed,
+  httpsBase,
+  type Credentials,
+  type SessionApi,
+} from '@steady/native-session'
 import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
@@ -37,15 +42,6 @@ function codeOutcome(response: Response): CodeOutcome {
   if (response.status === 400) return 'wrongCode'
   if (response.status === 429) return 'tooManyAttempts'
   throw new Error('Не удалось проверить код.')
-}
-
-/** The address of a service that takes a token or a password. */
-export function httpsBase(value: string) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error('Для входа нужен HTTPS-адрес сервисов Steady.')
-  }
-  return url.href.replace(/\/$/, '')
 }
 
 export function createSessionApi(origins: { sso: string; focus: string }) {

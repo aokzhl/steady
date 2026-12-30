@@ -2,7 +2,7 @@ import type { components } from '@steady/native-session/assistant'
 import type { Seen } from '@steady/stores/assistant-api'
 import { localDay } from '@steady/task-sync/task-list'
 import { formatPlannedTime, minutesOfDay } from '@steady/task-sync/task-row'
-import type { FunctionSpace } from './functions'
+import type { FunctionSpace } from './functions.ts'
 
 export type ReplyContext = components['schemas']['ClientContext']
 

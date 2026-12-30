@@ -191,6 +191,11 @@ description = "Проверить общие MobX-модели и stores"
 dir = "frontend/packages/stores"
 run = ["pnpm typecheck", "pnpm test"]
 
+[tasks."assistant-client:check"]
+description = "Проверить функции Ассистента и связь с ним, общие для Mac и телефона"
+dir = "frontend/packages/assistant-client"
+run = ["pnpm typecheck", "pnpm test"]
+
 [tasks."sso:typecheck"]
 description = "Проверить типы сервиса sso"
 dir = "backend/services/sso"
@@ -217,7 +222,7 @@ depends = ["sso:typecheck", "focus:typecheck", "assistant:typecheck", "frontend:
 
 [tasks."check:clients"]
 description = "Проверить фронтенд без телефона и task-sync, пакеты и конфигурацию, как джоба code в CI"
-depends = ["frontend:lint", "desktop:check", "native-session:check", "stores:check", "ci:check"]
+depends = ["frontend:lint", "desktop:check", "native-session:check", "stores:check", "assistant-client:check", "ci:check"]
 
 [tasks."check:backend"]
 description = "Проверить сервисы и их контракты, как джоба backend в CI"

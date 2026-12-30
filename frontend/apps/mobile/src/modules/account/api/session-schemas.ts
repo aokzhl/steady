@@ -5,7 +5,8 @@ export const tokenPair = z.object({
   refresh_token: z.string().min(1),
 })
 export const account = z.object({ id: z.uuid(), email: z.string().min(1) })
-export const syncToken = z.object({
+/** A token of the device session for one other service: PowerSync or the Assistant. */
+export const exchangedToken = z.object({
   token: z.string().min(1),
   expires_in: z.number().int().positive(),
 })

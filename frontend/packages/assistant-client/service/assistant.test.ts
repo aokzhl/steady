@@ -1,7 +1,11 @@
 import type { ReplyUpdate } from '@steady/stores/assistant-api'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { createAssistant } from './assistant'
-import type { FunctionSpace } from './functions'
+import { createAssistant as create } from './assistant.ts'
+import type { FunctionSpace } from './functions.ts'
+
+/** Over the `fetch` that `createNetwork` puts in place of the real one. */
+const createAssistant = (props: Omit<Parameters<typeof create>[0], 'fetch'>) =>
+  create({ ...props, fetch: (request) => fetch(request) })
 
 const chat = 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10'
 const reply = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
