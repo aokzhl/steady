@@ -25,11 +25,11 @@ railway variable list --service assistant --json | jq 'with_entries(select(.key 
 **Сразу**, если что-то идёт не так. Модели больше ничего не уходит, задачи и синхронизация работают, а открытый заново чат говорит «Ассистент пока не отвечает». Чаты, согласия и список беты остаются.
 
 ```sh
-railway down --service assistant --yes        # выключить
-railway redeploy --service assistant --yes    # вернуть
+railway down --service assistant --yes                      # выключить
+railway redeploy --service assistant --from-source --yes    # вернуть, соберётся последний коммит main
 ```
 
-Слияние, которое меняет `backend/services/assistant` или сервис в `.railway/railway.ts`, запустит Ассистента снова.
+Без `--from-source` Railway откажет: удалённую выкладку он не повторяет. Слияние, которое меняет `backend/services/assistant` или сервис в `.railway/railway.ts`, запустит Ассистента снова.
 
 **Надолго** – убрать всех из беты, сервис при этом работает. Кнопка и ⌘J исчезают, в настройках – «Пока доступен только участникам беты». Поисковый индекс удаляется через несколько секунд, чаты остаются.
 
@@ -61,7 +61,7 @@ pbpaste | tr -d '[:space:]' | railway variable set ASSISTANT_OPENROUTER_API_KEY 
 
 Перезапустится только Ассистент. Проверьте командой выше, что переменная осталась скрытой, иначе скройте её снова: сервис → Variables → ⋮ → Seal. Когда чат ответит, удалите старый ключ в OpenRouter.
 
-**Модель.** Сначала [сравните](assistant.md#проверить-модель-или-указания), затем измените `ASSISTANT_CHAT_MODEL` и `ASSISTANT_FALLBACK_MODEL` в `.railway/railway.ts` через pull request: слияние перезапустит только Ассистента. Модели другого провайдера нужны ещё `ASSISTANT_CHAT_PROVIDERS` или `ASSISTANT_FALLBACK_PROVIDERS` там же, и новый получатель данных спросит согласие у всех заново. Приложения не обновляются.
+**Модель.** Сначала [сравните](assistant.md#проверить-модель-или-указания), затем измените `ASSISTANT_CHAT_MODEL` и `ASSISTANT_FALLBACK_MODEL` в `.railway/railway.ts` через pull request: слияние перезапустит только Ассистента. Модели другого провайдера нужны ещё `ASSISTANT_CHAT_PROVIDERS` или `ASSISTANT_FALLBACK_PROVIDERS` там же, и новый получатель данных спросит согласие у всех заново. Провайдера, которого нет в `PROVIDERS` (`assistant/settings.py`), сначала добавьте туда, иначе выкладка не пройдёт и останется прежняя. Обе модели должны подходить к `ASSISTANT_CHAT_THINKING` и к предельным ценам из [README](../README.md#модель-и-лимиты-ассистента). Приложения не обновляются.
 
 Срочно то же делает `railway variable set ASSISTANT_CHAT_MODEL=… --service assistant`, но перенесите значение в `.railway/railway.ts`: файл владеет переменными, и следующее применение вернёт прежнее.
 
@@ -73,4 +73,4 @@ infra/assistant/provision-production.sh && railway redeploy --service assistant 
 
 ## База с нуля
 
-PostgreSQL создаёт роли сам только на пустом томе, и Ассистента среди них нет: правка в `infra/postgres` перезапускает базу всех сервисов. Поэтому на новом томе до выкладки Ассистента запустите `infra/assistant/provision-production.sh`. Скрипт создаёт роль, базу и расширение, даёт роли новый пароль и записывает его в `ASSISTANT_DB_PASSWORD`. Без расширения миграция `0004` останавливает выкладку, остальные сервисы работают.
+PostgreSQL создаёт роли сам только на пустом томе, и Ассистента среди них нет: правка в `infra/postgres` перезапускает базу всех сервисов. Поэтому на новом томе до выкладки Ассистента запустите `infra/assistant/provision-production.sh`. Сервис `assistant` на Railway к этому времени должен быть, хотя бы пустой (`railway add --service assistant`): туда записывается пароль. Скрипт создаёт роль, базу и расширение, даёт роли новый пароль и записывает его в `ASSISTANT_DB_PASSWORD`. Если он прервался, запустите ещё раз. Без расширения миграция `0004` останавливает выкладку, остальные сервисы работают.
