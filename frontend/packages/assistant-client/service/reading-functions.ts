@@ -38,7 +38,7 @@ import {
   type ReportGroupRow,
 } from '@steady/task-sync/time-report'
 import { z } from 'zod'
-import { FunctionProblem } from './function-problem'
+import { FunctionProblem } from './function-problem.ts'
 
 // The functions of the model that read and show: they run at once, without the person, and change nothing. What
 // they give is of the contract of the service (`functions.py`).

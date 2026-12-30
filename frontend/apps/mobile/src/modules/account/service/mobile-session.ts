@@ -88,3 +88,7 @@ export const taskSyncSession = {
   authorized: mobileSession.authorized,
   applyTaskChanges: sessionClient.applyTaskChanges,
 }
+
+/** A token of the device session for the Assistant; null when the session is closed. */
+export const issueAssistantToken = () =>
+  mobileSession.authorized((access) => sessionClient.assistantToken(access))

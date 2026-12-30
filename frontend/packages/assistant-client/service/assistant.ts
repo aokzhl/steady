@@ -7,10 +7,10 @@ import type {
   Refusal,
   ReplyUpdate,
 } from '@steady/stores/assistant-api'
-import { httpsBase } from '../../account'
-import { createAssistantHttp, readEvents, type Answer } from '../api/assistant-http'
-import { decide, keepTold, openCall, type FunctionSpace } from './functions'
-import { replyContext } from './reply-context'
+import { httpsBase } from '@steady/native-session'
+import { createAssistantHttp, readEvents, type Answer, type Fetch } from '../api/assistant-http.ts'
+import { decide, keepTold, openCall, type FunctionSpace } from './functions.ts'
+import { replyContext } from './reply-context.ts'
 
 type AssistantSession = {
   /** Whose the scope is; throws for one that is no longer current. */
@@ -25,6 +25,7 @@ type AssistantProps = {
   session: AssistantSession
   /** The tasks of an account, for the functions of the model. */
   space: (owner: string) => FunctionSpace
+  fetch: Fetch
 }
 
 /** The service pings every 15 s: a connection silent for longer is dead, as after the Mac slept. */
@@ -53,13 +54,13 @@ export type Assistant = ReturnType<typeof createAssistant>
  * never sees, and hands on the events of a reply as they come. Every call is of the scope of an account, as the ones
  * of its tasks.
  */
-export function createAssistant({ origin, session, space }: AssistantProps) {
+export function createAssistant({ origin, session, space, fetch }: AssistantProps) {
   let kept: { scope: unknown; token: string; until: number } | null = null
 
   function assertAccount(scope: unknown) {
     if (origin === null) throw new Error('Адрес Ассистента неизвестен.')
     if (session.taskOwner(scope) === 'guest') throw new Error('Ассистент доступен в аккаунте.')
-    return createAssistantHttp(httpsBase(origin))
+    return createAssistantHttp(httpsBase(origin), fetch)
   }
 
   function spaceOf(scope: unknown) {
@@ -116,7 +117,7 @@ export function createAssistant({ origin, session, space }: AssistantProps) {
     listener: (update: ReplyUpdate) => void,
   ) {
     const connection = new AbortController()
-    let silence: NodeJS.Timeout | undefined
+    let silence: ReturnType<typeof setTimeout> | undefined
     const heard = () => {
       clearTimeout(silence)
       silence = setTimeout(() => connection.abort(), longestSilence)

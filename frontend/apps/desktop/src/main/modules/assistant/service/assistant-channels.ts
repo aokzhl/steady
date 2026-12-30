@@ -1,4 +1,5 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import type { Assistant } from '@steady/assistant-client'
 import {
   longestMessage,
   mostResults,
@@ -29,7 +30,6 @@ import {
   stopReplyChannel,
   withdrawConsentChannel,
 } from '../../../../ipc'
-import type { Assistant } from './assistant'
 
 type AssistantPorts = {
   assistant: Assistant

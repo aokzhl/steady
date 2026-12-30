@@ -9,7 +9,7 @@ import type {
 } from '@steady/task-sync'
 import { proposalId, readChange } from '@steady/task-sync/proposal'
 import { describe, expect, test, vi } from 'vitest'
-import { decide, openCall, type FunctionSpace } from './functions'
+import { decide, openCall, type FunctionSpace } from './functions.ts'
 
 const message = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
 const project = randomUUID()

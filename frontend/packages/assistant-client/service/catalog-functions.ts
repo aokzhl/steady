@@ -3,8 +3,8 @@ import type { AskedCatalogChange } from '@steady/task-sync'
 import { projectColors } from '@steady/task-sync/project'
 import { catalogActions, mostProposed } from '@steady/task-sync/proposal'
 import { z } from 'zod'
-import { none, type ProposingFunction } from './editing-functions'
-import { repeat } from './repeat'
+import { none, type ProposingFunction } from './editing-functions.ts'
+import { repeat } from './repeat.ts'
 
 // The functions of the model that change projects, labels and the repeat of a task (#339). As the ones that change
 // tasks they only read what it asks: the space finds what is meant, and tells what is wrong.

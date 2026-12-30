@@ -7,7 +7,12 @@ import { childModuleRules, directories, privateFiles } from './tooling/module-bo
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 const clients = ['apps/mobile/src']
 const appRoots = [...clients, 'apps/desktop/src']
-const packages = ['packages/ui-dom', 'packages/native-session', 'packages/stores']
+const packages = [
+  'packages/ui-dom',
+  'packages/native-session',
+  'packages/stores',
+  'packages/assistant-client',
+]
 
 // Relative paths must stay inside the app or package. Workspace consumers use package exports.
 const confine = [...appRoots, ...packages].map((root) => ({
@@ -15,6 +20,12 @@ const confine = [...appRoots, ...packages].map((root) => ({
   targets: [root + '/**'],
   allowedIn: [root + '/**'],
 }))
+
+const platforms = [
+  ...['electron', 'electron/**', 'node:*', 'node:*/**', '@powersync/**', '@op-engineering/**'],
+  ...['react-native', 'react-native/**', 'react-native-*', 'react-native-*/**', '@react-native/**'],
+  ...['expo', 'expo/**', 'expo-*', 'expo-*/**', '@expo/**'],
+]
 
 const mainModules = directories(rootDir, 'apps/desktop/src/main/modules')
 confine.push(
@@ -29,6 +40,12 @@ confine.push(
     name: 'DOM components',
     imports: ['@steady/ui-dom', '@steady/ui-dom/**'],
     allowedIn: ['apps/desktop/**', 'packages/ui-dom/**'],
+  },
+  {
+    // Electron main and the phone run the same code; what differs they hand to it.
+    name: 'platforms in the shared Assistant',
+    imports: platforms,
+    allowedIn: ['apps/**', 'packages/!(assistant-client)/**', '**/*.test.ts'],
   },
 )
 
