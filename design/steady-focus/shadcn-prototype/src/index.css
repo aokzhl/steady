@@ -467,6 +467,12 @@
 .settings-theme [data-slot="button"][data-variant="secondary"] { color: var(--foreground); background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
 .settings-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 36px; font-size: 13px; }
 .settings-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deletion-facts { display: grid; gap: 2px; padding-block: 12px; border-block: 1px solid var(--border); font-size: 13px; line-height: 1.5; }
+.deletion-facts dt { font-weight: 620; }
+.deletion-facts dd { color: var(--muted-foreground); }
+.deletion-facts dd + dt { margin-top: 9px; }
+.policy-link { height: auto; justify-self: start; padding: 0; font-size: inherit; }
+.settings-sections .policy-link { font-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

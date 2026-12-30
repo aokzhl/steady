@@ -1,21 +1,25 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { ChevronRight, CircleUserRound, CloudUpload, LogIn, LogOut, Paintbrush, Timer, UserRound } from "lucide-react";
+import { ChevronRight, CircleUserRound, CloudUpload, ExternalLink, LogIn, LogOut, Paintbrush, ShieldCheck, Timer, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DeletedLead, DeletionFacts, DeletionLead, PolicyLink, policyName, useDeletion } from "./account-deletion";
 import { accountCode, Alert, Field, hasGuestData, ImportList, plural, Resend, useImport, type GuestData } from "./account-dialog";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
+import type { Focus } from "./focus-state";
 import { readPreviewStorage } from "./storage";
 import { applyTheme, initialOf, profileNote, themeOptions, type SettingsProps } from "./settings-dialog";
 import "./phone-settings.css";
 
 // «Настройки» of the phone (#239, M15 (#136)) with the account pages of the mobile client: the account
 // with the results that wait to be sent (#230), the sign-in with the password reset (#234, M11) and the
-// guest import offer (#235, #236).
+// guest import offer (#235, #236), and with the deletion of the account (#390).
 export const settingsTitles = {
   main: "Настройки",
   profile: "Профиль",
   appearance: "Внешний вид",
   account: "Аккаунт Steady",
+  delete: "Удалить аккаунт?",
+  deleted: "Аккаунт удалён",
   signIn: "Вход в Steady",
   reset: "Восстановление пароля",
   resetCode: "Восстановление пароля",
@@ -23,16 +27,20 @@ export const settingsTitles = {
 };
 export type SettingsPage = keyof typeof settingsTitles;
 // The page that «←» opens from a page.
-export const settingsParents: Partial<Record<SettingsPage, SettingsPage>> = { reset: "signIn", resetCode: "reset" };
+export const settingsParents: Partial<Record<SettingsPage, SettingsPage>> = { delete: "account", reset: "signIn", resetCode: "reset" };
 
-export function PhoneSettings({ page, onPageChange, account, setAccount, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, guest, onImport, pending, assistant }:
-  Omit<SettingsProps, "signIn" | "signOut" | "onClose" | "account"> & {
+export function PhoneSettings({ page, onPageChange, account, setAccount, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, guest, onImport, onDelete, onBusy, session, pending, assistant }:
+  Omit<SettingsProps, "signIn" | "signOut" | "deleteAccount" | "onClose" | "account"> & {
     page: SettingsPage;
     onPageChange: (page: SettingsPage) => void;
     account: string | null;
     setAccount: (email: string | null) => void;
     guest: GuestData;
     onImport: () => void;
+    onDelete: () => void;
+    /** Whether the page may not be left. */
+    onBusy: (busy: boolean) => void;
+    session: Focus["session"];
     pending: number;
   }) {
   const [pomodoro, setPomodoro] = useState(false);
@@ -45,6 +53,8 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
   const themeGroup = useId();
   const initial = initialOf(profileName);
   const move = useImport(onImport, () => onPageChange("main"));
+  const deletion = useDeletion(() => { onDelete(); go("deleted"); });
+  useEffect(() => onBusy(deletion.deleting), [deletion.deleting]);
   // `account-session-closed` in the preview storage shows the account whose session ended (#230).
   const closed = !!account && readPreviewStorage("account-session-closed", false);
 
@@ -66,6 +76,11 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
 
   function signIn(event: FormEvent) {
     event.preventDefault();
+    // The new password was asked for the deletion, which goes on with it.
+    if (account) {
+      deletion.reset(password);
+      return go("delete");
+    }
     setAccount(email);
     // Q20 (#136) (а): the offer comes after every sign-in while the guest has data.
     go(hasGuestData(guest) ? "import" : "main");
@@ -129,6 +144,39 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
           </div>
         )}
         <Button variant="outline" className="phone-wide-action" onClick={() => { setAccount(null); go("main"); }}><LogOut /> Выйти</Button>
+        {/* A closed session cannot delete: the sign-in comes first. */}
+        {!closed && <Button variant="ghost" className="phone-wide-action" onClick={() => { setEmail(account); deletion.open(); go("delete"); }}>Удалить аккаунт…</Button>}
+      </section>
+    );
+  }
+
+  if (page === "delete" && account) {
+    return (
+      <section className="phone-settings phone-account-form">
+        <form className="grid gap-4" onSubmit={deletion.start}>
+          <p className="phone-settings-lead"><DeletionLead email={account} /></p>
+          <DeletionFacts session={session} />
+          <Field id="phone-delete-password" label="Пароль">
+            <Input id="phone-delete-password" type="password" autoComplete="current-password" disabled={deletion.deleting || deletion.blocked}
+              aria-invalid={deletion.problem === "password" || undefined} value={deletion.password} onChange={event => deletion.type(event.target.value)} />
+          </Field>
+          {deletion.text && <Alert>{deletion.text}</Alert>}
+          <Button type="button" variant="link" className="phone-link" disabled={deletion.deleting} onClick={() => go("reset")}>Забыли пароль?</Button>
+          <div className="grid gap-2">
+            <Button type="submit" variant="destructive" className="phone-wide-action" disabled={!deletion.password || deletion.deleting || deletion.blocked}>
+              {deletion.deleting ? "Удаляем…" : deletion.problem === "silent" ? "Повторить" : "Удалить аккаунт"}</Button>
+            <Button type="button" variant="ghost" className="phone-wide-action" disabled={deletion.deleting} onClick={() => go("account")}>Отмена</Button>
+          </div>
+        </form>
+      </section>
+    );
+  }
+
+  if (page === "deleted") {
+    return (
+      <section className="phone-settings phone-account-form">
+        <p className="phone-settings-lead"><DeletedLead email={email} /></p>
+        <Button className="phone-wide-action" onClick={() => go("main")}>Готово</Button>
       </section>
     );
   }
@@ -148,6 +196,7 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
         </form>
         {/* M11 (#136): an account is created in Steady for Mac. */}
         <p className="phone-settings-note">Нет аккаунта? Создайте его в Steady для Mac.</p>
+        <p className="phone-settings-note">Какие данные хранит Steady и зачем, сказано в <PolicyLink>политике конфиденциальности</PolicyLink>.</p>
       </section>
     );
   }
@@ -238,6 +287,9 @@ export function PhoneSettings({ page, onPageChange, account, setAccount, profile
             <LogIn aria-hidden="true" /><span>Войти</span><small>Гость</small><ChevronRight aria-hidden="true" />
           </Button>
         )}
+        <Button variant="ghost" className="phone-settings-row" title="Откроется в браузере">
+          <ShieldCheck aria-hidden="true" /><span>{policyName}</span><ExternalLink aria-hidden="true" />
+        </Button>
       </div>
       {assistant && <>
         <h2 className="phone-settings-heading">Ассистент</h2>

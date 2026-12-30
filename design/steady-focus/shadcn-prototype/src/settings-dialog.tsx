@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { PomodoroPlan } from "./model";
+import { PolicyLink, policyName } from "./account-deletion";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { isPhonePreview } from "./preview-platform";
 import { planSummary } from "./task-panels";
@@ -43,6 +44,7 @@ export type SettingsProps = {
   resetCycle: () => void;
   signIn: () => void;
   signOut: () => void;
+  deleteAccount: () => void;
   onClose: () => void;
   // PROTOTYPE: the section of «Ассистент» (#332); the approved mockup has none.
   assistant?: (close: () => void) => ReactNode;
@@ -50,7 +52,7 @@ export type SettingsProps = {
 
 // The Mac dialog keeps the layout of the account dialog (#125, #189): its width, the actions on the
 // right with the main one last. The name and the theme apply on «Сохранить».
-export function SettingsDialog({ account, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, onClose, assistant }: SettingsProps) {
+export function SettingsDialog({ account, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, deleteAccount, onClose, assistant }: SettingsProps) {
   const [name, setName] = useState(profileName);
   const [choice, setChoice] = useState<Theme>(theme);
   const [pomodoro, setPomodoro] = useState(false);
@@ -115,6 +117,8 @@ export function SettingsDialog({ account, profileName, setProfileName, theme, se
                   <Button type="button" variant="outline" size="sm" onClick={signIn}>Войти</Button>
                 </div>
               )}
+              {account && <Button type="button" variant="link" size="sm" className="h-auto justify-self-start px-0" onClick={deleteAccount}>Удалить аккаунт…</Button>}
+              <PolicyLink icon>{policyName}</PolicyLink>
             </section>
           </form>
           <div className="flex flex-wrap items-center justify-end gap-2">

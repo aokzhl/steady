@@ -18,6 +18,7 @@
   text-align: left;
   white-space: normal;
 }
+.phone-settings p[role="alert"] { color: var(--destructive); font-size: 14px; }
 .phone-settings-profile { height: auto; padding: 10px 8px 14px; }
 .phone-settings-profile > span:nth-child(2) { flex: 1; min-width: 0; }
 .phone-settings-profile strong {
@@ -53,6 +54,7 @@
   background: var(--card);
 }
 .phone-settings-row {
+  align-items: center;
   min-height: 51px;
   height: auto;
   padding: 8px 13px;
@@ -98,3 +100,5 @@
 /* «Ассистент» of the settings: the same section as on the Mac. */
 .phone-assistant { padding: 14px 16px; }
 .phone-assistant p { margin-top: 6px; }
+.phone-preview .deletion-facts { font-size: 14px; }
+.phone-settings p .policy-link { font-size: inherit; }

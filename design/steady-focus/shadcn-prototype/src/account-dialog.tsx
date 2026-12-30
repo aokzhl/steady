@@ -1,20 +1,24 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { CircleUserRound, LogIn, LogOut, Settings } from "lucide-react";
+import { CircleUserRound, LogIn, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { DeletedLead, DeletionFacts, DeletionLead, PolicyLink, useDeletion } from "./account-deletion";
+import type { Focus } from "./focus-state";
 import { readPreviewStorage } from "./storage";
 import { SettingsDialog, type SettingsProps } from "./settings-dialog";
 
 // The account dialog of the window (#125) with the steps of #189, #190 and the guest import offer of
 // #192, #193. The prototype has no sso: any password signs in, the code is 246810, and
-// `account-mail-fails` in the preview storage makes sending a code fail.
-type Step = "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import";
+// `account-mail-fails` in the preview storage makes sending a code fail. Signed in, it shows the account as the
+// app does, with its deletion (#390).
+type Step = "account" | "delete" | "deleted" | "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import";
 export const accountCode = "246810";
 const titles: Record<Step, string> = {
+  account: "Аккаунт Steady", delete: "Удалить аккаунт?", deleted: "Аккаунт удалён",
   signIn: "Вход в Steady", signUp: "Регистрация", confirm: "Подтвердите email", reset: "Восстановление пароля",
   resetCode: "Восстановление пароля", import: "Перенести гостевые данные в аккаунт?",
 };
@@ -85,8 +89,9 @@ export function useImport(onImport: () => void, done: () => void) {
   return { importing, error, start, label: importing ? "Переносим…" : error ? "Повторить" : "Перенести" };
 }
 
-function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
-  open: boolean; onOpenChange: (open: boolean) => void; guest: GuestData; onSignedIn: (email: string) => void; onImport: () => void;
+function AccountDialog({ open, first, onOpenChange, account, session, guest, onSignedIn, onImport, onSignOut, onDelete, openSettings }: {
+  open: boolean; /** The step it opens with. */ first: Step; onOpenChange: (open: boolean) => void; account: string | null; session: Focus["session"];
+  guest: GuestData; onSignedIn: (email: string) => void; onImport: () => void; onSignOut: () => void; onDelete: () => void; openSettings: () => void;
 }) {
   const [step, setStep] = useState<Step>("signIn");
   const [email, setEmail] = useState("");
@@ -97,7 +102,14 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   const [resendAt, setResendAt] = useState(0);
   const move = useImport(onImport, () => onOpenChange(false));
 
-  useEffect(() => { if (open) go("signIn"); }, [open]);
+  const deletion = useDeletion(() => { onDelete(); go("deleted"); });
+
+  useEffect(() => {
+    if (!open) return;
+    if (account) setEmail(account);
+    if (first === "delete") deletion.open();
+    go(first);
+  }, [open]);
 
   function go(next: Step) {
     setStep(next);
@@ -116,7 +128,17 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
     go(next);
   }
 
+  function askDelete() {
+    deletion.open();
+    go("delete");
+  }
+
   function signedIn() {
+    // The new password was asked for the deletion, which goes on with it.
+    if (account) {
+      deletion.reset(password);
+      return go("delete");
+    }
     onSignedIn(email);
     // Q20 (#136) (а): the offer comes after every sign-in while the guest has data.
     if (hasGuestData(guest)) go("import");
@@ -141,10 +163,46 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!deletion.deleting) onOpenChange(next); }}>
       {/* The import offer needs room for its two actions in one row. */}
-      <DialogContent className={step === "import" ? "w-[min(30rem,calc(100vw-2rem))] gap-4 sm:max-w-[30rem]" : "w-[min(24rem,calc(100vw-2rem))] gap-4"}>
+      {/* The app closes these with their own buttons. */}
+      <DialogContent showCloseButton={!["account", "delete", "deleted"].includes(step)} className={step === "import" ? "w-[min(30rem,calc(100vw-2rem))] gap-4 sm:max-w-[30rem]" : "w-[min(24rem,calc(100vw-2rem))] gap-4"}>
         <DialogTitle>{titles[step]}</DialogTitle>
+        {step === "account" && (
+          <>
+            <DialogDescription className="sr-only">Аккаунт на этом Mac</DialogDescription>
+            <p className="flex items-center gap-2 text-sm"><CircleUserRound className="size-4 text-muted-foreground" aria-hidden />{account}</p>
+            <Button type="button" variant="link" size="sm" className="h-auto justify-self-start px-0" onClick={askDelete}>Удалить аккаунт…</Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" className="mr-auto" onClick={openSettings}>Настройки…</Button>
+              <Button variant="outline" onClick={() => { onOpenChange(false); onSignOut(); }}>Выйти</Button>
+              <Button onClick={() => onOpenChange(false)}>Готово</Button>
+            </div>
+          </>
+        )}
+        {step === "delete" && account && (
+          <form className="grid gap-4" onSubmit={deletion.start}>
+            <DialogDescription><DeletionLead email={account} /></DialogDescription>
+            <DeletionFacts session={session} />
+            <Field id="account-delete-password" label="Пароль">
+              <Input id="account-delete-password" type="password" autoComplete="current-password" autoFocus maxLength={1024} disabled={deletion.deleting || deletion.blocked}
+                aria-invalid={deletion.problem === "password" || undefined} value={deletion.password} onChange={event => deletion.type(event.target.value)} />
+            </Field>
+            {deletion.text && <Alert>{deletion.text}</Alert>}
+            <Button type="button" variant="link" size="sm" className="-mt-2 h-auto justify-self-start px-0" disabled={deletion.deleting} onClick={() => go("reset")}>Забыли пароль?</Button>
+            {submitRow(<>
+              <Button type="button" variant="ghost" disabled={deletion.deleting} onClick={() => onOpenChange(false)}>Отмена</Button>
+              <Button type="submit" variant="destructive" disabled={!deletion.password || deletion.deleting || deletion.blocked}>
+                {deletion.deleting ? "Удаляем…" : deletion.problem === "silent" ? "Повторить" : "Удалить аккаунт"}</Button>
+            </>)}
+          </form>
+        )}
+        {step === "deleted" && (
+          <>
+            <DialogDescription><DeletedLead email={email} /></DialogDescription>
+            {submitRow(<Button onClick={() => onOpenChange(false)}>Готово</Button>)}
+          </>
+        )}
         {step === "signIn" && (
           <form className="grid gap-4" onSubmit={event => { event.preventDefault(); signedIn(); }}>
             <DialogDescription className="sr-only">Email и пароль аккаунта Steady</DialogDescription>
@@ -167,6 +225,7 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
               <Input id="account-new-password" type="password" autoComplete="new-password" required minLength={8} maxLength={1024} value={password} onChange={event => setPassword(event.target.value)} />
             </Field>
             {error && <Alert>{error}</Alert>}
+            <p className="text-xs text-muted-foreground">Какие данные хранит Steady и зачем, сказано в <PolicyLink>политике конфиденциальности</PolicyLink>.</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Button type="button" variant="ghost" onClick={() => go("signIn")}>У меня есть аккаунт</Button>
               <Button type="submit">{error ? "Повторить" : "Создать аккаунт"}</Button>
@@ -199,7 +258,7 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
             {emailField}
             {error && <Alert>{error}</Alert>}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button type="button" variant="ghost" onClick={() => go("signIn")}>Назад ко входу</Button>
+              <Button type="button" variant="ghost" onClick={() => go(account ? "delete" : "signIn")}>{account ? "Назад" : "Назад ко входу"}</Button>
               <Button type="submit">{error ? "Повторить" : "Получить код"}</Button>
             </div>
           </form>
@@ -222,32 +281,32 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   );
 }
 
-// The account menu of the window header (#125, #238): «Войти…» or the email with «Выйти», and
-// «Настройки…» for both.
-export function AccountMenu({ account, setAccount, guest, onImport, settings }: {
+// The account in the window header (#125, #238): a guest has a menu with «Войти…» and «Настройки…», an account
+// opens the dialog, as in the app.
+export function AccountMenu({ account, setAccount, guest, onImport, onDelete, session, settings }: {
   account: string | null; setAccount: (email: string | null) => void; guest: GuestData; onImport: () => void;
-  settings: Omit<SettingsProps, "account" | "signIn" | "signOut" | "onClose">;
+  onDelete: () => void; session: Focus["session"];
+  settings: Omit<SettingsProps, "account" | "signIn" | "signOut" | "deleteAccount" | "onClose">;
 }) {
-  const [dialog, setDialog] = useState<"account" | "settings" | null>(null);
+  const [dialog, setDialog] = useState<"account" | "delete" | "settings" | null>(null);
   return (
     <>
-      <DropdownMenu>
+      {account ? <Button variant="ghost" size="sm" onClick={() => setDialog("account")}><CircleUserRound />Аккаунт</Button> : <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm">{account ? <CircleUserRound /> : <LogIn />}{account ? "Аккаунт" : "Войти"}</Button>
+          <Button variant="ghost" size="sm"><LogIn />Войти</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-52">
-          {account ? <DropdownMenuLabel className="font-normal text-muted-foreground">{account}</DropdownMenuLabel> :
-            <DropdownMenuItem onSelect={() => setDialog("account")}><LogIn /> Войти…</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => setDialog("account")}><LogIn /> Войти…</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setDialog("settings")}><Settings /> Настройки…</DropdownMenuItem>
-          {account && <DropdownMenuItem onSelect={() => setAccount(null)}><LogOut /> Выйти</DropdownMenuItem>}
         </DropdownMenuContent>
-      </DropdownMenu>
-      <AccountDialog open={dialog === "account"} onOpenChange={open => setDialog(open ? "account" : null)} guest={guest}
-        onSignedIn={setAccount} onImport={onImport} />
+      </DropdownMenu>}
+      <AccountDialog open={dialog === "account" || dialog === "delete"} first={!account ? "signIn" : dialog === "delete" ? "delete" : "account"}
+        onOpenChange={open => { if (!open) setDialog(null); }} account={account} session={session} guest={guest}
+        onSignedIn={setAccount} onImport={onImport} onSignOut={() => setAccount(null)} onDelete={onDelete} openSettings={() => setDialog("settings")} />
       {dialog === "settings" && (
         <SettingsDialog {...settings} account={account} onClose={() => setDialog(null)}
-          signIn={() => setDialog("account")} signOut={() => setAccount(null)} />
+          signIn={() => setDialog("account")} signOut={() => setAccount(null)} deleteAccount={() => setDialog("delete")} />
       )}
     </>
   );

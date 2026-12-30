@@ -6,7 +6,7 @@
 //   node design/steady-focus/references/capture.mjs mvp [id...]  # MVP screens on Mac, iPhone and Android (#137);
 //                                                                 # an id is ios-tasks-all, or ios for all of iPhone
 //   node design/steady-focus/references/capture.mjs assistant [id...]
-//                                                                 # «Ассистент» on Mac, variant A (#329, #332)
+//                                                                 # «Ассистент» on Mac, variant A (#329, #332, #390)
 //   node design/steady-focus/references/capture.mjs assistant-ios [id...]      # the same on iPhone
 //   node design/steady-focus/references/capture.mjs assistant-android [id...]  # and on Android, where it differs
 //
@@ -663,8 +663,7 @@ Object.assign(macShots, {
     await seed(actions.page, actions.reload, signedIn)
     await actions.side(/^Сегодня/)
     await actions.click(/^Аккаунт$/)
-    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
-    await actions.settle()
+    await actions.click('Настройки…')
   },
   'settings-guest': async (actions) => {
     await actions.side(/^Сегодня/)
@@ -673,6 +672,66 @@ Object.assign(macShots, {
     await actions.settle()
   },
 })
+
+// #390: the deletion of the account, on the Mac from its dialog and on the phone from its page. The password of the
+// prototype is steady-2026; `account-offline` and `account-silent` make the network and the answer fail.
+const wrongPassword = async (actions) => {
+  await typeIn(actions.page, 'Пароль', 'not-this-one')
+  await actions.page.getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
+  await actions.tick(1600)
+}
+const deletionShots = (open) => {
+  const shot = (steps, flags = {}) => timed(async (actions) => {
+    await actions.freeze()
+    await open(actions, { ...signedIn, ...flags })
+    await steps?.(actions)
+  })
+  const press = async ({ page, tick }, wait) => {
+    await typeIn(page, 'Пароль', 'steady-2026')
+    await page.getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
+    await tick(wait)
+  }
+  return {
+    'account-delete': shot(),
+    'account-delete-wrong': shot(wrongPassword),
+    'account-delete-attempts': shot(async (actions) => {
+      for (let attempt = 0; attempt < 5; attempt++) await wrongPassword(actions)
+    }),
+    'account-delete-offline': shot(null, { 'account-offline': true }),
+    'account-delete-silent': shot((actions) => press(actions, 1600), { 'account-silent': true }),
+    'account-deleting': shot((actions) => press(actions, 300)),
+    'account-deleted': shot((actions) => press(actions, 1600)),
+  }
+}
+const openDeletion = async (actions, values) => {
+  await seed(actions.page, actions.reload, values)
+  await actions.side(/^Сегодня/)
+  await actions.click(/^Аккаунт$/)
+  await actions.click('Удалить аккаунт…')
+}
+Object.assign(macShots, {
+  account: async (actions) => {
+    await seed(actions.page, actions.reload, signedIn)
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Аккаунт$/)
+  },
+  ...deletionShots(openDeletion),
+  // The stopwatch of «лендинг» runs, and the question names it.
+  'account-delete-session': timed(async (actions) => {
+    await seed(actions.page, actions.reload, signedIn)
+    await startTool(actions, 'Секундомер')
+    await actions.tick(6000)
+    await actions.click(/^Аккаунт$/)
+    await actions.click('Удалить аккаунт…')
+  }),
+  // Another device learns from sso that the account is gone.
+  'account-gone': (actions) => deletedElsewhere(actions),
+})
+async function deletedElsewhere({ page, reload, settle }) {
+  await seed(page, reload, { ...signedIn, 'account-deleted-elsewhere': true })
+  await page.evaluate(() => document.activeElement?.blur())
+  await settle()
+}
 
 async function importOffer(actions, flags = {}) {
   const plan = { settings: { count: 4, work: 30, short: 5, long: 15, after: 4 }, autoBreak: false, autoNext: false }
@@ -1286,6 +1345,26 @@ Object.assign(phoneShots, {
   },
 })
 
+// #390: the same deletion as on the Mac, as pages of «Настройки».
+const phoneDeletion = async (actions, values) => {
+  await phoneSettings(actions, values)
+  await actions.click(/^anna@example\.com/)
+  await actions.click('Удалить аккаунт…')
+}
+Object.assign(phoneShots, {
+  'settings-guest': (actions) => phoneSettings(actions, {}),
+  ...deletionShots(phoneDeletion),
+  'account-delete-session': timed(async (actions) => {
+    await seed(actions.page, actions.reload, signedIn)
+    await phoneTool(actions, 'Секундомер')
+    await actions.tick(3000)
+    await nav(actions, 'Настройки')
+    await actions.click(/^anna@example\.com/)
+    await actions.click('Удалить аккаунт…')
+  }),
+  'account-gone': (actions) => deletedElsewhere(actions),
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)
@@ -1387,15 +1466,7 @@ const assistantShots = {
     },
   },
   // A past chat without the consent is open for reading.
-  'history-off': {
-    steps: async (actions) => {
-      const { page, press, settle } = actions
-      await assistantSettings(actions)
-      for (const name of ['Отключить…', 'Отключить', 'Отмена', 'Прошлые чаты']) await press(name)
-      await page.locator('.as-chat').first().click()
-      await settle()
-    },
-  },
+  'history-off': { steps: (actions) => pastChatWithoutConsent(actions) },
   // Projects and labels.
   'project-create': { scenario: 'Проект: создать' },
   'project-rename': { scenario: 'Проект: переименовать' },
@@ -1424,6 +1495,65 @@ const assistantShots = {
   'timer-gone': { clock: true, scenario: ['Инструмент: начать', 'Инструмент: пауза'], between: 'Начать', press: 'Стоп' },
   // The settings.
   'change-settings': { scenario: 'Настройки' },
+  // #390: «Пожаловаться» under an answer.
+  'complaint-entry': { scenario: 'Поиск по смыслу' },
+  complaint: { scenario: 'Поиск по смыслу', press: 'Пожаловаться' },
+  // The menu of the reasons, on the Mac only.
+  'complaint-reasons': {
+    scenario: 'Поиск по смыслу',
+    press: 'Пожаловаться',
+    steps: async ({ page, settle }) => (await page.getByRole('combobox', { name: 'Что не так с ответом?' }).click(), await settle()),
+  },
+  'complaint-filled': { scenario: 'Поиск по смыслу', press: 'Пожаловаться', steps: fillComplaint },
+  'complaint-sending': { clock: true, scenario: 'Поиск по смыслу', press: 'Пожаловаться', steps: (actions) => sendComplaint(actions, 0) },
+  'complaint-thanks': { clock: true, scenario: 'Поиск по смыслу', press: 'Пожаловаться', steps: (actions) => sendComplaint(actions) },
+  'complaint-sent': {
+    clock: true,
+    scenario: 'Поиск по смыслу',
+    press: 'Пожаловаться',
+    steps: async (actions) => (await sendComplaint(actions), await actions.press('Готово')),
+  },
+  // Without the network a past chat is still open.
+  'complaint-offline': {
+    clock: true,
+    state: 'Нет сети',
+    steps: async (actions) => {
+      await actions.press('Прошлые чаты')
+      await actions.page.locator('.as-chat').first().click()
+      await actions.settle()
+      await actions.press('Пожаловаться')
+      await sendComplaint(actions)
+    },
+  },
+  // Without the consent as well: nothing goes to the model.
+  'complaint-history-off': {
+    steps: async (actions) => (await pastChatWithoutConsent(actions), await actions.press('Пожаловаться')),
+  },
+}
+
+async function fillComplaint({ page, settle, platform }) {
+  const reason = 'Неверный или выдуманный'
+  if (platform) await page.getByRole('radio', { name: reason }).click()
+  else {
+    await page.getByRole('combobox', { name: 'Что не так с ответом?' }).click()
+    await settle()
+    await page.getByRole('option', { name: reason }).click()
+  }
+  await page.getByLabel('Комментарий').fill('Полис заканчивается не 12, а 21 декабря')
+  await settle()
+}
+async function sendComplaint(actions, wait = 1600) {
+  await fillComplaint(actions)
+  await actions.press('Отправить')
+  await actions.tick(wait)
+}
+async function pastChatWithoutConsent(actions) {
+  const { page, press, settle, platform } = actions
+  await assistantSettings(actions)
+  // «Отмена» closes the dialog of the settings, which the phone does not have.
+  for (const name of ['Отключить…', 'Отключить', platform ? 'Ассистент' : 'Отмена', 'Прошлые чаты']) await press(name)
+  await page.locator('.as-chat').first().click()
+  await settle()
 }
 
 async function assistantSettings({ page, press, settle, platform }, account = 'Аккаунт') {
@@ -1437,7 +1567,8 @@ async function assistantSettings({ page, press, settle, platform }, account = '�
     return settle()
   }
   await press(account)
-  await page.getByRole('menuitem', { name: 'Настройки…' }).click()
+  // The account opens a dialog, a guest has a menu.
+  await page.getByRole('button', { name: 'Настройки…' }).or(page.getByRole('menuitem', { name: 'Настройки…' })).click()
   await settle()
 }
 
@@ -1456,32 +1587,23 @@ async function openPhoneTask({ page, settle }) {
   await settle()
 }
 // The settings, the past chats and the rest are the shots of the Mac but for its narrow window and the session
-// that ends while its card waits: «Стоп» is not on the screen of the chat. «Отмена» there
-// closes the dialog of the settings, which the phone does not have.
+// that ends while its card waits: «Стоп» is not on the screen of the chat, and the menu of the reasons, which the
+// phone lists in its sheet.
 const assistantPlatforms = {
   mac: { file: 'assistant-prototype-mac.html', shots: assistantShots },
   ios: {
     file: 'assistant-prototype-iphone.html',
     phone: phones.ios,
     shots: {
-      ...Object.fromEntries(Object.entries(assistantShots).filter(([id]) => !['narrow-create', 'timer-gone'].includes(id))),
+      ...Object.fromEntries(Object.entries(assistantShots).filter(([id]) => !['narrow-create', 'timer-gone', 'complaint-reasons'].includes(id))),
       ...phoneAssistantShots,
-      'history-off': {
-        steps: async (actions) => {
-          const { page, press, settle } = actions
-          await assistantSettings(actions)
-          for (const name of ['Отключить…', 'Отключить', 'Ассистент', 'Прошлые чаты']) await press(name)
-          await page.locator('.as-chat').first().click()
-          await settle()
-        },
-      },
     },
   },
   android: {
     file: 'assistant-prototype-android.html',
     phone: phones.android,
     shots: {
-      ...Object.fromEntries(['empty', 'create', 'history', 'settings-on', 'timer-started'].map((id) => [id, assistantShots[id]])),
+      ...Object.fromEntries([...['empty', 'create', 'history', 'settings-on', 'timer-started'], ...Object.keys(assistantShots).filter((id) => id.startsWith('complaint') && id !== 'complaint-reasons')].map((id) => [id, assistantShots[id]])),
       ...phoneAssistantShots,
     },
   },

@@ -47,13 +47,13 @@ export function PhoneHeader({ focus, openFocus, openLists, openSearch, page }: {
   openFocus: () => void;
   openLists: () => void;
   openSearch: () => void;
-  page?: { title: string; onBack: () => void };
+  page?: { title: string; onBack: () => void; busy?: boolean };
 }) {
   return (
     <header className="ios-header">
       {isAndroidPreview ? <AndroidFocusChip focus={focus} openFocus={openFocus} /> : <PhoneIsland />}
       {page ? <div className="ios-toolbar phone-settings-toolbar">
-        <Button variant="ghost" size="icon" aria-label="Назад" onClick={page.onBack}><ArrowLeft /></Button>
+        <Button variant="ghost" size="icon" aria-label="Назад" disabled={page.busy} onClick={page.onBack}><ArrowLeft /></Button>
         <h1>{page.title}</h1>
       </div> : <div className="ios-toolbar">
         <Button variant="ghost" size="icon" aria-label="Списки и проекты" onClick={openLists}><Menu /></Button>

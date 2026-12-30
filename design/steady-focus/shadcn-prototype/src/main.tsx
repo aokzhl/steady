@@ -7,6 +7,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { DeletedElsewhere, guestTasks } from "./account-deletion";
 import { AccountMenu } from "./account-dialog";
 import { applyTheme, type Theme } from "./settings-dialog";
 import { DesignSystem } from "./design-system";
@@ -19,7 +20,7 @@ import { PhoneCalendar, PhoneFocusScreen, PhoneHeader, PhoneSessionCapsule, Phon
 import { PhoneSettings, settingsParents, settingsTitles, type SettingsPage } from "./phone-settings";
 import { addDays as shiftDays, startOfWeek } from "date-fns";
 import { completionPatch, focusDefaults, isWeekly, skipPatch, weekOf, demoLabels, demoProjects, demoTasks, doneAt, keyOf, newTask, projects, syncCatalog, today, todayKey, type PomodoroPlan, type Project, type Subtask, type Task, type TaskRef } from "./model";
-import { useStoredState } from "./storage";
+import { readPreviewStorage, useStoredState } from "./storage";
 import { sameLabel, type CatalogActions } from "./catalog";
 import { ChildDetails, FocusBusy, ProjectDot, TaskDetails, TaskForm } from "./task-panels";
 import { scopeName, DeskWorkspace, findOccurrence, isGeneralScope, MonthWorkspace, noFilter, scopedTasks, Sidebar, type ListFilter } from "./workspace";
@@ -154,6 +155,7 @@ function App() {
   const [account, setAccount] = useStoredState<string | null>("account", assistantPreview ? "demo@example.com" : null);
   const [profileName, setProfileName] = useStoredState("profile-name", "");
   const [theme, setTheme] = useStoredState<Theme>("theme", assistantPreview ? (new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark") : "system");
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [beforeSettings, setBeforeSettings] = useState<Module>("tasks");
   const [globalSearch, setGlobalSearch] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -228,6 +230,20 @@ function App() {
     plan: focus.plan, setPlan: focus.setPlan, cycles: focus.cycles, resetCycle: focus.resetCycle,
     assistant: assistantPreview ? (close: () => void) => <AssistantSettings access={access} a={a} turnOn={() => { close(); showAssistant(); }} /> : undefined,
   };
+  // The account of this device is gone (#390): its data go too, and the guest comes back with their own.
+  // `account-deleted-elsewhere` in the preview storage opens the app as it learns that from sso.
+  const [goneAccount, setGoneAccount] = useState<string | null>(null);
+  function forgetAccount() {
+    focus.forget();
+    setAccount(null); setProfileName("");
+    setTasks(guestTasks()); setProjects([]); setLabels([]); setDraft(null);
+    setFilter(noFilter); setScope("today"); setSelected(null); setDetailsOpen(false);
+  }
+  useEffect(() => {
+    if (!account || !readPreviewStorage("account-deleted-elsewhere", false)) return;
+    setGoneAccount(account);
+    forgetAccount();
+  }, []);
   const onImport = () => setNotice({ label: "Гостевые данные перенесены в аккаунт" });
   const pomodoroTask = pomodoroOwner && tasks.find(task => task.id === pomodoroOwner.id && !task.deleted);
   const docked = !isPhonePreview && wide && (sidePanel || module === "tasks" || createOpen || (module === "calendar" && detailsOpen));
@@ -292,7 +308,8 @@ function App() {
 
   function settingsBack() {
     if (settingsPage === "main") selectModule(beforeSettings);
-    else setSettingsPage(settingsParents[settingsPage] ?? "main");
+    // The new password that the deletion asked for goes back to it.
+    else setSettingsPage(settingsPage === "reset" && account ? "delete" : settingsParents[settingsPage] ?? "main");
   }
 
   function openPhoneFocus() {
@@ -549,7 +566,7 @@ function App() {
             focus={focus} openFocus={openPhoneFocus}
             openLists={() => setListsOpen(true)}
             openSearch={() => { setGlobalSearch(false); setSearchOpen(true); }}
-            page={module === "settings" ? { title: settingsTitles[settingsPage], onBack: settingsBack } : undefined}
+            page={module === "settings" ? { title: settingsTitles[settingsPage], onBack: settingsBack, busy: settingsBusy } : undefined}
           /> : <header className="titlebar">
             <div className="window-dots" aria-hidden><i /><i /><i /></div>
             <div className="brand"><span className="brand-icon"><Activity /></span><span>Steady</span></div>
@@ -558,7 +575,7 @@ function App() {
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
               {hasAssistant && <Button variant="ghost" size="sm" aria-pressed={assistantOpen} onClick={() => assistantOpen ? setAssistantOpen(false) : showAssistant()}><Sparkles />Ассистент<kbd className="app-kbd"><CommandIcon /> J</kbd></Button>}
-              <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} settings={settings} />
+              <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} onDelete={forgetAccount} session={focus.session} settings={settings} />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
               </Button>
@@ -576,7 +593,7 @@ function App() {
             <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} project={reportProject} onProject={setReportProject} /></ModuleSurface>
             {isPhonePreview && <ModuleSurface show={module === "settings"}>
               <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} account={account} setAccount={setAccount} {...settings}
-                guest={guest} onImport={onImport} pending={focus.records.filter(record => record.delivery === "pending").length} />
+                guest={guest} onImport={onImport} onDelete={forgetAccount} onBusy={setSettingsBusy} session={focus.session} pending={focus.records.filter(record => record.delivery === "pending").length} />
             </ModuleSurface>}
             </div>
           </main>
@@ -632,6 +649,7 @@ function App() {
           {form || details}
         </SheetContent>
       </Sheet>
+      {goneAccount && <DeletedElsewhere email={goneAccount} onClose={() => setGoneAccount(null)} />}
       {pomodoroOwner && pomodoroTask && (
         <PomodoroSettingsDialog
           initialPlan={pomodoroTask.pomodoro ?? focus.plan}

@@ -224,6 +224,8 @@ export function useFocus() {
   return {
     plan, setPlan, session, cycles, records, start, toggle, stop, adjust, changePhase, saveError, retrySave,
     resetCycle: () => setCycles(0),
+    // The results and the session of a deleted account go with it (#390).
+    forget: () => { commit(null); setRecords([]); setCycles(0); },
     seconds: session ? displaySeconds(session, now) : 0,
   };
 }

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { dayOptions, scenarios, states, variants, type Assistant, type AssistantState, type Item, type Part, type Proposal, type Turn, type Variant } from "./assistant-engine";
 import { canUndo, cardNames, chosenItems, isChange, timerView } from "./assistant-changes";
 import { ChangeBody, ChatHistory, IconButton, Pick } from "./assistant-cards";
+import { Complaint } from "./assistant-complaint";
 import { activeProjects, dateLabel, projects, type Task } from "./model";
 import { isPhonePreview } from "./preview-platform";
 import { ProjectDot } from "./task-panels";
@@ -148,11 +149,13 @@ function Talk({ cards, stage, ...shared }: Shared & { cards: boolean; stage?: (t
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: end.current.offsetTop, behavior: "smooth" }); }, [a.turns, a.status]);
   return <div className="as-talk">
     {!a.turns.length && <Hello a={a} />}
-    {a.turns.map(turn => <article key={turn.id}><p className="as-user">{turn.user}</p>
+    {a.turns.map((turn, at) => <article key={turn.id}><p className="as-user">{turn.user}</p>
       {turn.parts.map((part, index) => cards || !staged(part) ? <PartView key={index} part={part} turn={turn} {...shared} /> :
         <button key={index} className="as-pointer" onClick={() => stage?.(turn.id)}>{!isPhonePreview && <ArrowLeft />}<b>{stageName(part)}</b>
           <span>{part.kind !== "proposal" ? "" : { pending: "ждёт решения", applied: "готово", cancelled: "отменено", stale: "устарело" }[part.status]}</span></button>)}
-      {turn.stopped && <p className="as-muted">Остановлено</p>}</article>)}
+      {turn.stopped && <p className="as-muted">Остановлено</p>}
+      {/* Under every answer that has come to its end, also in a chat open for reading. */}
+      {turn.parts.length > 0 && !(a.status && at === a.turns.length - 1) && <Complaint turn={turn} a={a} />}</article>)}
     <Working a={a} /><div ref={end} />
   </div>;
 }

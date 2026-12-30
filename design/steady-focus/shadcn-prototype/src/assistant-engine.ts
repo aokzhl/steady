@@ -44,7 +44,7 @@ export type Part =
   | { kind: "choices"; options: string[]; chosen?: string }
   | { kind: "error"; text: string }
   | Proposal;
-export type Turn = { id: string; user: string; parts: Part[]; stopped?: boolean };
+export type Turn = { id: string; user: string; parts: Part[]; stopped?: boolean; /** A complaint about the answer was sent (#390). */ complained?: boolean };
 export type Chat = { id: string; title: string; date: string; turns: Turn[] };
 export type Step = { status: string; ms: number } | { say: string } | { part: Part };
 
@@ -199,7 +199,7 @@ export function useAssistant({ world, closes }: { world: () => World; closes: bo
     const turn = turns.find(entry => entry.id === id);
     if (!turn) return;
     setStateValue("ready");
-    change(id, entry => ({ ...entry, parts: [], stopped: false }));
+    change(id, entry => ({ ...entry, parts: [], stopped: false, complained: false }));
     void play(id, turn.user, false);
   }
   const editProposal = (id: string, patch: (value: Proposal) => Proposal) =>
@@ -274,6 +274,7 @@ export function useAssistant({ world, closes }: { world: () => World; closes: bo
   return {
     get world() { return live.current(); }, chats, chat: turns.length ? chat ?? "now" : null, openChat, deleteChat, disable,
     turns, status, state, setState, accept: () => setStateValue("ready"), send, stop, retry, apply, undo, reset, editItem,
+    complain: (id: string) => change(id, turn => ({ ...turn, complained: true })),
     cancel: (id: string) => editProposal(id, entry => ({ ...entry, status: "cancelled" })),
     refresh: (id: string) => { setStateValue("ready"); editProposal(id, entry => ({ ...entry, status: "pending" })); },
   };
