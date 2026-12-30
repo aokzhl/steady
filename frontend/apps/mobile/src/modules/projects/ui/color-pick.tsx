@@ -13,6 +13,7 @@ export const ColorPick = (props: ColorPickProps) => (
   <Select
     {...props}
     look="pick"
+    menuWidth={224}
     label="Цвет"
     hint="Открывает выбор цвета"
     valueText={projectColorName(props.value)}

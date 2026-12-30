@@ -89,6 +89,7 @@ const Entry = observer(function Entry({ item, status, taken, isAlone, isAsked }:
   return (
     <CardRow chosen={isOpen && (!isAlone || isAsked) ? chosen : null}>
       <Name
+        isTyped={isTyped}
         mark={isLabel ? <LabelMark /> : before && <ProjectDot color={before.color} />}
         was={givesName(action) && !isNewEntity(action) ? before?.name : undefined}
       >
@@ -106,7 +107,7 @@ const Entry = observer(function Entry({ item, status, taken, isAlone, isAsked }:
         <RowProblem>{problem}</RowProblem>
       ) : (
         (!isAlone || color || note !== null) && (
-          <RowMeta picked={isTyped}>
+          <RowMeta>
             {!isAlone && <RowValue>{catalogNames[action][0]}</RowValue>}
             {color && <Color item={item} isOpen={isOpen && isOffered} />}
             {note !== null && <RowValue>{note}</RowValue>}
@@ -124,16 +125,18 @@ type NameProps = PropsWithChildren<{
   mark: ReactNode
   /** The name it has now, where it gets another one. */
   was: string | undefined
+  /** Whether the user corrects it here: a field is higher than its text. */
+  isTyped: boolean
 }>
 
 /** The name of a project or a label, «было → стало» where it changes; the new one goes to the next line for room. */
-const Name = ({ mark, was, children }: NameProps) => {
+const Name = ({ mark, was, isTyped, children }: NameProps) => {
   const colors = useColors()
   // Beside the first line, however large.
   const line = said.lineHeight * useWindowDimensions().fontScale
   const besideLine = { height: line, marginTop: titleRoom, justifyContent: 'center' as const }
   return (
-    <View style={{ flexDirection: 'row', gap: 6 }}>
+    <View style={{ flexDirection: 'row', gap: 6, marginBottom: isTyped ? -6 : 0 }}>
       {mark && <View style={besideLine}>{mark}</View>}
       <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 7 }}>
         {was !== undefined && (
