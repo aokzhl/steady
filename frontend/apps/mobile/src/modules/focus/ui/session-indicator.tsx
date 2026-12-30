@@ -80,6 +80,11 @@ export const SessionIndicator = ({ session }: { session: Session }) => {
   )
 }
 
+/** The same button where it opens «Фокус» at once, as in the chat with the Assistant: it has no panel to say more in. */
+export const SessionButton = ({ session, onPress }: { session: Session; onPress: () => void }) => (
+  <Capsule session={session} onOpen={onPress} />
+)
+
 /** The button of the indicator. It draws itself anew each second, and nothing around it. */
 const Capsule = observer(function Capsule({
   session,
@@ -88,8 +93,9 @@ const Capsule = observer(function Capsule({
   onOpen,
 }: {
   session: Session
-  trigger: RefObject<HostInstance | null>
-  isOpen: boolean
+  trigger?: RefObject<HostInstance | null>
+  /** Whether its panel is open; undefined for a button without one. */
+  isOpen?: boolean
   onOpen: () => void
 }) {
   const colors = useColors()
@@ -99,7 +105,8 @@ const Capsule = observer(function Capsule({
   const state = stateOf(data)
   const color = colors[state.color]
   const Icon = state.icon
-  const retries = data.unsaved && !android
+  const hasPanel = isOpen !== undefined
+  const retries = data.unsaved && !(android && hasPanel)
   const told = [stageOf(data), time, data.running ? 'идёт' : state.status.toLowerCase()].join(', ')
   return (
     <Pressable
@@ -112,7 +119,7 @@ const Capsule = observer(function Capsule({
             ? told + ', не сохранено'
             : told
       }
-      accessibilityState={retries ? { busy: save.isRunning } : { expanded: isOpen }}
+      accessibilityState={retries ? { busy: save.isRunning } : hasPanel ? { expanded: isOpen } : {}}
       testID="session-indicator"
       disabled={retries && save.isRunning}
       onPress={retries ? () => void save.run() : onOpen}
@@ -149,7 +156,7 @@ const Capsule = observer(function Capsule({
       >
         {retries ? 'Повторить' : time}
       </Text>
-      {android && (
+      {android && hasPanel && (
         <View style={{ marginLeft: 1, transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}>
           <ChevronDown size={13} color={color} />
         </View>

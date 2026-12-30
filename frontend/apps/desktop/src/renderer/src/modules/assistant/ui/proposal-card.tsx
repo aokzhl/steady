@@ -7,14 +7,12 @@ import {
   cardNames,
   cardProblem,
   cardSize,
+  cardStanding,
   isDangerous,
-  knowsBefore,
   notesWarning,
-  type CardStatus,
+  type CardStanding,
   type Proposal,
 } from '@steady/stores/assistant'
-import { canUndoTimer, reverseOf, timerProblem } from '@steady/task-sync/proposal'
-import { sessionTitle } from '@steady/task-sync/time-session'
 import { useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
@@ -22,42 +20,19 @@ import { ProposedCatalogRows, useTakenNames } from './proposed-catalog'
 import { ProposedSubtasks, ProposedTaskRows } from './proposed-edits'
 import { RepeatBody } from './proposed-repeat'
 import { ProposedTasks } from './proposed-tasks'
-import { SettingsBody, TimerBody, type BusySession } from './proposed-tools'
-
-type Standing = {
-  status: CardStatus
-  /** Why the card is out of date; null for any other status. */
-  staleness: string | null
-  /** What a start waits for. */
-  busy: (BusySession & { hasTask: boolean }) | null
-  canUndo: boolean
-}
+import { SettingsBody, TimerBody } from './proposed-tools'
 
 /**
- * How the card stands now. One of a time tool goes by the session of this Mac, which may end or stop by itself. The
- * window hears of a decision and of the session it changes apart, in either order: until the next change of the
- * session the card goes by its decision alone.
+ * How the card stands now, see `cardStanding`. The window hears of a decision and of the session it changes apart, in
+ * either order: until the next change of the session the card goes by its decision alone.
  */
-function useStanding({ change, status, staleness, isDeciding }: Proposal): Standing {
+function useStanding(proposal: Proposal): CardStanding {
   const { focus } = useSpace()
   /** The session as it was when the last decision came; undefined before any. */
   const [decidedAt, setDecidedAt] = useState<typeof focus.session | undefined>(undefined)
-  if (isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
-  const canUndo = knowsBefore(change)
-  const standing = { status, staleness, busy: null, canUndo }
-  if (change.kind !== 'timer') return standing
-  if (isDeciding || !focus.isKnown || decidedAt === focus.session)
-    return { ...standing, canUndo: reverseOf(change.action) !== null }
-  const session = focus.session?.data ?? null
-  if (status === 'applied') return { ...standing, canUndo: canUndoTimer(change, session) }
-  if (status !== 'pending') return standing
-  if (change.action === 'start') {
-    const hasTask = session?.owner != null
-    const title = session && (hasTask ? sessionTitle(session) : session.title)
-    return { ...standing, busy: session && { tool: session.tool, title, hasTask } }
-  }
-  const problem = timerProblem(change, session)
-  return problem === null ? standing : { ...standing, status: 'stale', staleness: problem }
+  if (proposal.isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
+  const isAwaited = proposal.isDeciding || !focus.isKnown || decidedAt === focus.session
+  return cardStanding(proposal, isAwaited ? undefined : (focus.session?.data ?? null))
 }
 
 type ProposalCardProps = {
@@ -170,7 +145,7 @@ export const ProposalCard = observer(function ProposalCard({
               {verb + (chosen.length > 1 ? ' ' + chosen.length : '')}
             </Button>
           )}
-          {busy?.hasTask && (
+          {busy?.owner && (
             <Button type="button" size="sm" variant="secondary" onClick={onOpenSession}>
               К текущей задаче
             </Button>

@@ -1,3 +1,4 @@
+import type { ThemePort } from '@steady/task-sync'
 import { makeObservable, observable, runInAction } from 'mobx'
 import { Appearance } from 'react-native'
 import { keepTheme, readKeptTheme } from '../api/theme-storage'
@@ -47,6 +48,16 @@ class ThemeChoice {
     runInAction(() => {
       this.notKept = notKept
     })
+  }
+
+  /** The theme for a Proposal of the Assistant: unlike `choose`, one that cannot be kept changes nothing. */
+  readonly port: ThemePort = {
+    read: () => this.chosen,
+    choose: async (theme) => {
+      keepTheme(theme)
+      runInAction(() => (this.notKept = false))
+      this.apply(theme)
+    },
   }
 
   private apply(theme: Theme) {

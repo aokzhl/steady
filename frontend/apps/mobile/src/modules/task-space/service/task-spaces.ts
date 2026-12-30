@@ -11,6 +11,7 @@ import {
   type AccountFile,
   type GuestImportStatus,
   type TaskSpace,
+  type ThemePort,
 } from '@steady/task-sync'
 import { randomUUID } from 'expo-crypto'
 import { reaction } from 'mobx'
@@ -24,6 +25,8 @@ type TaskOwner = 'guest' | (string & {})
 
 let followed: TaskOwner | null = null
 let current: { owner: TaskOwner; tasks: TaskSpace; database: PowerSyncDatabase } | null = null
+/** See `followWorkspaceTasks`. */
+let theme: ThemePort | undefined
 /** Whose file `reopenTasks` is waiting for; nothing may open it meanwhile. */
 let reopening: TaskOwner | null = null
 
@@ -98,6 +101,7 @@ function open(owner: TaskOwner) {
           database,
           owner,
           newId: randomUUID,
+          ...(theme && { theme }),
           ...session,
           ...taskSyncSession,
         })
@@ -185,8 +189,12 @@ function follow(owner: TaskOwner | null) {
  * syncing; signing in, out or to another account switches it. The demo task of earlier versions
  * is removed on the way. Returns the stop, which closes the space: the app goes, as with the system back on
  * Android, and not its user, so the session goes on.
+ *
+ * `themeOfPhone` is what the Assistant may propose to change; an account that was in the middle of that puts it right
+ * as its file opens.
  */
-export function followWorkspaceTasks() {
+export function followWorkspaceTasks(themeOfPhone?: ThemePort) {
+  theme = themeOfPhone
   void removeDemoTasks().catch((error: unknown) => console.error('Steady demo task', error))
   const stop = reaction(() => accountStore.workspaceOwner, follow, { fireImmediately: true })
   return () => {
