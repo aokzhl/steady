@@ -46,7 +46,7 @@ def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
     [asked] = router.asked
     assert asked["model"] == "somebody/good-model"
     assert asked["provider"] == {
-        "only": ["deepinfra", "featherless"],
+        "only": ["mistral"],
         "zdr": True,
         "data_collection": "deny",
         "require_parameters": True,
@@ -71,7 +71,7 @@ def test_what_every_request_repeats_comes_from_the_cache(serve, router, monkeypa
 
 
 @pytest.mark.parametrize(
-    ("setting", "sent"), [("", "none"), ("none", "none"), ("low", "low")]
+    ("setting", "sent"), [("", "low"), ("none", "none"), ("low", "low")]
 )
 def test_a_setting_lets_the_model_think_without_showing_it(
     serve, router, monkeypatch, setting, sent
@@ -239,6 +239,7 @@ def test_a_refused_request_costs_nothing(serve, router, expenses_of):
         ({"ASSISTANT_TIME_ZONE": "Nowhere"}, "ASSISTANT_TIME_ZONE"),
         ({"ASSISTANT_CHAT_THINKING": "much"}, "ASSISTANT_CHAT_THINKING"),
         ({"ASSISTANT_CHAT_PROVIDERS": "somebody"}, "ASSISTANT_CHAT_PROVIDERS"),
+        ({"ASSISTANT_FALLBACK_PROVIDERS": "deepseek"}, "ASSISTANT_FALLBACK_PROVIDERS"),
         ({"ASSISTANT_EMBEDDING_PROVIDERS": "x"}, "ASSISTANT_EMBEDDING_PROVIDERS"),
     ],
     ids=str,

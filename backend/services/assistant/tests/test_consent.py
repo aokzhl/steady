@@ -27,17 +27,17 @@ def test_the_consent_names_what_is_sent_to_whom_and_that_nothing_changes_by_itse
     access = account.access()
     assert (access["in_beta"], access["consent_given"]) == (True, False)
     text = access["consent"]
-    assert text["recipients"] == ["OpenRouter", "DeepInfra", "Featherless", "Cohere"]
+    assert text["recipients"] == ["OpenRouter", "Mistral", "Cohere"]
     assert text["sent"] == (
         "Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс"
     )
     assert text["recipients_note"] == (
-        "OpenRouter, а через него – DeepInfra или Featherless для ответов и Cohere для поиска по заметкам. "
+        "OpenRouter, а через него – Mistral или Cohere для ответов и Cohere для поиска по заметкам. "
         "Используем только тех, кто не хранит данные"
     )
     assert text["summary"] == (
         "Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс "
-        "отправляются OpenRouter, DeepInfra, Featherless и Cohere"
+        "отправляются OpenRouter, Mistral и Cohere"
     )
     assert text["changes"] == "Ничего без вашего нажатия"
 
@@ -109,7 +109,7 @@ def test_another_provider_in_the_settings_asks_everybody_again(
     access = later.access()
     assert access["consent_given"] is False
     assert access["consent"]["recipients"] == [
-        *("OpenRouter", "OpenAI", "Microsoft", "Google"),
+        *("OpenRouter", "OpenAI", "Microsoft", "Cohere", "Google"),
     ]
     assert refusal(later.chat().ask(message("Ещё"))) == (403, "consent_required")
     # The text and the requests come from one list.
@@ -119,8 +119,16 @@ def test_another_provider_in_the_settings_asks_everybody_again(
     assert router.asked[-1]["provider"]["only"] == ["openai", "azure"]
 
 
+def test_the_second_model_is_in_the_consent_from_the_start(serve, router, monkeypatch):
+    account = serve().account()
+    monkeypatch.setenv("ASSISTANT_FALLBACK_MODEL", "another/spare-model")
+    later = serve().account(account.id, consents=False)
+    assert later.access()["consent_given"] is True
+
+
 def test_a_provider_of_both_models_is_named_once(serve, router, monkeypatch):
-    monkeypatch.setenv("ASSISTANT_CHAT_PROVIDERS", "google-vertex,amazon-bedrock")
+    monkeypatch.setenv("ASSISTANT_CHAT_PROVIDERS", "google-vertex")
+    monkeypatch.setenv("ASSISTANT_FALLBACK_PROVIDERS", "amazon-bedrock")
     monkeypatch.setenv("ASSISTANT_EMBEDDING_PROVIDERS", "google-vertex")
     text = serve().account(consents=False).access()["consent"]
     assert text["recipients"] == ["OpenRouter", "Google", "Amazon"]

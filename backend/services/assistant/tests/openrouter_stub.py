@@ -41,6 +41,9 @@ class OpenRouter:
     generations: dict[str, float] = field(default_factory=dict)
     """What the finished requests have cost, by their numbers."""
 
+    down: dict[str, int] = field(default_factory=dict)
+    """The models that fail before their answer, with the status: the next one of the request answers instead."""
+
     takes: Gate | None = None
     """Closed, it answers no request at all."""
 
@@ -79,12 +82,19 @@ class OpenRouter:
             cost = self.generations.get(request.url.params["id"])
             if cost is None:
                 return httpx2.Response(404, json={"error": {"code": 404}})
-            return httpx2.Response(200, json={"data": {"total_cost": cost}})
+            data = {"total_cost": cost, "model": self.asked[0]["model"] + "-20261214"}
+            return httpx2.Response(200, json={"data": data})
         self.asked.append(json.loads(request.content))
         while self.takes and not self.takes.is_set():
             await asyncio.sleep(0.01)
         generation = f"gen-{len(self.asked)}"
         answer = self.answers[len(self.asked) - 1]
+        asked = [self.asked[-1]["model"], *self.asked[-1].get("models", [])]
+        up = [model for model in asked if model not in self.down]
+        if not up:
+            answer = Answer(
+                [], refused=(self.down[asked[-1]], "Provider returned error")
+            )
         if answer.refused:
             code, text = answer.refused
             return httpx2.Response(
@@ -96,10 +106,12 @@ class OpenRouter:
                 "content-type": "text/event-stream",
                 "x-generation-id": generation,
             },
-            content=self.stream(generation, answer),
+            content=self.stream(generation, answer, up[0]),
         )
 
-    async def stream(self, generation: str, answer: Answer) -> AsyncIterator[bytes]:
+    async def stream(
+        self, generation: str, answer: Answer, model: str
+    ) -> AsyncIterator[bytes]:
         def event(
             delta: dict[str, Any], finish: str | None = None, **more: Any
         ) -> bytes:
@@ -108,7 +120,8 @@ class OpenRouter:
                 "id": generation,
                 "object": "chat.completion.chunk",
                 "created": 1798550766,
-                "model": self.asked[-1]["model"],
+                # With the day of its release, as OpenRouter names it in an answer.
+                "model": model + "-20261214",
                 "provider": "Stub",
                 "choices": [choice],
                 **more,

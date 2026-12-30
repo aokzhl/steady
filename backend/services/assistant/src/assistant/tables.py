@@ -95,6 +95,8 @@ replies = Table(
     Column("alive_until", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True)),
     Column("events_deleted", Boolean, nullable=False, server_default=false()),
+    # The model that has kept silent, so that another try, and what follows it, begins with the other one.
+    Column("silent_model", Text),
     UniqueConstraint("chat_key", "id", name="uq_replies_chat_key_id"),
     CheckConstraint(
         "status IN ('running', 'completed', 'stopped', 'interrupted')",

@@ -32,7 +32,12 @@ from pydantic_ai import (
     UsageLimits,
 )
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, RunCancelled
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelHTTPError,
+    ModelRequestTimeout,
+    RunCancelled,
+)
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
@@ -134,6 +139,8 @@ class Turn:
     """The ids that the calls of the whole chat have, also of the messages the model is not shown."""
     model_request: int | None
     """What `Spending.reserve` gave for the first request to the model."""
+    silent_model: str | None
+    """The one that has kept silent for this message: the other one is asked first."""
 
 
 class _Calls:
@@ -191,6 +198,7 @@ def without_words(error: Exception) -> str:
 class _Run:
     token: CancellationToken = field(default_factory=CancellationToken)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
+    silent_model: str | None = None
     task: asyncio.Task[None] | None = None
 
     def notify(self) -> None:
@@ -220,6 +228,7 @@ async def end_reply(
     status: Ending,
     events: Sequence[str],
     new_messages: Sequence[ModelMessage] = (),
+    silent_model: str | None = None,
 ) -> bool:
     """Close a running reply with its last events and messages, all at once; False if it is closed already.
 
@@ -233,6 +242,7 @@ async def end_reply(
                 status=status,
                 finished_at=func.now(),
                 last_event=replies.c.last_event + len(events),
+                silent_model=func.coalesce(silent_model, replies.c.silent_model),
             )
             .returning(replies.c.chat_key, replies.c.last_event)
         )
@@ -438,7 +448,10 @@ class Replies:
                     cancellation_token=run.token,
                     model=UniqueCalls(
                         self._spending.metered(
-                            turn.owner, turn.reply_key, turn.model_request
+                            turn.owner,
+                            turn.reply_key,
+                            turn.model_request,
+                            turn.silent_model,
                         ),
                         turn.call_ids,
                     ),
@@ -452,6 +465,7 @@ class Replies:
                     ],
                 ),
                 turn,
+                run,
             ),
             on_complete=completed,
             on_cancel=stopped,
@@ -487,10 +501,11 @@ class Replies:
                 status or "interrupted",
                 last_events,
                 new_messages,
+                run.silent_model,
             )
 
     async def _logged(
-        self, stream: AsyncIterator[NativeEvent], turn: Turn
+        self, stream: AsyncIterator[NativeEvent], turn: Turn, run: _Run
     ) -> AsyncIterator[NativeEvent]:
         """The events of a run, with its failure logged: the adapter turns it into an event."""
         try:
@@ -500,6 +515,11 @@ class Replies:
         except RunCancelled:
             raise
         except Exception as error:
+            if (
+                isinstance(error, ModelRequestTimeout)
+                and error.setting == "first_event_timeout"
+            ):
+                run.silent_model = error.model_name
             log.error(
                 "The model failed in reply %s: %s", turn.reply_id, without_words(error)
             )

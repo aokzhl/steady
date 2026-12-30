@@ -35,12 +35,14 @@ class Providers:
     """The only ones the requests go to, whatever others OpenRouter has for the model."""
 
     chat: tuple[str, ...]
+    fallback: tuple[str, ...]
     search: tuple[str, ...]
 
     @property
     def consent(self) -> ConsentText:
+        """It names the ones of the second model also while there is none, so that nobody is asked again for it."""
         return consent_to(
-            [PROVIDERS[each] for each in self.chat],
+            [PROVIDERS[each] for each in dict.fromkeys([*self.chat, *self.fallback])],
             [PROVIDERS[each] for each in self.search],
         )
 
@@ -99,33 +101,40 @@ def _providers(environ: Mapping[str, str], name: str, default: str) -> tuple[str
 
 def providers_from(environ: Mapping[str, str]) -> Providers:
     return Providers(
-        _providers(environ, "ASSISTANT_CHAT_PROVIDERS", "deepinfra,featherless"),
+        _providers(environ, "ASSISTANT_CHAT_PROVIDERS", "mistral"),
+        _providers(environ, "ASSISTANT_FALLBACK_PROVIDERS", "cohere"),
         _providers(environ, "ASSISTANT_EMBEDDING_PROVIDERS", "cohere"),
     )
 
 
 def _thinks(environ: Mapping[str, str]) -> bool:
-    given = environ.get("ASSISTANT_CHAT_THINKING") or "none"
+    given = environ.get("ASSISTANT_CHAT_THINKING") or "low"
     if given not in ("none", "low"):
         raise ValueError("ASSISTANT_CHAT_THINKING must be none or low")
     return given == "low"
 
 
 def chat_model_from(environ: Mapping[str, str]) -> ChatModel:
-    """The model that `ASSISTANT_CHAT_MODEL` names, by its id in OpenRouter; without one, the scripted model."""
+    """The model that `ASSISTANT_CHAT_MODEL` names, by its id in OpenRouter; without one, the scripted model.
+
+    `ASSISTANT_FALLBACK_MODEL` answers when it cannot; without that one it is alone.
+    """
     name = environ.get("ASSISTANT_CHAT_MODEL")
     if not name:
         return ChatModel(scripted_model())
     key = environ.get("ASSISTANT_OPENROUTER_API_KEY")
     if not key:
         raise ValueError("ASSISTANT_CHAT_MODEL requires ASSISTANT_OPENROUTER_API_KEY")
+    fallback = environ.get("ASSISTANT_FALLBACK_MODEL") or None
+    providers = providers_from(environ)
     return openrouter_model(
         name,
         SecretStr(key),
         _number(environ, "ASSISTANT_MAX_INPUT_PRICE_USD", Decimal(1)),
         _number(environ, "ASSISTANT_MAX_OUTPUT_PRICE_USD", Decimal(5)),
-        providers=providers_from(environ).chat,
+        providers=[*providers.chat, *(providers.fallback if fallback else ())],
         thinks=_thinks(environ),
+        fallback=fallback,
     )
 
 
