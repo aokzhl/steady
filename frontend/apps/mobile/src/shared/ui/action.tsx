@@ -20,8 +20,9 @@ export type ActionProps = {
   accessibilityHint?: string | undefined
   onPress: () => void
   /**
-   * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; text: no surface; quiet: small and
-   * muted, for an action the user seldom needs; link: a line of the text it stands under.
+   * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; text: no
+   * surface; quiet: small and muted, for an action the user seldom needs; link: a line of the text it stands
+   * under.
    */
   variant?: 'filled' | 'danger' | 'secondary' | 'text' | 'quiet' | 'link'
   icon?: ComponentType<LucideProps>

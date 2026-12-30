@@ -18,7 +18,7 @@ import type { PropsWithChildren, ReactNode } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { spacing, useColors } from '@/shared/ui/theme'
-import { largeLetters, said, told } from '../chat-text'
+import { largeLetters, largestHeading, said, told } from '../chat-text'
 import { cardPadding } from './card-row'
 
 export type ProposalCardProps = {
@@ -96,6 +96,7 @@ export const ChangeCard = observer(function ChangeCard({
         {deletes && <Trash2 size={14} color={colors.destructive} />}
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={largestHeading}
           style={{ ...said, flexShrink: 1, color: colors.foreground, fontWeight: '600' }}
         >
           {title}

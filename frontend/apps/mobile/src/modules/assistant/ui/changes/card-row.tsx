@@ -3,7 +3,7 @@ import { repeatWords } from '@steady/task-sync/proposal'
 import type { Repeat } from '@steady/task-sync'
 import { observer } from 'mobx-react-lite'
 import { useState, type PropsWithChildren } from 'react'
-import { Platform, Text, View } from 'react-native'
+import { Platform, Text, useWindowDimensions, View } from 'react-native'
 import { LabelBadge } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
 import { useLabels, useProjects } from '@/modules/space'
@@ -38,6 +38,8 @@ type CardRowProps = PropsWithChildren<{
 
 /** One part of a change, with a checkbox while the user decides about it. */
 export const CardRow = ({ chosen = null, children }: CardRowProps) => {
+  // Beside the first line of the title, however large.
+  const besideTitle = Math.max(0, (said.lineHeight * (useWindowDimensions().fontScale - 1)) / 2)
   const isOff = chosen !== null && (!chosen.isChosen || chosen.disabled === true)
   return (
     <View
@@ -52,14 +54,16 @@ export const CardRow = ({ chosen = null, children }: CardRowProps) => {
       }}
     >
       {chosen && (
-        <Checkbox
-          label={`Включить «${chosen.title}»`}
-          checked={chosen.isChosen && chosen.disabled !== true}
-          disabled={chosen.disabled === true}
-          width={dimensions['checkbox-touch']}
-          testID="choose-row"
-          onCheckedChange={chosen.onChange}
-        />
+        <View style={{ marginTop: besideTitle }}>
+          <Checkbox
+            label={`Включить «${chosen.title}»`}
+            checked={chosen.isChosen && chosen.disabled !== true}
+            disabled={chosen.disabled === true}
+            width={dimensions['checkbox-touch']}
+            testID="choose-row"
+            onCheckedChange={chosen.onChange}
+          />
+        </View>
       )}
       <View style={{ flex: 1, opacity: isOff ? 0.45 : 1 }}>{children}</View>
     </View>
@@ -128,7 +132,7 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
 }
 
 /**
- * The line under a title: the values in it go to the next one when there is no room. With a `Pick` in it, which is
+ * The line under a title: the values in it go to the next one when there is no room. With a `ValuePick` in it, which is
  * higher than its text, it is `picked`.
  */
 export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked?: boolean }>) => (

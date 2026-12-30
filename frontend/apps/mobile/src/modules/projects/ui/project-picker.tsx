@@ -73,7 +73,7 @@ export const ProjectChip = (props: Choosing) => (
 )
 
 /** The project of a task in a line of a card. */
-export const ProjectPick = (props: Choosing) => (
+export const ProjectPick = (props: Omit<Choosing, 'problem'>) => (
   <ProjectSelect {...props} look="pick" menuWidth={224} testID="project-pick" />
 )
 

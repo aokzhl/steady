@@ -8,7 +8,7 @@ const height = 30
 /** The space around the value, which stands in line with the text above it all the same. */
 const outset = 5
 
-type PickProps = {
+type ValuePickProps = {
   icon?: ReactNode
   text: string
   /** What it is and what is chosen: «Проект: Личное». */
@@ -23,7 +23,7 @@ type PickProps = {
 }
 
 /** A value in a line of text that a tap changes, in a sheet or a menu. */
-export const Pick = ({ icon, text, disabled = false, ...props }: PickProps) => {
+export const ValuePick = ({ icon, text, disabled = false, ...props }: ValuePickProps) => {
   const colors = useColors()
   return (
     <Pressable

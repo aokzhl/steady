@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
+import { ScrollView } from 'react-native'
 import type { Assistant } from '@steady/stores/assistant'
 import type { ProposedChange, ProposedTask } from '@steady/task-sync'
 import {
@@ -175,6 +176,24 @@ test('nothing chosen or a task without a title is not applied, and two presses d
   await settled()
   expect(card().getByText('Добавлено: 1')).toBeOnTheScreen()
   expect(decided()).toHaveLength(1)
+})
+
+test('a title decided about while it is typed in lets the talk follow the answer again', async () => {
+  await openCard()
+  const title = rowOf(0).getByTestId('proposal-title')
+  const field = { measureInWindow: () => {} }
+  await act(async () => void fireEvent(title, 'focus', { currentTarget: field }))
+  // The field comes into view with the next frame.
+  await act(async () => void (await jest.advanceTimersByTimeAsync(20)))
+  const toEnd = jest.spyOn(ScrollView.prototype as never, 'scrollToEnd')
+  const grows = () =>
+    act(async () => void fireEvent(screen.getByTestId('assistant-talk'), 'contentSizeChange', 1, 1))
+  await grows()
+  expect(toEnd).not.toHaveBeenCalled()
+  await tap('apply-proposal')
+  await settled()
+  await grows()
+  expect(toEnd).toHaveBeenCalled()
 })
 
 test('«Отменить» brings the card back as it was corrected, and tells why it cannot', async () => {

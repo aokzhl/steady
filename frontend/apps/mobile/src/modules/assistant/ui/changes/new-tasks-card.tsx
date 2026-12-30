@@ -8,7 +8,7 @@ import { Keyboard } from 'react-native'
 import { ProjectPick } from '@/modules/projects'
 import { useProjects, useSpace } from '@/modules/space'
 import { ScheduleSheet } from '@/modules/task-schedule'
-import { Pick } from '@/shared/ui/pick'
+import { ValuePick } from '@/shared/ui/value-pick'
 import {
   CardRow,
   RowLabels,
@@ -97,7 +97,7 @@ const SchedulePick = observer(function SchedulePick({ item }: { item: ProposedIt
   const text = proposedDayLabel(value, today)
   return (
     <>
-      <Pick
+      <ValuePick
         text={text}
         accessibilityLabel={`День: ${text}`}
         accessibilityHint="Открывает расписание"

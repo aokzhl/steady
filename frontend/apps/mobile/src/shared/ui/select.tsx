@@ -2,7 +2,7 @@ import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import { useRef, useState, type ReactNode } from 'react'
 import { Pressable, Text, useWindowDimensions, type HostInstance } from 'react-native'
 import { Menu, MenuAction, MenuChoice, useMenuAnchor } from './menu'
-import { Pick } from './pick'
+import { ValuePick } from './value-pick'
 import { controlHeight, dimensions, spacing, touchSlop, typography, useColors } from './theme'
 
 /** How many choices the menu draws at a time. */
@@ -45,8 +45,8 @@ export function Select<Value extends string | null>({
   onChange: (value: Value) => void
 }) {
   const colors = useColors()
-  const trigger = useRef<HostInstance>(null)
-  const menu = useMenuAnchor(trigger)
+  const anchor = useRef<HostInstance>(null)
+  const menu = useMenuAnchor(anchor)
   const [drawn, setDrawn] = useState(portion)
   // The largest text has room for a word or two in a line.
   const lines = useWindowDimensions().fontScale > 1.6 ? 2 : 1
@@ -56,8 +56,8 @@ export function Select<Value extends string | null>({
     setDrawn(portion)
     menu.show()
   }
-  const told = {
-    ref: trigger,
+  const trigger = {
+    ref: anchor,
     accessibilityLabel: `${label}: ${valueText}`,
     accessibilityHint: hint,
     testID,
@@ -66,7 +66,7 @@ export function Select<Value extends string | null>({
   }
   const field = (
     <Pressable
-      {...told}
+      {...trigger}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       hitSlop={touchSlop}
@@ -105,7 +105,7 @@ export function Select<Value extends string | null>({
   )
   return (
     <>
-      {look === 'pick' ? <Pick {...told} icon={icon} text={valueText} /> : field}
+      {look === 'pick' ? <ValuePick {...trigger} icon={icon} text={valueText} /> : field}
       {menu.open && (
         <Menu
           anchor={menu.anchor}

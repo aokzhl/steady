@@ -44,7 +44,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
   const isHeld = useRef(false)
   const glides = useRef(false)
   // The keyboard moves the talk itself.
-  const { viewport, reveal, onScroll } = useContentReveal(region, { glides: false })
+  const { viewport, reveal, onScroll } = useContentReveal(region, { animated: false })
   /** The field that was focused last; empty once the focus has left it. */
   const typedIn = useRef<RefObject<HostInstance | null> | null>(null)
   const revealField = useCallback<Reveal>(
