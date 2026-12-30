@@ -7,11 +7,14 @@ import { Text, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { NoticeStore } from '@/shared/lib/notice-store'
 import { useComing } from '@/shared/ui/coming'
 import { IconButton } from '@/shared/ui/icon-button'
+import { SheetNotice } from '@/shared/ui/notice'
 import { spacing, useColors } from '@/shared/ui/theme'
 import { Window } from '@/shared/ui/window'
 import { useAssistant } from './assistant-provider'
+import { chatMargin } from './chat-text'
 import { Composer } from './composer'
 import { Consent } from './consent'
 import { HistoryButton } from './history-button'
@@ -25,7 +28,7 @@ export const AssistantChatScreen = observer(function AssistantChatScreen({
   onSignIn: () => void
 }) {
   const place = useAssistant()
-  const { assistant, isShown, close } = place
+  const { assistant, desk, isShown, close } = place
   const isClosed = assistant?.access === 'closed'
   useEffect(() => {
     // The account has left the beta while it was open.
@@ -34,14 +37,30 @@ export const AssistantChatScreen = observer(function AssistantChatScreen({
   if (!isShown || !assistant?.isThere) return null
   return (
     <Window onRequestClose={close}>
-      <OpenChat assistant={assistant} onClose={close} onSignIn={onSignIn} />
+      <OpenChat
+        assistant={assistant}
+        notice={desk?.notice ?? null}
+        onClose={close}
+        onSignIn={onSignIn}
+      />
     </Window>
   )
 })
 
-type OpenChatProps = { assistant: Assistant; onClose: () => void; onSignIn: () => void }
+type OpenChatProps = {
+  assistant: Assistant
+  /** What was done with a task over the chat, as its deletion with «Отменить». */
+  notice: NoticeStore | null
+  onClose: () => void
+  onSignIn: () => void
+}
 
-const OpenChat = observer(function OpenChat({ assistant, onClose, onSignIn }: OpenChatProps) {
+const OpenChat = observer(function OpenChat({
+  assistant,
+  notice,
+  onClose,
+  onSignIn,
+}: OpenChatProps) {
   const { chat, asksConsent } = assistant
   const colors = useColors()
   const { shown, slides, still } = useComing()
@@ -66,6 +85,17 @@ const OpenChat = observer(function OpenChat({ assistant, onClose, onSignIn }: Op
       ) : (
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <Talk chat={chat} />
+          <View>
+            {notice && (
+              <SheetNotice
+                notice={notice}
+                style={{
+                  ...{ position: 'absolute', bottom: '100%', left: chatMargin, right: chatMargin },
+                  alignItems: 'flex-start',
+                }}
+              />
+            )}
+          </View>
           <Composer chat={chat} onSignIn={onSignIn} />
         </KeyboardAvoidingView>
       )}

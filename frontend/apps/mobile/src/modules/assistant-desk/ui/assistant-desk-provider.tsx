@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite'
-import { createContext, use, useMemo, type PropsWithChildren } from 'react'
-import { AssistantProvider } from '@/modules/assistant'
+import { createContext, use, useEffect, useMemo, type PropsWithChildren } from 'react'
+import { AssistantProvider, useAssistant } from '@/modules/assistant'
 import { useSettingsPlace } from '@/modules/settings'
 import { OpenedDetails, useRestoredTasks } from '@/modules/tasks'
 import { OpenDesk } from '../model/assistant-desk'
@@ -35,7 +35,11 @@ export const AssistantDeskProvider = observer(function AssistantDeskProvider({
 })
 
 /** The details of the task that was opened from the chat, over it. */
-export const TaskOverChat = () => {
+export const TaskOverChat = observer(function TaskOverChat() {
   const desk = use(DeskContext)
+  const { isShown } = useAssistant()
+  useEffect(() => {
+    if (isShown) return desk?.openOver()
+  }, [desk, isShown])
   return desk && <OpenedDetails tasks={desk.tasks} />
-}
+})

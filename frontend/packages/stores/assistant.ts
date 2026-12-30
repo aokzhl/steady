@@ -50,6 +50,7 @@ export type {
 export {
   blockedReason,
   doingWords,
+  foundNoteWords,
   interruptedWords,
   seenWords,
 } from './model/assistant/chat-words.ts'

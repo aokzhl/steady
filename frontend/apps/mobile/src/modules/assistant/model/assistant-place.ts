@@ -5,6 +5,7 @@ import { action, makeObservable, observable, observableRef, reaction, runInActio
 import { AppState, Keyboard } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { onReturn } from '@/shared/lib/app-return'
+import type { NoticeStore } from '@/shared/lib/notice-store'
 import { keepLeftover, readLeftover } from '../api/draft-storage'
 import { assistantApi } from '../service/assistant-api'
 
@@ -14,10 +15,15 @@ export type AssistantDesk = {
   seen: () => Seen | null
   /** Opens the details of an occurrence, by its id, over the chat. */
   openTask: (occurrence: string) => void
-  /** Closes the details over the chat once what is typed in them is kept, then goes on to `next`. */
-  leaveTask: (next: () => void) => void
-  /** Closes all the details, then calls `leave`, which closes the chat, and opens the screen. */
+  /**
+   * Closes the details over the chat, if there are any, once what is typed in them is kept, and gives their task as
+   * it is from then on, observably.
+   */
+  leaveTask: (left: (task: () => Seen | null) => void) => void
+  /** Opens the screen in the place of the chat, which `leave` closes, and of all the details. */
   openScreen: (screen: AskedScreen, leave: () => void) => void
+  /** What the commands on the tasks have done. */
+  readonly notice: NoticeStore
 }
 
 type OpenedFor = {
@@ -46,9 +52,9 @@ export class AssistantPlace {
   /** Null for a guest and until the place in the space is known. */
   assistant: Assistant | null = null
   isShown = false
-  private desk: AssistantDesk | null = null
+  desk: AssistantDesk | null = null
   /** The task whose details over the chat have called it: until it closes it is about that one. */
-  private about: Seen | null = null
+  private about: (() => Seen | null) | null = null
 
   constructor() {
     makeObservable<this, 'about'>(this, {
@@ -59,13 +65,14 @@ export class AssistantPlace {
     })
   }
 
-  /** Opens the chat; from the details of a task over it, goes back to it with that task. */
   readonly show = () => {
-    if (this.isShown && this.desk) {
-      this.about = this.desk.seen()
-      this.desk.leaveTask(() => {})
-    }
     this.isShown = true
+  }
+  /** Opens the chat from the details of a task; the ones over the chat give way to it. */
+  readonly showWithTask = () => {
+    this.assistant?.chat.context.showAgain()
+    if (!this.isShown) return this.show()
+    this.desk?.leaveTask((task) => runInAction(() => (this.about = task)))
   }
   readonly close = () => {
     this.isShown = false
@@ -110,7 +117,7 @@ export class AssistantPlace {
       ...trying(() => readLeftover(account)),
       remember: (change) => place.move(change),
       newId: randomUUID,
-      context: new SeenContext(() => this.about ?? desk.seen()),
+      context: new SeenContext(() => this.about?.() ?? desk.seen()),
       openScreen: (screen) => {
         // Who has closed the chat meanwhile does something else now.
         if (this.isShown) desk.openScreen(screen, this.close)

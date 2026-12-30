@@ -1,7 +1,7 @@
-import type { AskedScreen } from '@steady/stores/assistant-api'
+import type { AskedScreen, Seen } from '@steady/stores/assistant-api'
 import type { AssistantDesk } from '@/modules/assistant'
 import type { SettingsPlace } from '@/modules/settings'
-import { ScreenTasks, type OpenSpace } from '@/modules/tasks'
+import { ScreenTasks, seenTask, type OpenSpace } from '@/modules/tasks'
 
 type OpenDeskProps = {
   space: OpenSpace
@@ -32,12 +32,26 @@ export class OpenDesk implements AssistantDesk {
   }
   // The cards may have a task that no list on the screen has.
   readonly openTask = (occurrence: string) => this.tasks.open(occurrence, true)
-  readonly leaveTask = (next: () => void) => this.props.space.leaveDetails(next)
-  readonly openScreen = (screen: AskedScreen, leave: () => void) =>
-    this.props.space.leaveAllDetails(() => {
+  readonly leaveTask = (left: (task: () => Seen | null) => void) => {
+    const { sheet } = this.tasks
+    const top = sheet?.child ?? sheet
+    // It is still there after they are closed, with what has changed since.
+    void top?.leave(() => left(() => top.task && seenTask(top.task)))
+  }
+  readonly openScreen = (screen: AskedScreen, leave: () => void) => {
+    const goOn = () => {
       leave()
-      this.show(screen)
-    })
+      // What cannot be kept in the ones under the chat is asked over them, not over the chat.
+      this.props.space.leaveDetails(() => this.show(screen))
+    }
+    if (this.tasks.sheet) this.leaveTask(goOn)
+    else goOn()
+  }
+  get notice() {
+    return this.props.space.notice
+  }
+  /** Opens every task over the chat until the returned stop is called. */
+  readonly openOver = () => this.props.space.openOverWith(this.openTask)
 
   private show(screen: AskedScreen) {
     const { space, settings, onAccount } = this.props
@@ -49,6 +63,8 @@ export class OpenDesk implements AssistantDesk {
     if (screen.kind === 'label') place.openList({ label: screen.id })
     if (screen.kind === 'module') place.openModule(screen.module)
     if (screen.kind === 'task')
-      void space.showOccurrence(screen.occurrence, 'Не удалось открыть задачу.')
+      void space
+        .showInList(screen.occurrence, 'Не удалось открыть задачу.')
+        .catch((error: unknown) => console.error('Steady assistant', error))
   }
 }

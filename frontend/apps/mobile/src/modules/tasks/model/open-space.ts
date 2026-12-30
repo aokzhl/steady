@@ -1,4 +1,4 @@
-import type { Label } from '@steady/stores'
+import type { Label, OpenedTask } from '@steady/stores'
 import type { Seen } from '@steady/stores/assistant-api'
 import type {
   FirstLoad,
@@ -64,6 +64,13 @@ export type TaskStorage = {
   firstLoad: FirstLoad
 }
 
+/** A task as the Assistant is told of it; a deleted one is nothing to talk about. */
+export function seenTask({ taskId, parent, occurrence }: OpenedTask): Seen | null {
+  if (isDeleted(occurrence)) return null
+  const id = taskReference({ taskId, series: occurrence.series })
+  return { kind: 'task', id, name: pathLabel({ parent, title: occurrence.task.title }) }
+}
+
 /**
  * The open space of the guest or an account: what the user does with its tasks whatever screen shows them.
  * The records and the place are of the stores. One for the space: it never changes, and what reads it is
@@ -89,6 +96,8 @@ export class OpenSpace {
   private readonly rows = createMovingRows()
   /** The details on screen, which the space reads one at a time: the ones over the others. */
   private sheets: readonly OpenSheet[] = []
+  /** Opens an occurrence over what covers the lists, as the chat of the Assistant does; null while nothing does. */
+  private openOver: ((occurrence: string) => void) | null = null
   private isStarted = false
   private unfollow = () => {}
 
@@ -185,11 +194,16 @@ export class OpenSpace {
     runInAction(() => (this.found = { id: item.id, module }))
   }
   readonly clearFound = () => runInAction(() => (this.found = null))
+  /** Shows the task of the session with its details open, by its occurrence: where the user is, or in its list. */
+  readonly showOccurrence = async (id: string) => {
+    if (this.openOver) this.openOver(id)
+    else await this.showInList(id, 'Не удалось открыть задачу сессии.')
+  }
   /**
    * Shows an occurrence with its details open, by its id, in the tasks: over the list on screen if it is
    * there, else over the one that has it. One that is gone tells the `failure`.
    */
-  readonly showOccurrence = async (id: string, failure: string) => {
+  readonly showInList = async (id: string, failure: string) => {
     const { today } = this.stores
     const read = await readTask(this.owner, id)
     if (read === null) return this.notice.show({ label: failure, undo: null })
@@ -249,11 +263,8 @@ export class OpenSpace {
    */
   get seen(): Seen {
     const task = this.sheet?.task
-    if (task && !isDeleted(task.occurrence)) {
-      const { taskId, parent, occurrence } = task
-      const id = taskReference({ taskId, series: occurrence.series })
-      return { kind: 'task', id, name: pathLabel({ parent, title: occurrence.task.title }) }
-    }
+    const seen = task ? seenTask(task) : null
+    if (seen) return seen
     const { module, list } = this.view
     if (module !== 'tasks') return { kind: 'module', id: module, name: moduleNames[module] }
     const { project, working } = this
@@ -265,17 +276,19 @@ export class OpenSpace {
       ? { kind: 'project', id: list.project, name }
       : { kind: 'label', id: list.label, name }
   }
-  /** Closes the details over the others once what is typed in them is kept, then goes on to `next`. */
-  readonly leaveDetails = (next: () => void) => {
-    if (this.sheet) void this.sheet.leave(next)
-    else next()
-  }
-  /** The same with all the details that are open, one after another. */
-  readonly leaveAllDetails = (next: () => void) => {
+  /** Closes all the details, each once what is typed in it is kept, then goes on to `next`. */
+  readonly leaveDetails = (next: () => void): void => {
     const { sheet } = this
     if (!sheet) return next()
-    const goOn = () => this.leaveAllDetails(next)
-    this.leaveDetails(() => void when(() => !this.sheets.includes(sheet), goOn))
+    const goOn = () => this.leaveDetails(next)
+    void sheet.leave(() => void when(() => !this.sheets.includes(sheet), goOn))
+  }
+  /** Opens the tasks with `open` while something stands over the lists, until the returned stop is called. */
+  readonly openOverWith = (open: (occurrence: string) => void) => {
+    this.openOver = open
+    return () => {
+      this.openOver = null
+    }
   }
 
   /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */

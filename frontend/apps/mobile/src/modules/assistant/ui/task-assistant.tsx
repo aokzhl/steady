@@ -8,7 +8,7 @@ import { useAssistant } from './assistant-provider'
  * Assistant. `onOpen` leaves the fields of the details first.
  */
 export const TaskAssistant = observer(function TaskAssistant({ onOpen }: { onOpen: () => void }) {
-  const { assistant, show } = useAssistant()
+  const { assistant, showWithTask } = useAssistant()
   if (!assistant?.isThere) return null
   return (
     <IconButton
@@ -18,7 +18,7 @@ export const TaskAssistant = observer(function TaskAssistant({ onOpen }: { onOpe
       testID="task-assistant"
       onPress={() => {
         onOpen()
-        show()
+        showWithTask()
       }}
     />
   )

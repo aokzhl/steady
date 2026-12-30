@@ -3,6 +3,7 @@ import type { AskedScreen, OpenedCall } from '@steady/stores/assistant-api'
 import type { TaskOccurrence } from '@steady/task-sync'
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { router } from 'expo-router'
+import { Alert } from 'react-native'
 import {
   a,
   ask,
@@ -291,6 +292,87 @@ test('from a task over the chat the icon leads back to the chat, which is about 
   await tap('close-assistant')
   await tap('nav-assistant')
   expect(seen()).toHaveTextContent('Вижу: Сегодня')
+})
+
+const rename = (title: string) =>
+  act(async () => void fireEvent.changeText(screen.getByTestId('details-title'), title))
+
+test('the task of the chat has the name typed a moment ago, and once deleted it is nothing to see', async () => {
+  await openChat()
+  await askForTasks('task-1')
+  await press('Отправить прототип, 21 дек.')
+  await settled()
+  await rename('Отправить макет')
+  await tap('task-assistant')
+  await settled()
+  expect(seen()).toHaveTextContent('Вижу: задача «Отправить макет»')
+  await press('Отправить макет, 21 дек.')
+  await settled()
+  await tap('delete-task')
+  await settled()
+  expect(seen()).toHaveTextContent('Вижу: Сегодня')
+  // The chat tells what was done over it, and takes it back.
+  expect(screen.getByTestId('notice')).toHaveTextContent(/^Задача перемещена в «Удалённые»/)
+  await tap('notice-undo')
+  await settled()
+  expect(row('Отправить макет, 21 дек.')).toBeOnTheScreen()
+})
+
+test('two taps on the icon leave the details under the chat, and what was hidden shows again', async () => {
+  await signIn(a)
+  await startApp()
+  await settled()
+  await openDetails('Подготовить экран')
+  const icon = screen.getByTestId('task-assistant')
+  await act(async () => void fireEvent.press(icon))
+  await act(async () => void fireEvent.press(icon))
+  await settled()
+  await tap('hide-seen')
+  expect(seen()).toBeNull()
+  await tap('close-assistant')
+  expect(openTitle()).toBe('Подготовить экран')
+  await tap('task-assistant')
+  expect(seen()).toHaveTextContent('Вижу: задача «Подготовить экран»')
+})
+
+test('the task of the session opens over the chat from another one that is there', async () => {
+  await openChat()
+  await askForTasks('task-0', 'task-1')
+  await press('Подготовить экран, Сегодня')
+  await settled()
+  await tap('details-focus')
+  await tap('start-stopwatch')
+  await settled()
+  await pressBack()
+  await press('Отправить прототип, 21 дек.')
+  await settled()
+  await tap('details-focus')
+  await tap('open-session-task')
+  await settled()
+  expect(openTitle()).toBe('Подготовить экран')
+  await pressBack()
+  expect(chatIsOpen()).toBe(true)
+  expect(row('Подготовить экран, Сегодня')).toBeOnTheScreen()
+})
+
+test('what cannot be kept is asked about first, and then the screen opens all the same', async () => {
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+  await openChat()
+  await askForTasks('task-1')
+  gives('open_screen', { opens: { kind: 'module', module: 'report' }, isLast: true })
+  await ask(recording('screen').asked)
+  await press('Отправить прототип, 21 дек.')
+  await settled()
+  await rename(' ')
+  await play('screen', 1)
+  await settled()
+  expect(screen.getByTestId('assistant', underSheets)).toBeOnTheScreen()
+  const buttons = asked.mock.lastCall![2]!
+  await act(async () => buttons.find(({ text }) => text === 'Отменить правку')!.onPress!())
+  await settled()
+  expect(chatIsOpen()).toBe(false)
+  expect(screen.getByRole('header', { name: 'Отчёт' })).toBeOnTheScreen()
+  expect(device.files.get(file)![1]!.title).toBe('Отправить прототип')
 })
 
 test('a guest and an account outside of the beta have no icon in the details', async () => {

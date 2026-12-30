@@ -575,10 +575,11 @@ export class TaskSheet {
           note.discard()
         },
         null,
+        next,
       )
     const problem = await title.save()
     if (problem !== null && problem === this.blocked)
-      return this.askAboutBlocked('Название не сохранено', problem, title.discard)
+      return this.askAboutBlocked('Название не сохранено', problem, title.discard, next)
     if (problem !== null)
       return this.askToGiveUp(
         'Название не сохранено',
@@ -586,26 +587,29 @@ export class TaskSheet {
         title.discard,
         // The same invalid title would fail again: the user corrects it first.
         problem === titleWriteFailed ? null : () => this.titleField.current?.focus(),
+        next,
       )
     if (!(await note.save())) {
       if (this.blocked !== null)
-        return this.askAboutBlocked('Заметка не сохранена', this.blocked, note.discard)
+        return this.askAboutBlocked('Заметка не сохранена', this.blocked, note.discard, next)
       const wrong = note.problem
       return this.askToGiveUp(
         'Заметка не сохранена',
         wrong ?? 'Не удалось сохранить заметку. Повторите попытку.',
         note.discard,
         wrong === null ? null : () => this.editor.begin(),
+        next,
       )
     }
     if (!(await subtask.add())) {
       if (this.blocked !== null)
-        return this.askAboutBlocked('Подзадача не добавлена', this.blocked, subtask.discard)
+        return this.askAboutBlocked('Подзадача не добавлена', this.blocked, subtask.discard, next)
       return this.askToGiveUp(
         'Подзадача не добавлена',
         subtask.problem ?? '',
         subtask.discard,
         titleProblem(subtask.text) === null ? null : () => this.subtaskField.current?.focus(),
+        next,
       )
     }
     if (!title.isUnsaved && note.status === 'saved') next()
@@ -613,7 +617,7 @@ export class TaskSheet {
   /** Closes the details as `close` does, and what they are over with them, then goes on to `next`. */
   readonly leave = (next: () => void) => this.close(() => this.owner.leave(next))
   /** Leaving what was typed for a task another device took away. */
-  private askAboutBlocked(title: string, reason: string, discard: () => void) {
+  private askAboutBlocked(title: string, reason: string, discard: () => void, next: () => void) {
     SystemDialog.alert(
       title,
       reason,
@@ -624,26 +628,27 @@ export class TaskSheet {
           style: 'destructive',
           onPress: () => {
             discard()
-            void this.close()
+            void this.close(next)
           },
         },
         {
           text: this.isArchived ? 'Восстановить проект' : 'Восстановить',
           onPress: () =>
             void this.bringBack({ project: true }).then((back) =>
-              back ? this.close() : undefined,
+              back ? this.close(next) : undefined,
             ),
         },
       ],
       { cancelable: true },
     )
   }
-  /** Asks about what could not be kept: to give it up and close, or to try again or `correct` it. */
+  /** Asks about what could not be kept: to give it up and go on to `next`, or to try again or `correct` it. */
   private askToGiveUp(
     title: string,
     problem: string,
     discard: () => void,
     correct: (() => void) | null,
+    next: () => void,
   ) {
     SystemDialog.alert(
       title,
@@ -654,10 +659,10 @@ export class TaskSheet {
           style: 'destructive',
           onPress: () => {
             discard()
-            void this.close()
+            void this.close(next)
           },
         },
-        { text: 'Повторить', onPress: () => (correct ? correct() : void this.close()) },
+        { text: 'Повторить', onPress: () => (correct ? correct() : void this.close(next)) },
       ],
       { cancelable: true },
     )

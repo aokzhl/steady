@@ -1,6 +1,6 @@
 import { ChevronRight, FileText } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { AssistantChat, ShownResult } from '@steady/stores/assistant'
+import { foundNoteWords, type AssistantChat, type ShownResult } from '@steady/stores/assistant'
 import type { ReferredTask } from '@steady/task-sync'
 import { noteQuote } from '@steady/task-sync/note-quote'
 import { pathLabel } from '@steady/task-sync/subtask'
@@ -47,10 +47,6 @@ const NoteLink = observer(function NoteLink({
   const { desk } = useAssistant()
   // The note may have lost the words since.
   const quote = noteQuote(note, words) ?? noteQuote(note, null)
-  const [what, bare] = item.parent
-    ? ['подзадачи', 'Подзадача без заметки']
-    : ['задачи', 'Задача без заметки']
-  const deleted = item.deletedAt === null ? '' : 'удалённой '
   return (
     <button
       type="button"
@@ -70,9 +66,7 @@ const NoteLink = observer(function NoteLink({
             pathLabel(item)
           )}
         </span>
-        <span className="assistant-row-meta">
-          {quote ? `Заметка ${deleted}${what} «${pathLabel(item)}»` : bare}
-        </span>
+        <span className="assistant-row-meta">{foundNoteWords(item, quote !== null)}</span>
       </span>
       <ChevronRight aria-hidden />
     </button>

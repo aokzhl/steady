@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite'
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
 import {
   Pressable,
   Text,
@@ -27,17 +27,16 @@ export const NoticeBar = observer(function NoticeBar({
   sheet?: boolean
 }) {
   const colors = useColors()
-  const { text, isFailed, isFinal, isPending, undo, isInSheet, setInSheet } = notice
+  const { text, isFailed, isFinal, isPending, undo, showIn } = notice
+  const id = useId()
   // Beside «Отменить» the largest text would have room for a letter in a line.
   const stacked = useWindowDimensions().fontScale > 1.6
   useEffect(() => {
-    if (!sheet) return
-    setInSheet(true)
-    return () => setInSheet(false)
-  }, [sheet, setInSheet])
+    if (sheet) return showIn(id)
+  }, [sheet, showIn, id])
   const font = { color: colors['popover-foreground'], fontSize: 12, lineHeight: 18 } as const
   return (
-    <Swap id={text === null || isInSheet !== sheet ? null : 'notice'} rises>
+    <Swap id={text === null || notice.sheet !== (sheet ? id : null) ? null : 'notice'} rises>
       <View
         testID="notice"
         style={{
