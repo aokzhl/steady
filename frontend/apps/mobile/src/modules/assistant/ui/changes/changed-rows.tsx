@@ -25,8 +25,8 @@ export const ChangedRows = ({ rows }: ChangedRowsProps) => {
           testID="changed-row"
           style={{ flexDirection: isLarge ? 'column' : 'row', columnGap: 14 }}
         >
-          {/* As wide as «Рабочий интервал» on an iPhone, so the values stand in a column. */}
-          <Text style={{ ...muted, ...(!isLarge && { width: '33%' }) }}>{label}</Text>
+          {/* Room for «Рабочий интервал» in a line, and the values stand in a column. */}
+          <Text style={{ ...muted, ...(!isLarge && { width: '36%' }) }}>{label}</Text>
           <View
             style={{
               flexDirection: 'row',
