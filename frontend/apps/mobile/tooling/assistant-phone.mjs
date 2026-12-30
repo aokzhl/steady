@@ -34,7 +34,7 @@ import {
 } from '../../desktop/tooling/production-mac.mjs'
 import { runTogether } from './smoke/batch.mjs'
 import { emptyDirectory, readFlow } from './smoke/flows.mjs'
-import { mobile, prepareToolchains, say, stopCommands } from './smoke/host.mjs'
+import { installDependencies, mobile, prepareToolchains, say, stopCommands } from './smoke/host.mjs'
 import { startIos } from './smoke/ios.mjs'
 import { nativeBuild, product, withJavaScript } from './smoke/native-build.mjs'
 import { forgetServices, verifyProduction } from './smoke/production.mjs'
@@ -83,9 +83,8 @@ function stepsOf(page) {
       say('mac: отмена пришла')
     },
     async writesNote() {
-      await writeNote(page, {
-        ...{ title: 'Документы на машину', note: 'Полис ОСАГО заканчивается 14 марта' },
-      })
+      const note = 'Полис ОСАГО заканчивается 14 марта'
+      await writeNote(page, { title: 'Документы на машину', note })
       say('mac: заметка записана')
     },
     async beginsChat() {
@@ -143,11 +142,17 @@ function forgetPassword(directory) {
 
 if (isStand) throw new Error('Телефон проверяется только с production')
 const output = join(results, flow.name)
+// Also when the run is cancelled, which ends this process at once.
+process.on('exit', () => {
+  stopCommands()
+  for (const logs of [output, join(homedir(), '.maestro/tests')]) forgetPassword(logs)
+})
 let device
 let server
 let failure
 try {
   await prepareToolchains(['ios'])
+  await installDependencies()
   emptyDirectory(results)
   emptyDirectory(output)
   const build = await buildApp()
@@ -171,13 +176,10 @@ try {
       say(`ios: ${flow.name} ${why === null ? 'прошёл' : 'УПАЛ'}${took ? `, ${took}` : ''}`)
     },
   })
-  if (page) await deleteTasks(page)
 } finally {
-  stopCommands()
   server?.close()
   await closeMacs()
   await device?.rest()
-  for (const logs of [output, join(homedir(), '.maestro/tests')]) forgetPassword(logs)
 }
 say(`Снимки: ${output}`)
 if (failure !== null) {

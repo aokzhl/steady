@@ -1,5 +1,5 @@
 appId: app.steady.mobile
-# Signs in to a ready account of the stub, EMAIL with PASSWORD, and waits for the Assistant in the bar unless
+# Signs in to the account EMAIL with PASSWORD, of the stub or of production, and waits for the Assistant in the bar unless
 # ASSISTANT_IS is «away».
 ---
 - extendedWaitUntil:

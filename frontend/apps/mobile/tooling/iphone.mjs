@@ -16,7 +16,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { appId, cache, prepareToolchains, run, say } from './smoke/host.mjs'
+import { appId, cache, installDependencies, prepareToolchains, run, say } from './smoke/host.mjs'
 import { buildForIphone } from './smoke/native-build.mjs'
 import { forgetServices, verifyProduction } from './smoke/production.mjs'
 
@@ -81,28 +81,32 @@ async function readProfile(file) {
   const profile = await run('security', ['cms', '-D', '-i', file])
   return {
     app: profile.match(/<key>application-identifier<\/key>\s*<string>(.+?)<\/string>/)?.[1],
-    until: new Date(profile.match(/<key>ExpirationDate<\/key>\s*<date>(.+?)<\/date>/)[1]),
+    until: new Date(profile.match(/<key>ExpirationDate<\/key>\s*<date>(.+?)<\/date>/)?.[1]),
   }
 }
 
+const profiles = join(homedir(), 'Library/Developer/Xcode/UserData/Provisioning Profiles')
+const asideProfiles = join(cache, 'iphone-profiles')
+/** The names of the profiles that are put aside until the app has a new one. */
+let aside = []
+// Whatever ends the command before that, they come back.
+process.on('exit', () => {
+  for (const name of aside) renameSync(join(asideProfiles, name), join(profiles, name))
+})
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(130))
+
 /**
  * Puts aside the profiles of the app that are about to end, so that Xcode asks Apple for a new one: it would take
- * the old one until its last minute, and with a free Apple ID a profile lasts a week. Returns how to put them back.
+ * the old one until its last minute, and with a free Apple ID a profile lasts a week.
  */
 async function putAsideOldProfiles(team) {
-  const directory = join(homedir(), 'Library/Developer/Xcode/UserData/Provisioning Profiles')
-  const aside = join(cache, 'iphone-profiles')
-  mkdirSync(aside, { recursive: true })
-  const moved = []
-  for (const name of existsSync(directory) ? readdirSync(directory) : []) {
+  mkdirSync(asideProfiles, { recursive: true })
+  for (const name of existsSync(profiles) ? readdirSync(profiles) : []) {
     if (!name.endsWith('.mobileprovision')) continue
-    const { app, until } = await readProfile(join(directory, name))
-    if (app !== `${team}.${appId}` || until - Date.now() > 5 * 86_400_000) continue
-    renameSync(join(directory, name), join(aside, name))
-    moved.push(name)
-  }
-  return () => {
-    for (const name of moved) renameSync(join(aside, name), join(directory, name))
+    const { app, until } = await readProfile(join(profiles, name))
+    if (app !== `${team}.${appId}` || !(until - Date.now() < 5 * 86_400_000)) continue
+    renameSync(join(profiles, name), join(asideProfiles, name))
+    aside.push(name)
   }
 }
 
@@ -110,17 +114,16 @@ try {
   await prepareToolchains(['ios'])
   // Before the build, which takes minutes.
   const iphone = onlyBuilds ? null : await findIphone()
+  await installDependencies()
   forgetServices()
   mkdirSync(cache, { recursive: true })
   const log = join(cache, 'iphone.log')
   rmSync(log, { force: true })
   say(`iphone: собираю, около пяти минут. Лог: ${log}`)
   const team = await findTeam()
-  const putBack = await putAsideOldProfiles(team)
-  const app = await buildForIphone({ team, log }).catch((error) => {
-    putBack()
-    throw error
-  })
+  await putAsideOldProfiles(team)
+  const app = await buildForIphone({ team, log })
+  aside = []
   verifyProduction(app)
   say(`iphone: собрано, ${app}`)
   if (iphone) {

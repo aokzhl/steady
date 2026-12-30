@@ -8,9 +8,8 @@
 // instead, and STEADY_CHECK_PASSWORD_FILE names another file with the password.
 import { expect } from '@playwright/test'
 import {
-  apps,
   askFor,
-  assistant,
+  assistantOrigin,
   bridge,
   closeMacs,
   dayAfter,
@@ -20,13 +19,14 @@ import {
   field,
   inPanel,
   isStand,
+  macs,
   openAssistant,
   openMac,
   panel,
   say,
   settled,
   slow,
-  start,
+  startMac,
   tasks,
   today,
   turnOff,
@@ -91,7 +91,7 @@ async function findNote(page, { title, note, question, quote }) {
 
 /** Whether the service answers. */
 const answers = () =>
-  fetch(assistant + '/health/ready', { signal: AbortSignal.timeout(5000) }).then(
+  fetch(assistantOrigin + '/health/ready', { signal: AbortSignal.timeout(5000) }).then(
     (response) => response.ok,
     () => false,
   )
@@ -120,9 +120,9 @@ async function withoutService(page, other, asked) {
     ...{ question: 'Где у меня записано про огород?', quote: 'семена укропа' },
   }
   await writeNote(page, note)
-  const [[scratch, app]] = apps
+  const [[scratch, app]] = macs
   await app.close()
-  page = await start(scratch)
+  page = await startMac(scratch)
   await openAssistant(page)
   await expect(panel(page)).toContainText('Ассистент пока не отвечает', slow)
   say('Задачи идут в обе стороны, Steady после перезапуска говорит, что Ассистент не отвечает')
@@ -135,13 +135,18 @@ async function withoutService(page, other, asked) {
   return page
 }
 
+/** Deletes the tasks and waits until the other Mac has heard of it. */
+async function clear(page, other) {
+  await deleteTasks(page)
+  await expect.poll(async () => (await tasks(other)).length, slow).toBe(0)
+}
+
 try {
   say(`Steady.app и ${isStand ? 'стенд' : 'production'}, аккаунт ${email}`)
   let page = await openMac()
   const other = await openMac()
   // What a run that failed has left.
-  await deleteTasks(page)
-  await expect.poll(async () => (await tasks(other)).length, slow).toBe(0)
+  await clear(page, other)
   await consent(page)
   await moveAndUndo(page, other, await createTasks(page, other))
   const note = {
@@ -152,8 +157,7 @@ try {
   await findNote(page, note)
   if (checksStop) page = await withoutService(page, other, note.question)
   await turnOff(page)
-  await deleteTasks(page)
-  await expect.poll(async () => (await tasks(other)).length, slow).toBe(0)
+  await clear(page, other)
   say('Готово')
 } finally {
   await closeMacs()

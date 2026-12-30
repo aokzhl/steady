@@ -1,4 +1,4 @@
-// A Mac with the packaged Steady.app, signed in to production with the test account, for the checks of the Assistant
+// A Mac with the packaged Steady.app, signed in to production, or to a stand, with the test account, for the checks of the Assistant
 // there: assistant-production.mjs on two of them, and apps/mobile/tooling/assistant-phone.mjs on one and an iPhone.
 // Without that account nothing starts: docs/assistant-production.md.
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
@@ -18,22 +18,25 @@ const origins = ['SSO', 'FOCUS', 'SYNC', 'ASSISTANT'].map((name) => `STEADY_${na
 export const isStand = origins.some((name) => process.env[name])
 const missing = origins.filter((name) => isStand && !process.env[name])
 if (missing.length > 0) throw new Error('A stand needs ' + missing.join(', ') + ' too')
-export const assistant = isStand ? process.env.STEADY_ASSISTANT_ORIGIN : productionOrigins.assistant
+/** Where the service of the Assistant is. */
+export const assistantOrigin = isStand
+  ? process.env.STEADY_ASSISTANT_ORIGIN
+  : productionOrigins.assistant
 export const password = (await readFile(passwordFile, 'utf8')).trim()
 
 export const today = localToday()
 export const dayAfter = (count) =>
   new Date(Date.parse(today + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
-/** The model takes seconds, and so does a change on its way to the other Mac. */
+/** The model takes seconds, and so does a change on its way to the other device. */
 export const slow = { timeout: 60_000 }
 /** The app of each Mac by the folder with its files, in the order they were opened. */
-export const apps = new Map()
+export const macs = new Map()
 export const say = (text) => console.log(new Date().toLocaleTimeString('ru') + '  ' + text)
 
 /** Opens the app on the Mac whose files are in `scratch`. */
-export async function start(scratch) {
+export async function startMac(scratch) {
   const app = await openPackagedApp(scratch, isStand ? process.env : {}, { production: !isStand })
-  apps.set(scratch, app)
+  macs.set(scratch, app)
   const page = app.window
   page.setDefaultTimeout(20_000)
   await page.setViewportSize({ width: 1280, height: 820 })
@@ -42,7 +45,7 @@ export async function start(scratch) {
 /** A Mac with nothing on it, signed in to the account. */
 export async function openMac() {
   const scratch = await mkdtemp(join(tmpdir(), 'steady-assistant-production-'))
-  const page = await start(scratch)
+  const page = await startMac(scratch)
   await page.getByRole('button', { name: 'Войти' }).click()
   const form = page.getByRole('dialog', { name: 'Вход в Steady' })
   await form.getByLabel('Email').fill(email)
@@ -144,7 +147,7 @@ export async function turnOff(page) {
 
 /** Closes every Mac and removes its files. */
 export async function closeMacs() {
-  const closed = await Promise.allSettled([...apps.values()].map((app) => app.close()))
+  const closed = await Promise.allSettled([...macs.values()].map((app) => app.close()))
   for (const { reason } of closed) if (reason) console.error(reason)
-  for (const scratch of apps.keys()) await rm(scratch, { recursive: true, force: true })
+  for (const scratch of macs.keys()) await rm(scratch, { recursive: true, force: true })
 }
