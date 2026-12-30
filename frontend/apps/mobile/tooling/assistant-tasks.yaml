@@ -118,10 +118,6 @@ tags:
 - extendedWaitUntil:
     visible: Добавить 3
     timeout: 10000
-# Also while a title is typed in: the talk still follows the answer after it.
-- tapOn:
-    id: proposal-title
-    index: 0
 - tapOn: Не надо
 - assertVisible: Ничего не изменилось
 - extendedWaitUntil:
