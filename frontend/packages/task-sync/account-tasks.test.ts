@@ -747,15 +747,15 @@ function holdReads(tasks: TaskSpace) {
   const released = new Promise<void>((resolve) => {
     release = resolve
   })
-  let begun = 0
+  let held = 0
   file.readTransaction = async (...asked) => {
     const answer = await read(...asked)
-    begun += 1
+    held += 1
     await released
     return answer as never
   }
   return {
-    begun: () => begun,
+    held: () => held,
     release() {
       file.readTransaction = read
       release()
@@ -794,7 +794,7 @@ test('a list that was being read during a mark is not shown after it', async () 
   const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
   const reads = holdReads(tasks)
   const { marks, stop } = marksOn(tasks, '2026-12-10')
-  await eventually(() => reads.begun() > 0)
+  await eventually(() => reads.held() > 0)
   await tasks.setCompleted(occurrence, true)
   reads.release()
   await eventually(() => marks.at(-1) === true)

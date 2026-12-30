@@ -86,7 +86,7 @@ function partOf(flows, number, count) {
 /**
  * Whether Android lost what Maestro typed in the flow `name`. Maestro puts a keyboard of its own in place for
  * each Cyrillic text, and a slow Android may connect the field to it a second time just as the text comes. The
- * text goes to the first connection, the field stays empty, and Maestro takes it for typed: once in 216 texts.
+ * text goes to the first connection, the field stays empty, and Maestro takes it for typed.
  */
 function lostTyping(output, name) {
   const log = join(name, 'logs/device-logcat.txt')
@@ -147,14 +147,14 @@ async function flows() {
       const output = join(results, 'flows' + suffix)
       const broken = await attempt(wanted, output)
       // Only what the log explains runs again.
-      const untyped = broken.filter(({ name }) => lostTyping(output, name))
-      for (const { name } of untyped)
+      const lostText = broken.filter(({ name }) => lostTyping(output, name))
+      for (const { name } of lostText)
         console.log(
           `::warning title=Потерян ввод Maestro::«${name}${suffix}»: Android не принял набранный текст, сценарий идёт ещё раз.`,
         )
-      const still = untyped.length ? await attempt(untyped, output + '-again') : []
+      const brokenAgain = lostText.length ? await attempt(lostText, output + '-again') : []
       for (const flow of broken)
-        if (!untyped.includes(flow) || still.includes(flow)) failed.push(flow.name + suffix)
+        if (!lostText.includes(flow) || brokenAgain.includes(flow)) failed.push(flow.name + suffix)
     }
   } finally {
     await recording?.stop()

@@ -80,8 +80,8 @@ const storedInFocus = (title) =>
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
 /**
- * Signs in to A as a second device would. The returned function sends an operation to Focus at once and tells
- * how it ended.
+ * Signs in to A as a second device would. The returned function sends an operation to Focus at once and returns
+ * its outcome.
  */
 async function signInElsewhere() {
   // `focusSql` stops this process, and a service closes an idle connection meanwhile: none is used twice.
@@ -99,7 +99,7 @@ async function signInElsewhere() {
       body: JSON.stringify({ operations: [operation] }),
     })
     const { outcomes } = await response.json()
-    return outcomes?.[0]?.status
+    return outcomes?.[0]
   }
 }
 
@@ -111,12 +111,12 @@ async function signInElsewhere() {
 async function sendFromAnotherDevice(operation) {
   const send = await signInElsewhere()
   const makesAnew = typeof operation === 'function'
-  let status
+  let outcome
   for (let left = makesAnew ? 5 : 1; left > 0; left--) {
-    status = await send(makesAnew ? operation() : operation)
-    if (status !== 'conflict') break
+    outcome = await send(makesAnew ? operation() : operation)
+    if (outcome?.status !== 'conflict') break
   }
-  expect(status).toBe('applied')
+  expect(outcome).toMatchObject({ status: 'applied' })
 }
 
 /** Marks or unmarks the titled task on another device. */

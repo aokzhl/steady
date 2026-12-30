@@ -54,8 +54,8 @@ async function choose(page, change) {
 
 /**
  * `openToday(network)` opens the app signed in to A, online or without any service, after closing
- * the one before; `changeTask` and `send` make a change as another device of A, and `signInElsewhere` gives
- * one that is signed in already.
+ * the one before; `changeTask` and `send` make a change as another device of A, and `signInElsewhere`
+ * signs one in beforehand and returns what sends an operation of it.
  */
 export async function checkTaskPlanning({ openToday, changeTask, send, signInElsewhere }) {
   let page = await openToday('online')
@@ -129,27 +129,29 @@ export async function checkTaskPlanning({ openToday, changeTask, send, signInEls
 
   // Nor is a note that comes while the user types: the typed one stays here with the conflict.
   const sendElsewhere = await signInElsewhere()
-  let typed = 'С Mac'
-  for (let left = 5; ; left--) {
-    typed += ' и дальше'
+  let typed = ''
+  for (let round = 1; ; round++) {
+    // At no moment the same as the note of the round before: that would be nothing unsaved.
+    const [first, ...rest] = ['Правка ', String(round), ' с ', 'Mac', ' и ', 'дальше']
+    typed = [first, ...rest].join('')
     const change = taskPatch(task, { note: 'С телефона' })
     await note(page).click()
     await page.keyboard.press('Meta+a')
-    await page.keyboard.type('С ')
+    await page.keyboard.type(first)
     const sent = sendElsewhere(change)
     const typing = (async () => {
-      for (const part of ['M', 'a', 'c', ...typed.slice('С Mac'.length).split(/(?= )/)]) {
+      for (const part of rest) {
         await page.keyboard.type(part)
         await page.waitForTimeout(300)
       }
     })()
     // Together: a failure of the one must not leave the other to end the whole run.
-    const [status] = await Promise.all([sent, typing])
+    const [outcome] = await Promise.all([sent, typing])
     // Applied to the revision this Mac began to type on, it is a conflict however slow the Mac is.
-    if (status === 'applied') break
-    // The typed note was saved first and has nothing to conflict with: both begin anew, with another text.
-    expect(status).toBe('conflict')
-    expect(left).toBeGreaterThan(1)
+    if (outcome?.status === 'applied') break
+    // The typed note was saved first and has nothing to conflict with: both begin anew.
+    expect(outcome).toMatchObject({ status: 'conflict' })
+    if (round === 5) throw new Error('The Mac was first in every round')
     await eventually(() => noteInFocus(task)).toBe(typed)
   }
   await eventually(async () =>
