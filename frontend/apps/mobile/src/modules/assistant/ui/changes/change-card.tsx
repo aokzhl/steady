@@ -4,9 +4,10 @@ import {
   cardNames,
   cardProblem,
   cardSize,
+  cardStanding,
   isDangerous,
-  knowsBefore,
   notesWarning,
+  type CardStanding,
   type CardStatus,
   type Proposal,
 } from '@steady/stores/assistant'
@@ -28,12 +29,7 @@ export type ProposalCardProps = {
 }
 
 /** How a card stands where its decision alone does not tell, as one of a time tool goes by its session. */
-export type Standing = {
-  status: CardStatus
-  /** Why it is out of date; null for any other status. */
-  staleness: string | null
-  canUndo: boolean
-}
+export type Standing = Omit<CardStanding, 'busy'>
 
 type ChangeCardProps = ProposalCardProps & {
   standing?: Standing
@@ -62,8 +58,8 @@ export const ChangeCard = observer(function ChangeCard({
 }: ChangeCardProps) {
   const { change, chosen, notes, problem } = proposal
   const colors = useColors()
-  const { status: own, staleness } = proposal
-  const now = standing ?? { status: own, staleness, canUndo: knowsBefore(change) }
+  const { staleness } = proposal
+  const now = standing ?? cardStanding(proposal, undefined)
   // Nobody can decide about it now, so it changes nothing.
   const status = isReadOnly && proposal.isUndecided ? 'cancelled' : now.status
   const [title, verb, done] = cardNames(change)

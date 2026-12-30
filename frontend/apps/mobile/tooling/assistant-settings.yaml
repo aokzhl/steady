@@ -1,0 +1,124 @@
+appId: app.steady.mobile
+# The settings by a card of the Assistant on both platforms: the name, the theme of the phone and the pomodoro change
+# together, also when the system ends the app right after the press, and go back with «Отменить». Then a pomodoro that a
+# card has started ends an interval while the app is away, and the system tells of it.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- tapOn:
+    id: settings-appearance
+- tapOn:
+    id: theme-light
+- tapOn:
+    id: nav-tasks
+# From the details, so that the service hears which task it is.
+- tapOn: Подготовить первый экран лендинга, Сегодня.*
+- tapOn:
+    id: task-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Меня зовут Анна, тема тёмная, помодоро по 50 минут с отдыхом 10
+      ANSWERS: '["settings", "decided"]'
+- assertVisible: 'Имя профиля: Не указано, станет Анна'
+- assertVisible: 'Тема: Светлая, станет Тёмная'
+- assertVisible: 'Рабочий интервал: 25 мин, станет 50 мин'
+- assertVisible: 'Короткий отдых: 5 мин, станет 10 мин'
+- takeScreenshot: assistant-settings-card
+
+- tapOn:
+    id: apply-proposal
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: nav-assistant
+    timeout: 30000
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible:
+      id: proposal
+    timeout: 15000
+# Ended before it was written, everything is as it was, and the card waits.
+- runFlow:
+    when:
+      visible: Изменить
+    commands:
+      - tapOn:
+          id: apply-proposal
+- assertVisible: Изменено
+- runFlow: parts/assistant-goes-on.yaml
+- takeScreenshot: assistant-settings-applied
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- assertTrue: ${output.assistant[1].tool_results[0].output.settings.theme === 'dark'}
+- evalScript: ${output.landing = JSON.stringify([output.assistant[0].context.seen.id])}
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${output.landing}
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- assertVisible: 'Профиль: Анна.*'
+- assertVisible: 'Внешний вид: Тёмная'
+- assertVisible: 'Параметры помодоро: 4 × 50 мин'
+- tapOn:
+    id: nav-assistant
+- tapOn:
+    id: undo-proposal
+- assertVisible: Изменить
+- tapOn:
+    id: close-assistant
+- assertVisible: 'Внешний вид: Светлая'
+- assertVisible: 'Параметры помодоро: 4 × 25 мин'
+
+- tapOn:
+    id: settings-pomodoro
+- tapOn:
+    id: plan-work
+- eraseText: 3
+- inputText: '1'
+- tapOn:
+    id: save-plan
+- assertVisible: 'Параметры помодоро: 4 × 1 мин'
+- tapOn:
+    id: nav-assistant
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Запусти помодоро на лендинг
+      ANSWERS: '["timer-start", "decided"]'
+- tapOn:
+    id: apply-proposal
+- tapOn:
+    text: Allow|Разрешить
+    optional: true
+- assertVisible: Запущено
+- pressKey: Home
+- extendedWaitUntil:
+    visible: '.*Интервал закончен.*'
+    timeout: 90000
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: session-indicator
+      text: Помодоро · Короткий отдых, 05:00, ожидание
+    timeout: 30000
+- takeScreenshot: assistant-timer-waiting

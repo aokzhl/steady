@@ -22,7 +22,7 @@ export function AppLayout() {
   const theme = useColorTheme()
   // The tasks of the guest or the signed-in account stay open, and an account keeps syncing, on
   // every screen; signing in or out switches them.
-  useEffect(() => followWorkspaceTasks(), [])
+  useEffect(() => followWorkspaceTasks(themeChoice.port), [])
   // After the tasks: it works with the space of the account that has just opened.
   useEffect(() => guestImports.follow(), [])
   return (

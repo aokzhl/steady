@@ -1,4 +1,11 @@
-import type { ProposalCardProps } from './change-card'
+import { settingsRows } from '@steady/task-sync/proposal'
+import { observer } from 'mobx-react-lite'
+import { ChangeCard, type ProposalCardProps } from './change-card'
+import { ChangedRows } from './changed-rows'
 
-/** The card that changes the settings: #366 draws it in `ChangeCard`. */
-export const SettingsCard = (_props: ProposalCardProps) => null
+/** The profile, the theme of this phone and the pomodoro, each «было → стало». */
+export const SettingsCard = observer(function SettingsCard(props: ProposalCardProps) {
+  const { change } = props.proposal
+  if (change.kind !== 'settings') return null
+  return <ChangeCard {...props}>{() => <ChangedRows rows={settingsRows(change)} />}</ChangeCard>
+})

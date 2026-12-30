@@ -3,15 +3,16 @@ import ChevronLeft from 'lucide-react-native/icons/chevron-left'
 import Plus from 'lucide-react-native/icons/plus'
 import { observer } from 'mobx-react-lite'
 import { useEffect } from 'react'
-import { Text, View } from 'react-native'
+import { Keyboard, Text, useWindowDimensions, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SessionButton, useFocus } from '@/modules/focus'
 import type { NoticeStore } from '@/shared/lib/notice-store'
 import { useComing } from '@/shared/ui/coming'
 import { IconButton } from '@/shared/ui/icon-button'
 import { SheetNotice } from '@/shared/ui/notice'
-import { spacing, useColors } from '@/shared/ui/theme'
+import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
 import { Window } from '@/shared/ui/window'
 import { useAssistant } from './assistant-provider'
 import { chatMargin } from './chat-text'
@@ -103,9 +104,23 @@ const OpenChat = observer(function OpenChat({
   )
 })
 
-const Header = ({ assistant, onClose }: Pick<OpenChatProps, 'assistant' | 'onClose'>) => {
+/** How much the title and the time of the session grow with the letters of the system. */
+const largestInBar = 1.6
+/** The width of both at the usual size, and of all that stands beside them in the bar, with its three buttons. */
+const lettersInBar = 127
+const besideLetters = 3 * touchTarget + 112
+
+const Header = observer(function Header({
+  assistant,
+  onClose,
+}: Pick<OpenChatProps, 'assistant' | 'onClose'>) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const { desk } = useAssistant()
+  const { session, openFocus } = useFocus()
+  const { width, fontScale } = useWindowDimensions()
+  // Else the session takes the place of the title, as in the bar of the modules.
+  const hasRoom = width >= besideLetters + lettersInBar * Math.min(fontScale, largestInBar)
   return (
     <View
       style={{
@@ -121,23 +136,38 @@ const Header = ({ assistant, onClose }: Pick<OpenChatProps, 'assistant' | 'onClo
       }}
     >
       <IconButton label="Назад" icon={ChevronLeft} testID="close-assistant" onPress={onClose} />
-      <Text
-        accessibilityRole="header"
-        numberOfLines={1}
-        maxFontSizeMultiplier={1.6}
-        style={{ flex: 1, color: colors.foreground, fontSize: 17, fontWeight: '600' }}
-      >
-        Ассистент
-      </Text>
-      <HistoryButton assistant={assistant} />
-      <IconButton
-        label="Новый чат"
-        icon={Plus}
-        subtle
-        iconSize={18}
-        testID="new-chat"
-        onPress={() => assistant.newChat()}
-      />
+      {(session === null || hasRoom) && (
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          maxFontSizeMultiplier={largestInBar}
+          style={{ flexShrink: 1, color: colors.foreground, fontSize: 17, fontWeight: '600' }}
+        >
+          Ассистент
+        </Text>
+      )}
+      {session && (
+        <View style={{ marginLeft: 6 }}>
+          <SessionButton
+            session={session}
+            onPress={() => {
+              Keyboard.dismiss()
+              openFocus(() => desk?.openScreen({ kind: 'module', module: 'focus' }, onClose))
+            }}
+          />
+        </View>
+      )}
+      <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: spacing['space-2'] }}>
+        <HistoryButton assistant={assistant} />
+        <IconButton
+          label="Новый чат"
+          icon={Plus}
+          subtle
+          iconSize={18}
+          testID="new-chat"
+          onPress={() => assistant.newChat()}
+        />
+      </View>
     </View>
   )
-}
+})

@@ -69,10 +69,14 @@ export class OpenFocus {
     void this.space
       ?.showOccurrence(occurrence)
       .catch((error: unknown) => console.error('Steady session', error))
-  /** Opens «Фокус»: the pomodoro of a task over the whole screen, any other session in the module. */
-  readonly openFocus = () => {
+  /**
+   * Opens «Фокус»: the pomodoro of a task over the whole screen, any other session in the module. Where something
+   * covers the modules, `openModule` opens it in the place of that.
+   */
+  readonly openFocus = (openModule?: () => void) => {
     const { session, space } = this
     if (isOfTask(session)) return this.setFull({ place: overModules, session: session.id })
+    if (openModule) return openModule()
     const place = space?.stores.place
     if (place && place.view?.module !== 'focus') place.openModule('focus')
   }

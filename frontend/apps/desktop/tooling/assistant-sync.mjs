@@ -1,7 +1,7 @@
 // The Assistant of an account (#334) in the packaged app on the stand: real sso, Focus and the service, which
 // answers with its scripted model. Run by `task-sync-smoke.mjs`.
 import { expect } from '@playwright/test'
-import { focusSql, today } from './sync-stand.mjs'
+import { focusSql, replyTime, today } from './sync-stand.mjs'
 
 const phrase =
   'Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал'
@@ -27,14 +27,19 @@ export async function checkAssistant({ openToday, accountA }) {
   await panel(page).getByRole('button', { name: 'Разрешить' }).click()
   // The first example of the empty chat.
   await panel(page).getByRole('button', { name: phrase }).click()
-  await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled()
+  // The reply proposes the tasks after its last word.
+  await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled({
+    timeout: replyTime,
+  })
   await expect(card(page)).toContainText('Завтра, 10:00')
   expect(inFocus('Терапевт')).toBe('')
   await card(page).getByRole('textbox', { name: 'Название' }).first().fill('Терапевт')
   await card(page).getByRole('button', { name: 'Добавить 3' }).click()
   await expect(card(page)).toContainText('Добавлено: 3')
   // The service goes on once it has the decision.
-  await expect(panel(page).locator('.assistant-text').last()).toHaveText('Готово.')
+  await expect(panel(page).locator('.assistant-text').last()).toHaveText('Готово.', {
+    timeout: replyTime,
+  })
   await eventually(() => inFocus('Терапевт')).toBe(`${accountA.id} ${dayAfter(1)} 600`)
   await eventually(() => inFocus('Зал')).toContain('"kind":"days","days":[1]')
   await eventually(() => inFocus('Паспорт')).toContain(accountA.id)

@@ -1,0 +1,198 @@
+appId: app.steady.mobile
+# The time tools by the cards of the Assistant on both platforms: a start with and without a task, a pause with
+# «Отменить», a resume, a stop, a session that is in the way and one that is over. The session in the header of the chat
+# opens «Фокус», and goes on over a restart.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+# From the details, so that the service hears which task it is.
+- tapOn: Подготовить первый экран лендинга, Сегодня.*
+- tapOn:
+    id: task-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Запусти секундомер
+      ANSWERS: '["timer-free", "decided"]'
+- assertVisible: Без задачи
+- takeScreenshot: assistant-timer-free
+- doubleTapOn:
+    id: apply-proposal
+- assertVisible: Запущено
+- assertNotVisible: Отменить
+- runFlow: parts/assistant-goes-on.yaml
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- assertTrue: ${output.assistant.length === 2 && output.assistant[1].tool_results[0].output.timer.tool === 'stopwatch'}
+- evalScript: ${output.landing = JSON.stringify([output.assistant[0].context.seen.id])}
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${output.landing}
+# A session without a task is in its module: it comes in the place of the chat and of the details under it.
+- tapOn:
+    id: session-indicator
+    childOf:
+      id: assistant
+- assertVisible:
+    id: focus-dial
+    text: Секундомер, .*
+- assertNotVisible:
+    id: assistant-message
+- tapOn:
+    id: stop-session
+
+- tapOn:
+    id: nav-assistant
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Запусти помодоро на лендинг
+      ANSWERS: '["timer-start", "decided"]'
+- assertVisible: 4 × 25 мин · отдых 5 / 15 мин
+- assertVisible: Студия
+- takeScreenshot: assistant-timer-start
+- tapOn:
+    id: apply-proposal
+- tapOn:
+    text: Allow|Разрешить
+    optional: true
+- assertVisible: Запущено
+- assertVisible:
+    id: session-indicator
+    text: 'Помодоро · Интервал 1 из 4, 2\d:\d\d, идёт'
+- takeScreenshot: assistant-timer-started
+- runFlow: parts/assistant-goes-on.yaml
+# The pomodoro of a task opens over the chat, which stays.
+- tapOn:
+    id: session-indicator
+    childOf:
+      id: assistant
+- assertVisible:
+    id: focus-dial
+- takeScreenshot: assistant-timer-focus
+- tapOn:
+    id: close-focus
+- assertVisible: Запущено
+
+# The system ends the app, and the session goes on.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: nav-assistant
+    timeout: 30000
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Запущено
+    timeout: 15000
+- assertVisible:
+    id: session-indicator
+    text: 'Помодоро · Интервал 1 из 4, 2\d:\d\d, идёт'
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Поставь на паузу
+      ANSWERS: '["timer-pause", "decided"]'
+- takeScreenshot: assistant-timer-pause
+- tapOn:
+    id: apply-proposal
+- runFlow: parts/assistant-goes-on.yaml
+- assertVisible:
+    id: session-indicator
+    text: .*, на паузе
+- tapOn:
+    id: undo-proposal
+- assertVisible: Поставить на паузу
+- assertVisible:
+    id: session-indicator
+    text: .*, идёт
+- tapOn:
+    id: apply-proposal
+- assertVisible: Отменить
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Продолжай
+      ANSWERS: '["timer-resume", "decided"]'
+- takeScreenshot: assistant-timer-resume
+- tapOn:
+    id: apply-proposal
+- assertVisible: Продолжено
+- assertVisible: Отменить
+- runFlow: parts/assistant-goes-on.yaml
+
+# A second session does not begin: the card leads to the task of the first, over the chat.
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Запусти секундомер
+      ANSWERS: '["timer-free", "decided"]'
+- assertVisible: Уже идёт помодоро «Подготовить первый экран лендинга»\. Остановите эту сессию, чтобы начать новую\.
+- assertNotVisible: Начать
+- takeScreenshot: assistant-timer-busy
+- tapOn:
+    id: open-session-task
+- assertVisible:
+    id: details-title
+    text: Подготовить первый экран лендинга
+- tapOn: Назад
+- tapOn:
+    id: decline-proposal
+- assertVisible: Ничего не изменилось
+- runFlow: parts/assistant-goes-on.yaml
+
+# The session is over by its own button: the card is of no other one.
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Останови
+      ANSWERS: '["timer-stop"]'
+- assertVisible: Время сохранится в отчёте
+- takeScreenshot: assistant-timer-stop
+- tapOn:
+    id: session-indicator
+    childOf:
+      id: assistant
+# Android tells Maestro of the module under the chat too, which has the same button.
+- tapOn:
+    id: stop-session
+    childOf:
+      id: full-focus
+- assertVisible: Эта сессия уже закончилась
+- assertNotVisible: Обновить
+- assertNotVisible:
+    id: session-indicator
+- takeScreenshot: assistant-timer-over
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Запусти помодоро на лендинг
+      ANSWERS: '["timer-start", "decided"]'
+- tapOn:
+    id: apply-proposal
+- runFlow: parts/assistant-goes-on.yaml
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Останови
+      ANSWERS: '["timer-stop", "decided"]'
+- tapOn:
+    id: apply-proposal
+- assertVisible: Остановлено
+- assertNotVisible: Отменить
+- assertNotVisible:
+    id: session-indicator
+- takeScreenshot: assistant-timer-stopped
+- runFlow: parts/assistant-goes-on.yaml

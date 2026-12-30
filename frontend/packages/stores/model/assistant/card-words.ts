@@ -1,6 +1,13 @@
-import type { CatalogAction, ProposedChange, TaskValues, TimerAction } from '@steady/task-sync'
+import type {
+  ActiveSession,
+  CatalogAction,
+  ProposedChange,
+  TaskValues,
+  TimerAction,
+} from '@steady/task-sync'
 import { isMove, isOfTools } from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
+import { sessionTitle } from '@steady/task-sync/time-session'
 import type { ReadNote } from './assistant-api.ts'
 import type { Proposal } from './proposal.ts'
 
@@ -120,6 +127,14 @@ function notesLabel(notes: readonly ReadNote[]) {
 /** That the model has read `notes` before it proposed the change: a stranger may have asked for it in them. */
 export const notesWarning = (notes: readonly ReadNote[]) =>
   `Ассистент предложил это, прочитав ${notesLabel(notes)}. Если вы об этом не просили, нажмите «Не надо».`
+
+/** Why a tool does not start: the `session` goes on. */
+export function busyWarning(session: ActiveSession) {
+  const { tool, owner, title } = session
+  const shown = owner ? sessionTitle(session) : title
+  const of = shown === null ? 'без задачи' : `«${shown}»`
+  return `Уже идёт ${timeToolName(tool).toLowerCase()} ${of}. Остановите эту сессию, чтобы начать новую.`
+}
 
 /** What stands under a card that was not applied. */
 export const cancelledWords = ({ isClosedByMessage }: Pick<Proposal, 'isClosedByMessage'>) =>

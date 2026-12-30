@@ -57,12 +57,6 @@ jest.mock('@/modules/assistant/ui/history-button', () => {
     ),
   }
 })
-// How any card stands is told by the card of the settings, which has nothing of its own to correct.
-jest.mock('@/modules/assistant/ui/changes/settings-card', () => {
-  const { ChangeCard } = jest.requireActual('@/modules/assistant/ui/changes/change-card')
-  return { SettingsCard: (props: object) => <ChangeCard {...props}>{() => null}</ChangeCard> }
-})
-
 const { asked } = recording('proposal')
 const task = (title: string, more: Partial<ProposedTask> = {}): ProposedTask => ({
   ...{ title, day: null, time: null, project: null, labels: [], repeat: null, subtasks: [] },
