@@ -54,11 +54,16 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
     },
     [reveal],
   )
-  const followEnd = () => {
+  const follow = () => {
     if (typedIn.current?.current) return reveal(typedIn.current)
     // What an empty chat says is read from its beginning.
     if (turns.length > 0 && follows.current && !isHeld.current && !glides.current)
       region.current?.scrollToEnd({ animated: false })
+  }
+  function followEnd() {
+    follow()
+    // A slow Android may scroll before it has drawn what has come, and then to the end that was there before it.
+    requestAnimationFrame(() => follow())
   }
   const asked = turns.at(-1)?.asked.id
   useLayoutEffect(() => {

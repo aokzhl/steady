@@ -192,8 +192,12 @@ test('a title decided about while it is typed in lets the talk follow the answer
   expect(toEnd).not.toHaveBeenCalled()
   await tap('apply-proposal')
   await settled()
+  toEnd.mockClear()
   await grows()
-  expect(toEnd).toHaveBeenCalled()
+  expect(toEnd).toHaveBeenCalledTimes(1)
+  // Once more with the next frame, when what has come is drawn for certain.
+  await act(async () => void (await jest.advanceTimersByTimeAsync(20)))
+  expect(toEnd).toHaveBeenCalledTimes(2)
 })
 
 test('«Отменить» brings the card back as it was corrected, and tells why it cannot', async () => {
