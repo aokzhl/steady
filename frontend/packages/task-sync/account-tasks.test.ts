@@ -739,6 +739,69 @@ test('a closed session asks for a sign-in and the change leaves after signing in
   today.stop()
 })
 
+/** Lets the lists be read and holds what was read until `release`. */
+function holdReads(tasks: TaskSpace) {
+  const file = database(tasks)
+  const read = file.readTransaction.bind(file)
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let begun = 0
+  file.readTransaction = async (...asked) => {
+    const answer = await read(...asked)
+    begun += 1
+    await released
+    return answer as never
+  }
+  return {
+    begun: () => begun,
+    release() {
+      file.readTransaction = read
+      release()
+    },
+  }
+}
+
+/** Every mark of the only task `day` lists, from now on. */
+function marksOn(tasks: TaskSpace, day: string) {
+  const marks: boolean[] = []
+  const stop = shownDay(tasks, day)(([task]) => void (task && marks.push(task.completed)))
+  return { marks, stop }
+}
+
+test('the end of the session does not bring back the list from before the last mark', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  const { marks, stop } = marksOn(tasks, '2026-12-10')
+  await eventually(() => marks.length > 0)
+  focus.session = null
+  const reads = holdReads(tasks)
+  await tasks.setCompleted(occurrence, true)
+  marks.splice(0)
+  // The first look for the session lists the tasks anew, now with «Войдите для синхронизации».
+  await eventually(() => focus.pauses.length > 0)
+  reads.release()
+  await eventually(() => marks.at(-1) === true)
+  expect(marks).not.toContain(false)
+  stop()
+})
+
+test('a list that was being read during a mark is not shown after it', async () => {
+  const focus = fakeFocus()
+  const tasks = open(accountA, focus)
+  const occurrence = await synced(tasks, focus, { completed: false, revision: 1 })
+  const reads = holdReads(tasks)
+  const { marks, stop } = marksOn(tasks, '2026-12-10')
+  await eventually(() => reads.begun() > 0)
+  await tasks.setCompleted(occurrence, true)
+  reads.release()
+  await eventually(() => marks.at(-1) === true)
+  expect(marks).not.toContain(false)
+  stop()
+})
+
 test('a refused creation keeps its task and reason and does not hold back the next task', async () => {
   const focus = fakeFocus()
   const reply = focus.respond

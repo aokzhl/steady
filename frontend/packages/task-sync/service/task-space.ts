@@ -921,6 +921,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     if (closed) throw new Error('Пространство задач закрыто.')
   }
 
+  /** How many commands have written, see `watchTables`. */
+  let writes = 0
   /** Runs the writing transaction of a command. */
   async function write<T>(command: (tx: Transaction) => Promise<T>): Promise<T> {
     let done = false
@@ -929,6 +931,7 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
       done = true
       return result
     } finally {
+      writes += 1
       searched = null
       timeTools.written(done)
     }
@@ -3212,7 +3215,8 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
 
   /**
    * Watches what `readAll` reads in one transaction from the tables of `sources`, as `watchRead`, and
-   * reads it anew too when what `also` subscribes to changes.
+   * reads it anew too when what `also` subscribes to changes. What was read before a command has written is
+   * read anew instead of told: whoever gave the command would see their change taken back for a moment.
    */
   function watchTables<T, R>(
     sources: readonly [query: string, params?: unknown[]][],
@@ -3226,9 +3230,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     assertOpen()
     const watch = new AbortController()
     watches.add(watch)
-    let read: { all: R } | null = null
+    let begun = 0
+    let read: { all: R; turn: number; after: number } | null = null
     const list = () => {
-      if (read && !watch.signal.aborted) listener(present(read.all))
+      if (!read || watch.signal.aborted) return
+      if (read.after !== writes) return void onChange()
+      listener(present(read.all))
     }
     listings.add(list)
     watch.signal.addEventListener('abort', () => listings.delete(list))
@@ -3237,9 +3244,12 @@ export function openTaskSpace<Row extends ListedRow, EntityRow>({
     }
     async function onChange() {
       if (watch.signal.aborted) return
+      const [turn, after, reads] = [(begun += 1), writes, lastReads]
       try {
-        const reads = lastReads
-        read = { all: await database.readTransaction((tx) => readAll(tx, reads)) }
+        const all = await database.readTransaction((tx) => readAll(tx, reads))
+        // A later one was faster.
+        if (read && read.turn > turn) return
+        read = { all, turn, after }
       } catch (error) {
         return failed(error)
       }
