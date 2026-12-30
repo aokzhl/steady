@@ -1,15 +1,8 @@
 import type { ReactNode, Ref } from 'react'
 import { ArrowUp, CircleAlert, Square, WifiOff, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import { longestMessage, type AssistantChat, type Blocked } from '@steady/stores/assistant'
+import { blockedReason, longestMessage, type AssistantChat } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
-import { limitReason } from '../model/limit-reason'
-
-const reasons: Record<Exclude<Blocked, 'limit'>, string> = {
-  offline: 'Нет сети. Ассистент ответит, когда она появится, задачи работают как обычно.',
-  unreachable: 'Ассистент пока не отвечает. Задачи работают как обычно.',
-  signIn: 'Сессия завершилась. Войдите снова, чтобы продолжить разговор.',
-}
 
 type ComposerProps = {
   ref: Ref<HTMLTextAreaElement>
@@ -19,15 +12,13 @@ type ComposerProps = {
 
 /** The field for a message with «Отправить» or «Остановить», and over it why nothing can be sent. */
 export const Composer = observer(function Composer({ ref, chat, onSignIn }: ComposerProps) {
-  const { blocked, limit, isReplying } = chat
+  const { blocked, isReplying } = chat
+  const reason = blockedReason(chat)
   const { shown: seen, hide } = chat.context
   return (
     <div className="assistant-composer">
-      {blocked && (
-        <Reason
-          isOffline={blocked === 'offline'}
-          text={blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]}
-        >
+      {reason && (
+        <Reason isOffline={blocked === 'offline'} text={reason}>
           {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
         </Reason>
       )}

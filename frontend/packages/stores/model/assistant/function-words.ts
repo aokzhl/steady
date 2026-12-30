@@ -1,4 +1,4 @@
-import type { AssistantChat } from '@steady/stores/assistant'
+import type { AssistantChat } from './assistant-chat.ts'
 
 /** What the Assistant does while it carries a function out, by the names of the functions. */
 const words: Record<string, string> = {

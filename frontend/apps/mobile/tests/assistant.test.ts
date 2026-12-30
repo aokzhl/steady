@@ -3,7 +3,8 @@ import { fetch } from 'expo/fetch'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { accountStore, issueAssistantToken } from '@/modules/account'
-import { openAssistant } from '@/modules/assistant'
+import { openAssistant } from '@/modules/assistant/service/phone-assistant'
+import { phone } from './fake-phone'
 
 // The shared code of the Assistant with what the phone gives it: its network, its token and its tasks.
 
@@ -102,6 +103,28 @@ test('a token lasts for its sign-in, not for the next one into the same account'
   expect(issueAssistantToken).toHaveBeenCalledTimes(1)
   await openAssistant(account).listChats(account)
   expect(issueAssistantToken).toHaveBeenCalledTimes(2)
+})
+
+test('the token is nowhere the phone keeps or logs anything', async () => {
+  const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+    jest.spyOn(console, name).mockImplementation(() => {}),
+  )
+  asked.mockResolvedValueOnce(Response.json({ chats: [] }) as never)
+  const assistant = openAssistant(account)
+  await assistant.listChats(account)
+  // A request that fails is what gets logged.
+  asked.mockRejectedValue(new Error('The network is gone'))
+  await assistant.readAccess(account)
+  await new Promise<void>((resolve) => {
+    const stop = assistant.followReply(account, 'chat', 'reply', 0, ({ kind }) => {
+      if (kind !== 'lost') return
+      stop()
+      resolve()
+    })
+  })
+  expect(asked).toHaveBeenCalledTimes(3)
+  expect(JSON.stringify(logged.map(({ mock }) => mock.calls))).not.toContain('assistant-jwt')
+  expect(JSON.stringify([...phone.kept])).not.toContain('assistant-jwt')
 })
 
 /** Lets the streams and the package `ai` go on until it is so. */

@@ -1,0 +1,128 @@
+appId: app.steady.mobile
+# The chat with the scripted Assistant on both platforms: an answer as it is written, «Стоп», «Повторить», a link,
+# the draft, the limit of a day, and the module it was opened from. What it says are the recorded streams of the
+# service (contracts/assistant-streams).
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- assertVisible: Подготовить первый экран лендинга, Сегодня.*
+- takeScreenshot: assistant-entry
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- takeScreenshot: assistant-empty
+
+# The return key begins a new line, and the draft stays with the closed chat.
+- tapOn:
+    id: assistant-message
+- inputText: Врач в 10
+- pressKey: Enter
+- inputText: Собрать документы
+- assertVisible:
+    id: assistant-message
+    text: "Врач в 10\nСобрать документы"
+- takeScreenshot: assistant-typing
+- tapOn:
+    id: close-assistant
+- assertVisible:
+    id: focus-dial
+- tapOn:
+    id: nav-assistant
+- assertVisible:
+    id: assistant-message
+    text: "Врач в 10\nСобрать документы"
+# At the end of the text, or the cursor stands where the finger is.
+- tapOn:
+    id: assistant-message
+    point: 95%,85%
+- eraseText: 40
+
+# The answer grows while the model writes it.
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["answer"]'
+- inputText: Что я не успел на этой неделе?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: На этой неделе остались.*
+    timeout: 10000
+- assertNotVisible: Отправить прототип команде
+- assertVisible:
+    id: stop-reply
+- takeScreenshot: assistant-writing
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Отправить прототип команде
+- assertVisible: Подробнее в справке.*
+- assertVisible:
+    id: send-message
+# The finger on the talk takes the keyboard away.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- takeScreenshot: assistant-answer
+
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["stopped", "interrupted", "daily-limit"]'
+- tapOn:
+    id: assistant-message
+- inputText: Расскажи подробно
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Начну с начала.*
+    timeout: 10000
+- tapOn:
+    id: stop-reply
+- assertVisible: Остановлено
+
+- inputText: Перенеси всё просроченное на понедельник
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Нашёл просроченные задачи.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Ответ оборвался. Задачи не изменились.
+- takeScreenshot: assistant-error
+
+# Over the limit the message comes back, and the tasks work as usual.
+- inputText: Успею сегодня ещё что-нибудь?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Дневной лимит исчерпан. Ассистент снова ответит завтра.
+    timeout: 10000
+- assertVisible:
+    id: assistant-message
+    text: Успею сегодня ещё что-нибудь\?
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- takeScreenshot: assistant-limit
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: new-task
+- inputText: Задача без Ассистента
+- tapOn:
+    id: create-task
+- assertVisible: Задача без Ассистента, Сегодня.*

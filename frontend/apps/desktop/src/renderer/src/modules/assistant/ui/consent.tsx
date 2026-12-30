@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { ShieldCheck, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { Command } from '@steady/stores'
-import type { Assistant } from '@steady/stores/assistant'
+import { failureOf, failureReason, type Assistant } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
-import { failureOf, failureReason } from '../model/failure-reason'
 
 type ConsentProps = {
   assistant: Assistant

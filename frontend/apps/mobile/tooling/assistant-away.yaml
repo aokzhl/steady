@@ -1,0 +1,129 @@
+appId: app.steady.mobile
+# What the app does with a reply it is away from: the connection is lost meanwhile, it comes back a minute later or
+# after the end of the reply, and the system ends it in the middle. Each time the whole answer is there, once.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-focus
+- tapOn:
+    id: nav-assistant
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["answer", "answer", "answer"]'
+
+# A minute away without a connection, and the model still writes.
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- tapOn:
+    id: assistant-message
+- inputText: Что я не успел на этой неделе?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: На этой неделе остались.*
+    timeout: 10000
+- pressKey: Home
+- runScript:
+    file: assistant.js
+    env:
+      DO: setReachable
+      WITH: '[false]'
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 61000
+    optional: true
+- runScript:
+    file: assistant.js
+    env:
+      DO: setReachable
+      WITH: '[true]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: forgetFollowed
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: stop-reply
+    timeout: 5000
+- runScript:
+    file: assistant.js
+    env:
+      DO: followed
+# It goes on at once after the last event it has. A timer of the time away may have asked a moment earlier.
+- assertTrue: ${output.assistant.length > 0 && output.assistant.every((after) => after === 5)}
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Потом вторая
+
+# The reply ends while the app is away.
+- tapOn:
+    id: assistant-message
+- inputText: Что я не успел на этой неделе?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible:
+      id: stop-reply
+    timeout: 10000
+- pressKey: Home
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: send-message
+    timeout: 5000
+- assertVisible: Подробнее в справке.*
+
+# The system ends the app in the middle of a reply, with a draft in the field.
+- tapOn:
+    id: assistant-message
+- inputText: Что я не успел на этой неделе?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible:
+      id: stop-reply
+    timeout: 10000
+- inputText: Черновик
+- pressKey: Home
+- killApp
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- launchApp:
+    stopApp: false
+# The module it was left at, not the chat.
+- extendedWaitUntil:
+    visible:
+      id: focus-dial
+    timeout: 30000
+- assertNotVisible:
+    id: assistant
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Потом вторая
+    timeout: 10000
+- assertVisible:
+    id: assistant-message
+    text: Черновик
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+# Nothing was asked twice.
+- assertTrue: ${output.assistant.length === 3}

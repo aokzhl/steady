@@ -26,6 +26,7 @@ jest.mock('react-native/Libraries/Utilities/BackHandler', () => ({
 }))
 // The native editor of the note cannot be typed in; see `noteEditor` in the stand-in.
 jest.mock('react-native-enriched-html', () => jest.requireActual('./fake-note-editor'))
+jest.mock('expo-network', () => jest.requireActual('./fake-phone').network)
 // The native random numbers: every id is another one, as on a device.
 jest.mock('expo-crypto', () => ({
   randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID(),

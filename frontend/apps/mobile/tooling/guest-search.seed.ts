@@ -1,4 +1,4 @@
-import { dayIn, writeGuestFile } from '../../../packages/task-sync/tooling/guest-file.ts'
+import { dayIn, writeGuestFile } from '../../../packages/task-sync/tooling/seed-file.ts'
 
 await writeGuestFile(async (tasks) => {
   const landing = await tasks.createTask({

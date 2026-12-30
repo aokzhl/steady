@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { NoteSpan } from '@steady/task-sync/task-note'
+import { fullAddress, replyBlocks } from '@steady/stores/assistant'
 import { openLink } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
-import { replyBlocks } from '../model/reply-blocks'
 
 /** The formatted text of a reply. */
 export const ReplyText = ({ text }: { text: string }) => (
@@ -40,15 +40,6 @@ const Spans = ({ spans }: { spans: NoteSpan[] }) =>
     const shown = link ? <ReplyLink key={index} text={text} address={link} /> : text
     return bold ? <b key={index}>{shown}</b> : shown
   })
-
-/** The address as the browser goes to it: letters of other alphabets that look like Latin ones show. */
-function fullAddress(address: string) {
-  try {
-    return new URL(address).href
-  } catch {
-    return address
-  }
-}
 
 /**
  * A link of a reply. The words of it may say anything, also what a stranger has put into a note, so the full

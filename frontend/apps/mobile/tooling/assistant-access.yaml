@@ -1,0 +1,79 @@
+appId: app.steady.mobile
+# Who may use the Assistant: a guest and an account outside the beta have no button, the consent is asked once in
+# the words of the service, one given elsewhere holds, and nothing of the chat of one account shows in another.
+tags:
+  - assistant
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- assertNotVisible:
+    id: nav-assistant
+- runScript:
+    file: assistant.js
+    env:
+      DO: asksConsent
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Ассистенту нужны ваши задачи
+    timeout: 15000
+- assertNotVisible:
+    id: assistant-message
+- takeScreenshot: assistant-consent
+- tapOn:
+    id: not-now
+- assertVisible:
+    id: nav-tasks
+- tapOn:
+    id: nav-assistant
+- tapOn:
+    id: allow-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["answer"]'
+- tapOn: Что я не успел на этой неделе\?
+- extendedWaitUntil:
+    visible: На этой неделе остались.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Потом вторая
+# A link shows where it leads before it opens.
+- tapOn:
+    text: Подробнее в справке.*
+    point: 33%,50%
+- assertVisible: https://example.com/help\?week=1
+- takeScreenshot: assistant-link
+- tapOn: Закрыть
+- tapOn:
+    id: close-assistant
+
+# Another account sees nothing of it.
+- runScript:
+    file: assistant.js
+    env:
+      DO: setInBeta
+      WITH: '["${OTHER_ACCOUNT}", false]'
+- tapOn: Аккаунт
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    notVisible:
+      id: nav-assistant
+    timeout: 10000
+- runFlow:
+    file: parts/assistant-sign-in.yaml
+    env:
+      EMAIL: ${OTHER_EMAIL}
+      ASSISTANT_IS: away
+- assertNotVisible:
+    id: nav-assistant

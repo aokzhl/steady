@@ -1,0 +1,39 @@
+appId: app.steady.mobile
+# Signs in to a ready account of the stub, EMAIL with PASSWORD, and waits for the Assistant in the bar unless
+# ASSISTANT_IS is «away».
+---
+- extendedWaitUntil:
+    visible: Войти
+    timeout: 30000
+- tapOn: Войти
+- tapOn:
+    id: sign-in-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: submit-sign-in
+# iOS may offer to save the password seconds after the form closes and cover the screen.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Not Now|Не сейчас
+          timeout: 15000
+          optional: true
+      - tapOn:
+          text: Not Now|Не сейчас
+          optional: true
+- extendedWaitUntil:
+    visible: Аккаунт
+    timeout: 15000
+- runFlow:
+    when:
+      true: ${typeof ASSISTANT_IS === 'undefined'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: nav-assistant
+          timeout: 15000

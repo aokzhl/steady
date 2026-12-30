@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { ChevronLeft, Trash2 } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import { Command } from '@steady/stores'
-import type { Assistant, PastChat } from '@steady/stores/assistant'
+import { failureReason, type Assistant, type PastChat } from '@steady/stores/assistant'
 import { pastDayLabel } from '@steady/task-sync/task-row'
 import { useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
-import { failureReason } from '../model/failure-reason'
 import { AskDialog } from './ask-dialog'
 
 /** «Прошлые чаты» in place of the open one: opens and deletes them. */

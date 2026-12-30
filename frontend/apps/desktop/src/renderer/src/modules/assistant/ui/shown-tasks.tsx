@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { AssistantChat, ShownResult } from '@steady/stores/assistant'
+import { moveOverdue, type AssistantChat, type ShownResult } from '@steady/stores/assistant'
 import { pathLabel } from '@steady/task-sync/subtask'
 import { isOverdue, taskRowMeta } from '@steady/task-sync/task-row'
 import { ProjectDot } from '@/modules/projects'
@@ -8,7 +8,6 @@ import { useSpace } from '@/modules/space'
 import type { TaskListItem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
-import { moveOverdue } from '../model/examples'
 import { useReferred } from '../model/use-referred'
 
 type ShownTasksProps = {

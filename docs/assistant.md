@@ -8,16 +8,23 @@
 | --- | --- | --- |
 | Описание функций, указания, поиск по заметкам | `backend/services/assistant` | сервис |
 | Проверка аргументов, выполнение функций, сбор контекста, связь с сервисом | `@steady/assistant-client` (`frontend/packages/assistant-client`) | Electron main и телефон |
-| Чат, доступ, прошлые чаты, карточки | `@steady/stores/assistant` | окно Mac, с #361 и телефон |
+| Чат, доступ, прошлые чаты, карточки | `@steady/stores/assistant` | окно Mac и телефон |
 | Чтение задач, Предложения, тема и инструмент времени в них | `@steady/task-sync` | `@steady/assistant-client` |
 | Каналы IPC и проверка того, что пришло из окна | `apps/desktop/src/main/modules/assistant` | Mac |
-| `fetch`, адрес сервиса, токен и задачи, которые телефон даёт пакету | `apps/mobile/src/modules/assistant` | телефон |
+| `fetch`, адрес сервиса, токен и задачи, которые телефон даёт пакету, экраны чата | `apps/mobile/src/modules/assistant` | телефон |
 
 `createAssistant` из `@steady/assistant-client` получает от платформы всё, чем они отличаются:
 
 - `fetch` отдаёт тело ответа по частям, слушает `signal` запроса и отказывает при перенаправлении: иначе токен ушёл бы на другой адрес. `Request` в React Native поле `redirect` теряет, поэтому телефон передаёт его в `fetch` сам.
 - `session` выдаёт токен Ассистента и говорит, чей сейчас контекст. Токен хранит в памяти `createAssistant`, экран его не видит. На телефоне каждый вход открывает свой (`openAssistant`), поэтому токен прежнего входа не переживает выход.
 - `space` – пространство задач аккаунта. Порты темы (`ThemePort`) и инструмента времени получает оно, а не `createAssistant`: решение по карточке меняет их одной транзакцией со своей записью. На телефоне темы у пространства пока нет, её подключает #366.
+
+На телефоне хранилища получают тот же `AssistantApi`, что и окно Mac через IPC (`api/assistant-api.ts`), а чат живёт в `AssistantPlace`, одном на открытый аккаунт:
+
+- **Фон.** iOS и Android закрывают соединения свёрнутого приложения, иногда молча. Поэтому после возвращения телефон сам объявляет прежнее соединение потерянным, повторяет запросы без ответа и сообщает о сети. Паузы повторов при этом начинаются заново (`Retry.now`), и ответ сразу продолжается с последнего номера события. Уход в `inactive` (шторка, переключатель приложений) соединение не трогает.
+- **Черновик** пишется в `assistant.sqlite`, когда приложение перестаёт быть активным: система выгружает его без предупреждения. Туда же попадает отправленное сообщение, о котором сервис ещё не ответил (`AssistantChat.leftover`): следующий запуск спрашивает чат и возвращает в поле только то, чего в нём нет.
+- **Токен** остаётся в памяти. Новый вход в тот же аккаунт открывает нового `Assistant`.
+- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); «Вижу: …», значок в деталях и карточки ответа – `ui/seen-context.tsx`, `ui/task-assistant.tsx`, `ui/shown-card.tsx` и `modules/assistant-desk` (#363); карточка изменения – `ui/proposal-card.tsx` (#364).
 
 Пакет не зависит от Electron, Node и React Native. Импорты проверяет `lint:boundaries`, глобальные имена Node – `tsconfig.json` пакета без их типов. Проверка пакета – `mise run assistant-client:check`. В его `service/` лежат `functions.ts`, `reading-functions.ts`, `editing-functions.ts` и `catalog-functions.ts`, о которых речь ниже.
 
@@ -115,14 +122,14 @@ search_notes ──> смысл + слова ──> модель ──> show_n
 ## Добавить функцию
 
 1. Опишите аргументы и результат в `functions.py` и выполните `mise run contracts:export` и `pnpm --dir frontend/packages/native-session generate:api`. Пока функции нет в `functions` из `functions.ts`, `assistant-client:check` не проходит.
-2. Функция, которая выполняется сразу, – запись `{ kind: 'runs', run }`. Она лежит в `reading-functions.ts`, а чтение – в `AssistantReads` (`service/assistant-reads.ts` в `@steady/task-sync`). Ошибки `zod` и `FunctionProblem` модель получит как ошибку функции. То, что видно в чате, возвращает `told`: он же читает результат после перезапуска. Если функция отдаёт текст заметки, `told` возвращает `notes`. Слова о том, чем занят Ассистент, добавьте в `function-words.ts`.
+2. Функция, которая выполняется сразу, – запись `{ kind: 'runs', run }`. Она лежит в `reading-functions.ts`, а чтение – в `AssistantReads` (`service/assistant-reads.ts` в `@steady/task-sync`). Ошибки `zod` и `FunctionProblem` модель получит как ошибку функции. То, что видно в чате, возвращает `told`: он же читает результат после перезапуска. Если функция отдаёт текст заметки, `told` возвращает `notes`. Слова о том, чем занят Ассистент, добавьте в `function-words.ts` (`@steady/stores/assistant`).
 3. Функция, которая ждёт человека, – запись `{ kind: 'proposes', read }` и новый вид изменения:
    - `@steady/task-sync`: `AskedChange` (что просит модель), `ProposedChange` (что показывает карточка), `AcceptedChange`, `ProposalResult` и проверка в `model/proposal.ts`, показ, применение и отмена в `service/proposals.ts`;
    - `@steady/assistant-client`: `proposalResult` в `functions.ts`;
    - main: `decision` в `assistant-channels.ts`;
    - хранилище: что человек правит и что уходит в `apply`, – `Proposal` в `stores/model/assistant/proposal.ts`;
    - карточка: названия в `proposal-card.tsx` и содержимое рядом с `proposed-tasks.tsx`, `proposed-edits.tsx` и `proposed-tools.tsx`.
-4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку и найденные задачи (`namesOf` в `assistant-fixture.mjs`).
+4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку и найденные задачи (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
 
 ## Доступ и прошлые чаты
 

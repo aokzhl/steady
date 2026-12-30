@@ -1,4 +1,4 @@
-import { NotDone, type Failure } from '@steady/stores/assistant'
+import { NotDone, type Failure } from './assistant.ts'
 
 /** Why something was not done, after what it was, as «Не удалось удалить чат.» */
 export function failureReason(what: string, failure: Failure) {

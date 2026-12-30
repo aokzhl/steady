@@ -28,6 +28,7 @@ export {
   type Activity,
   type Blocked,
   type Turn,
+  type UnsentMessage,
 } from './model/assistant/assistant-chat.ts'
 export {
   Assistant,
@@ -45,3 +46,9 @@ export type {
   ProposedSubtask,
   ProposedTaskItem,
 } from './model/assistant/proposal.ts'
+// What every client tells of the chat in the same words, and how it reads an answer.
+export { blockedReason, doingWords, interruptedWords } from './model/assistant/chat-words.ts'
+export { answerOrder, type AnswerPart } from './model/assistant/answer-order.ts'
+export { examples, moveOverdue } from './model/assistant/examples.ts'
+export { failureOf, failureReason } from './model/assistant/failure-reason.ts'
+export { fullAddress, replyBlocks, type ReplyBlock } from './model/assistant/reply-blocks.ts'

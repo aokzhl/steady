@@ -38,7 +38,10 @@ type SheetProps = PropsWithChildren<{
   bar?: boolean
   /** The sheet opens with one of its fields ready to type in, so it comes with the keyboard. */
   typesFirst?: boolean
-  /** What ends the header instead of ×; the sheet then closes with an action of its footer. */
+  /**
+   * What ends the header: of a page beside its title, of another sheet instead of ×, which then closes with an
+   * action of its footer.
+   */
   action?: ReactNode
   /** The scroll of the content, to bring a part of it into view. */
   scroller?: RefObject<ScrollViewInstance | null>
@@ -236,12 +239,11 @@ function OpenSheet({
                 >
                   {title}
                 </Text>
-                {!page &&
-                  (action === undefined ? (
-                    <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
-                  ) : (
-                    action
-                  ))}
+                {page || action !== undefined ? (
+                  action
+                ) : (
+                  <IconButton label="Закрыть" icon={X} subtle onPress={() => void onClose()} />
+                )}
               </View>
             </Animated.View>
           </GestureDetector>

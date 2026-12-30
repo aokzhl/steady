@@ -136,18 +136,18 @@ export async function startAndroid({ build }) {
     trusted = ca
   }
 
-  /** Puts a file of the guest in place before the app opens it. A release build lets only root in. */
-  async function plant(seed) {
+  /** Puts a file of tasks in place before the app opens it. A release build lets only root in. */
+  async function plant({ file, owner }) {
     const pushed = '/data/local/tmp/steady-tasks.sqlite'
-    await device(['push', seed, pushed])
+    await device(['push', file, pushed])
     await becomeRoot()
     const script = `set -e
       home=/data/data/${appId}
-      mkdir -p $home/databases/guest
-      cp ${pushed} $home/databases/guest/tasks.sqlite
+      mkdir -p $home/databases/${owner}
+      cp ${pushed} $home/databases/${owner}/tasks.sqlite
       chown -R $(stat -c %u:%g $home) $home/databases
-      chmod 771 $home/databases $home/databases/guest
-      chmod 660 $home/databases/guest/tasks.sqlite
+      find $home/databases -type d -exec chmod 771 {} +
+      chmod 660 $home/databases/${owner}/tasks.sqlite
       restorecon -R $home/databases`
     await shell('sh', { input: script })
   }
@@ -178,8 +178,8 @@ export async function startAndroid({ build }) {
       return background(sdk('platform-tools/adb'), ['-s', id, 'logcat', '-b', 'all'], { log })
     },
     /**
-     * Without `metro` the build is a release one: it has no dev client to set up. `seed` is a file of the
-     * guest to begin with.
+     * Without `metro` the build is a release one: it has no dev client to set up. `seed` is a file of tasks
+     * to begin with, see `withSeed`.
      */
     async reset({ theme, metro, ca, seed }) {
       // adb loses a device for a moment soon after its boot, and CI ran every flow into that gap.

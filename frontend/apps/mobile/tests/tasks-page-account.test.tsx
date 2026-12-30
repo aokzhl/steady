@@ -23,6 +23,11 @@ jest.mock('@/modules/tasks', () => ({
   SearchButton: () => null,
   useRestoredTasks: () => ({ module: 'tasks' }),
 }))
+jest.mock('@/modules/assistant', () => ({
+  AssistantProvider: ({ children }: { children: unknown }) => children,
+  AssistantChatScreen: () => null,
+  useAssistant: () => ({ assistant: null }),
+}))
 jest.mock('@/modules/calendar', () => ({ CalendarScreen: () => null }))
 jest.mock('@/modules/settings', () => ({ SettingsScreen: () => null, settingsTitles: {} }))
 jest.mock('@/modules/report', () => ({ ReportScreen: () => null }))

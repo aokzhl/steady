@@ -1,4 +1,4 @@
-import { dayIn, writeGuestFile } from '../../../packages/task-sync/tooling/guest-file.ts'
+import { dayIn, writeGuestFile } from '../../../packages/task-sync/tooling/seed-file.ts'
 
 await writeGuestFile(async (tasks) => {
   const important = await tasks.createLabel({ name: 'важное' })

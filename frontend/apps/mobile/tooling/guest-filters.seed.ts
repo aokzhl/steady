@@ -1,4 +1,4 @@
-import { writeGuestFile } from '../../../packages/task-sync/tooling/guest-file.ts'
+import { writeGuestFile } from '../../../packages/task-sync/tooling/seed-file.ts'
 
 await writeGuestFile(async (tasks) => {
   const studio = await tasks.createProject({ name: 'Студия' })
