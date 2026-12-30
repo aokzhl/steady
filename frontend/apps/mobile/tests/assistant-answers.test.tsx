@@ -9,6 +9,7 @@ import {
   ask,
   b,
   chatIsOpen,
+  keeps,
   leavePhone,
   message,
   newPhone,
@@ -459,6 +460,7 @@ test('nothing opens for whoever has closed the chat meanwhile', async () => {
   await play('screen', 1)
   await settled()
   expect(screen.queryByRole('header', { name: 'Отчёт' })).toBeNull()
+  keeps('screen')
   await tap('nav-assistant')
   expect(screen.getByText('Открываю «Отчёт».')).toBeOnTheScreen()
   expect(message()).toBe('Дальше')

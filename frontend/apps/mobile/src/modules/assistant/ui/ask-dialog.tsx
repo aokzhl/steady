@@ -7,8 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Action } from '@/shared/ui/action'
 import { Alert } from '@/shared/ui/alert'
 import { useComing } from '@/shared/ui/coming'
-import { backdrop, spacing, typography, useColors } from '@/shared/ui/theme'
+import { backdrop, largestValue, spacing, typography, useColors } from '@/shared/ui/theme'
 import { Window } from '@/shared/ui/window'
+import { largestHeading } from './chat-text'
 
 type AskDialogProps = PropsWithChildren<{
   title: string
@@ -96,11 +97,13 @@ const OpenDialog = observer(function OpenDialog({
           >
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={largestHeading}
               style={{ color: colors.foreground, fontSize: 16, fontWeight: '600' }}
             >
               {title}
             </Text>
             <Text
+              maxFontSizeMultiplier={largestValue}
               style={{
                 color: colors['muted-foreground'],
                 fontSize: typography.body.size,
@@ -111,25 +114,27 @@ const OpenDialog = observer(function OpenDialog({
             </Text>
             {children}
             {failure && <Alert>{failureReason(notDone, failureOf(failure.error))}</Alert>}
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                justifyContent: 'flex-end',
-                gap: spacing['space-2'],
-                marginTop: spacing['space-2'],
-              }}
-            >
-              <Action label={cancel} variant="text" testID="ask-cancel" onPress={onClose} />
-              <Action
-                label={verb}
-                variant={isDangerous ? 'danger' : 'filled'}
-                testID="ask-confirm"
-                disabled={isRunning}
-                onPress={onConfirm}
-              />
-            </View>
           </ScrollView>
+          {/* In sight also when large letters scroll the rest. */}
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+              gap: spacing['space-2'],
+              paddingHorizontal: spacing['space-5'],
+              paddingBottom: spacing['space-5'],
+            }}
+          >
+            <Action label={cancel} variant="text" testID="ask-cancel" onPress={onClose} />
+            <Action
+              label={verb}
+              variant={isDangerous ? 'danger' : 'filled'}
+              testID="ask-confirm"
+              disabled={isRunning}
+              onPress={onConfirm}
+            />
+          </View>
         </View>
       </View>
     </Animated.View>

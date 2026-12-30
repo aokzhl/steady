@@ -10,13 +10,13 @@ import { useSpace } from '@/modules/space'
 import { onReturn } from '@/shared/lib/app-return'
 import { useCommand } from '@/shared/lib/use-command'
 import { IconButton } from '@/shared/ui/icon-button'
-import { spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
+import { largestValue, spacing, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { AskDialog } from './ask-dialog'
-import { chatMargin, largeLetters, told } from './chat-text'
+import { chatMargin, largeLetters, largestHeading, told } from './chat-text'
 
 /** How wide the mockups draw the buttons of the list; the touch target reaches past them. */
 const drawnButton = 32
-const past = (touchTarget - drawnButton) / 2
+const buttonSlop = (touchTarget - drawnButton) / 2
 
 /** «Прошлые чаты» in place of the open one: opens and deletes them. */
 export const PastChats = observer(function PastChats({ assistant }: { assistant: Assistant }) {
@@ -50,9 +50,9 @@ export const PastChats = observer(function PastChats({ assistant }: { assistant:
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: spacing['space-1'] - past,
-          marginLeft: -spacing['space-2'] - past,
-          marginVertical: -past,
+          gap: spacing['space-1'] - buttonSlop,
+          marginLeft: -spacing['space-2'] - buttonSlop,
+          marginVertical: -buttonSlop,
         }}
       >
         <IconButton
@@ -64,6 +64,7 @@ export const PastChats = observer(function PastChats({ assistant }: { assistant:
         />
         <Text
           accessibilityRole="header"
+          maxFontSizeMultiplier={largestHeading}
           style={{
             flexShrink: 1,
             color: colors.foreground,
@@ -127,6 +128,7 @@ const ChatRow = observer(function ChatRow({
       >
         <Text
           numberOfLines={isLarge ? 3 : 1}
+          maxFontSizeMultiplier={largestValue}
           style={{
             color: colors.foreground,
             fontSize: typography.body.size,
@@ -136,11 +138,14 @@ const ChatRow = observer(function ChatRow({
         >
           {title}
         </Text>
-        <Text style={{ color: colors['muted-foreground'], fontSize: 12, lineHeight: 18 }}>
+        <Text
+          maxFontSizeMultiplier={largestValue}
+          style={{ color: colors['muted-foreground'], fontSize: 12, lineHeight: 18 }}
+        >
           {used}
         </Text>
       </Pressable>
-      <View style={{ marginRight: -past }}>
+      <View style={{ marginRight: -buttonSlop }}>
         <IconButton
           label={`Удалить чат «${title}»`}
           icon={Trash2}

@@ -76,7 +76,12 @@ const OpenChat = observer(function OpenChat({
     opacity: slides ? 1 : shown.get(),
     transform: [{ translateY: slides ? `${(1 - shown.get()) * 100}%` : 0 }],
   }))
-  useEffect(() => void chat.open(), [chat])
+  useEffect(() => {
+    if (isListShown) return
+    void chat.open()
+    // Another device may have gone on with it.
+    void chat.catchUp()
+  }, [chat, isListShown])
   useEffect(() => {
     // Another device or the team may have changed the access.
     void assistant.refresh()

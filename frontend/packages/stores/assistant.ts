@@ -49,10 +49,12 @@ export type {
 // What every client tells of the chat in the same words, and how it reads an answer.
 export {
   blockedReason,
+  chatsOutcome,
   doingWords,
   foundNoteWords,
   interruptedWords,
   seenWords,
+  unopenedReason,
 } from './model/assistant/chat-words.ts'
 export { cardStanding, type CardStanding } from './model/assistant/card-standing.ts'
 export {

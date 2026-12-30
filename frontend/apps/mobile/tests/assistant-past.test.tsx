@@ -114,6 +114,34 @@ test('a chat of the Mac opens and goes on', async () => {
   expect(rows()[0]).toBe(`${question}, Открыт сейчас`)
 })
 
+test('what the Mac adds to the open chat comes as the app comes back', async () => {
+  const service = hasChats()
+  await openChat()
+  await openList()
+  await openPast(question)
+  const { chat } = recording('answer', 'reply-of-mac', 'message-of-mac', 'answer-of-mac')
+  const before = recording('answer').chat
+  const added = chat.messages.map((message) =>
+    message.role === 'user'
+      ? { ...message, parts: [{ type: 'text' as const, text: 'С Mac' }] }
+      : message,
+  )
+  await act(async () => goTo('background'))
+  service.stores({
+    kind: 'read',
+    chat: { messages: [...before.messages, ...added], lastReply: chat.last_reply },
+  })
+  await act(async () => goTo('active'))
+  await settled()
+  expect(screen.getByText('С Mac')).toBeOnTheScreen()
+  // Deleted there, it is gone here too.
+  await act(async () => goTo('background'))
+  service.stores({ kind: 'read', chat: null })
+  await act(async () => goTo('active'))
+  await settled()
+  expect(screen.getByRole('header', { name: 'Чем помочь?' })).toBeOnTheScreen()
+})
+
 test('the system back leads from the list to the chat, and only then out of it', async () => {
   hasChats()
   await openChat()
@@ -205,7 +233,7 @@ test('without the consent a chat is read, and nothing of it is sent or applied',
     expect(screen.queryByTestId(id)).toBeNull()
   expect([service.connections, service.functions.decided]).toEqual([[], []])
   // «Включить…» asks first, and the chat that was read goes on.
-  await tap('turn-assistant-on')
+  await tap('turn-on-to-write')
   expect(screen.getByTestId('assistant-consent')).toBeOnTheScreen()
   expect(service.api.giveConsent).not.toHaveBeenCalled()
   await tap('allow-assistant')
@@ -284,6 +312,12 @@ test('the settings count the chats begun over them', async () => {
   await settled()
   await tap('turn-assistant-off')
   expect(dialog().getByText('1 чат останется в аккаунте')).toBeOnTheScreen()
+  // The Mac begins another while the app is away.
+  service.account.chats = [ofMac, older]
+  await act(async () => goTo('background'))
+  await act(async () => goTo('active'))
+  await settled()
+  expect(dialog().getByText('2 чата останутся в аккаунте')).toBeOnTheScreen()
 })
 
 test('turned off on another device it is off here too, without a restart', async () => {

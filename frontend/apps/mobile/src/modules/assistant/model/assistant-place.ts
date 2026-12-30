@@ -146,8 +146,11 @@ export class AssistantPlace {
         if (AppState.currentState !== 'active') keep()
       },
     )
-    // Another device or the team may have changed the access meanwhile.
-    const unfollow = onReturn(() => void assistant.refresh())
+    // Another device or the team may have changed the access meanwhile, or gone on with the chat.
+    const unfollow = onReturn(() => {
+      void assistant.refresh()
+      void assistant.chat.catchUp()
+    })
     runInAction(() => (this.assistant = assistant))
     return () => {
       leaving.remove()

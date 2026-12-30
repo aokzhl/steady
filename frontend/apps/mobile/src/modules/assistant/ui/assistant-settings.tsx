@@ -1,18 +1,15 @@
-import { failureReason, type Assistant } from '@steady/stores/assistant'
-import { counted } from '@steady/task-sync/counted'
+import { chatsOutcome, failureReason, type Assistant } from '@steady/stores/assistant'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useState, type PropsWithChildren } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { onReturn } from '@/shared/lib/app-return'
 import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { CheckboxSquare, useAsked } from '@/shared/ui/checkbox'
-import { spacing, typography, useColors } from '@/shared/ui/theme'
+import { largestValue, spacing, typography, useColors } from '@/shared/ui/theme'
 import { AskDialog } from './ask-dialog'
 import { useAssistant } from './assistant-provider'
 import { told } from './chat-text'
-
-const vanishing = counted('чат исчезнет', 'чата исчезнут', 'чатов исчезнут')
-const staying = counted('чат останется', 'чата останутся', 'чатов останутся')
 
 /** What the card «Ассистент» of the settings holds: whether it is on, and its switch. */
 export const AssistantSettings = observer(function AssistantSettings({
@@ -51,6 +48,7 @@ const Switch = observer(function Switch({ assistant }: { assistant: Assistant })
     if (isShown) return
     void assistant.refresh()
     void assistant.readList()
+    return onReturn(() => void assistant.readList())
   }, [assistant, isShown])
   if (access === null)
     return <Note>{problem ? failureReason('Не удалось узнать.', problem) : 'Узнаю…'}</Note>
@@ -127,12 +125,7 @@ const DeletesChats = ({ count, deletes, onChange }: DeletesChatsProps) => {
   const colors = useColors()
   const [asked, ask] = useAsked()
   const label = 'Удалить историю чатов'
-  const outcome =
-    count === null
-      ? null
-      : deletes
-        ? `${vanishing(count)}, вернуть их нельзя`
-        : `${staying(count)} в аккаунте`
+  const outcome = count === null ? null : chatsOutcome(count, deletes)
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -159,6 +152,7 @@ const DeletesChats = ({ count, deletes, onChange }: DeletesChatsProps) => {
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text
+          maxFontSizeMultiplier={largestValue}
           style={{
             color: colors.foreground,
             fontSize: typography.body.size,
@@ -168,7 +162,10 @@ const DeletesChats = ({ count, deletes, onChange }: DeletesChatsProps) => {
           {label}
         </Text>
         {outcome && (
-          <Text style={{ color: colors['muted-foreground'], fontSize: 12, lineHeight: 18 }}>
+          <Text
+            maxFontSizeMultiplier={largestValue}
+            style={{ color: colors['muted-foreground'], fontSize: 12, lineHeight: 18 }}
+          >
             {outcome}
           </Text>
         )}

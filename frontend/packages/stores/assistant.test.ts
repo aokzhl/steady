@@ -1297,3 +1297,46 @@ test('what is open goes with a message until the person hides it, and shows agai
   place.seen = { ...layout, name: '🎄'.repeat(1003) }
   expect([...store.context.shown!.name]).toHaveLength(301)
 })
+
+test('what another device adds to the open chat is caught up with, and nothing new changes nothing', async () => {
+  const service = createService()
+  const chatWith = (...names: string[]) => {
+    const replies = names.map((name) => recording('answer', name, 'm-' + name, 'a-' + name).chat)
+    return {
+      messages: replies.flatMap(({ messages }) => messages),
+      lastReply: replies.at(-1)!.last_reply,
+    }
+  }
+  service.stores({ kind: 'read', chat: chatWith('here') })
+  const opened = createChat(service, 'chat')
+  const { store } = opened
+  await store.open()
+  const before = store.turns[0]!.answer
+  await store.catchUp()
+  expect(store.turns[0]!.answer).toBe(before)
+  // Without a connection it says nothing, for nobody has asked.
+  service.stores({ kind: 'lost' })
+  await store.catchUp()
+  expect([store.blocked, store.turns.length]).toEqual([null, 1])
+
+  service.stores({ kind: 'read', chat: chatWith('here', 'there') })
+  store.type('Черновик')
+  await store.catchUp()
+  expect([store.turns.length, store.draft, store.canSend]).toEqual([2, 'Черновик', true])
+
+  // A message sent meanwhile is newer than what was read.
+  service.stores({ kind: 'read', chat: chatWith('here', 'there', 'again') })
+  const reading = store.catchUp()
+  store.send('Своё')
+  await reading
+  expect(store.turns.map(({ asked }) => textOf(asked.parts)).at(-1)).toBe('Своё')
+  expect([store.turns.length, store.isReplying]).toEqual([3, true])
+  service.play('answer', 1)
+  await settled()
+  await store.catchUp()
+  expect(store.turns).toHaveLength(3)
+
+  service.stores({ kind: 'read', chat: null })
+  await store.catchUp()
+  expect([store.isEmpty, opened.remembered.at(-1)]).toEqual([true, null])
+})

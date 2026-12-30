@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
-import { assistants, serviceOf } from './fake-assistant'
+import { assistants, recording, serviceOf } from './fake-assistant'
 import { fakeAppState, phone } from './fake-phone'
 import { device } from './fake-task-space'
 import { startApp, stopApp } from './task-page'
@@ -51,6 +51,12 @@ export const message = () => field().props.value as string
 export const play = async (...told: Parameters<ReturnType<typeof serviceOf>['play']>) => {
   await act(async () => serviceOf(a.id).play(...told))
   await settled()
+}
+/** The service of A keeps the reply it has just given, which `name` has recorded, for whoever reads the chat. */
+export function keeps(name: string) {
+  const { asked, reply } = serviceOf(a.id).last()
+  const { messages, last_reply: lastReply } = recording(name, reply, asked!.message!.id, reply).chat
+  serviceOf(a.id).stores({ kind: 'read', chat: { messages, lastReply } })
 }
 export const send = (
   update: Parameters<ReturnType<ReturnType<typeof serviceOf>['last']>['send']>[0],

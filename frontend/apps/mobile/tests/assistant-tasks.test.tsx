@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { ScrollView } from 'react-native'
-import type { Assistant } from '@steady/stores/assistant'
 import type { ProposedChange, ProposedTask } from '@steady/task-sync'
 import {
   a,
   ask,
   goTo,
+  keeps,
   leavePhone,
   newPhone,
   openChat,
@@ -48,15 +48,6 @@ jest.mock('@steady/assistant-client', () => ({
   references: { parse: (given: unknown) => given },
 }))
 
-// Only a past chat is open without the consent.
-jest.mock('@/modules/assistant/ui/history-button', () => {
-  const { Text } = jest.requireActual('react-native')
-  return {
-    HistoryButton: ({ assistant }: { assistant: Assistant }) => (
-      <Text testID="open-past-chat" onPress={() => assistant.openChat(assistant.chat.id!)} />
-    ),
-  }
-})
 const { asked } = recording('proposal')
 const task = (title: string, more: Partial<ProposedTask> = {}): ProposedTask => ({
   ...{ title, day: null, time: null, project: null, labels: [], repeat: null, subtasks: [] },
@@ -268,12 +259,17 @@ test('a decision without a network is told after a restart, once there is one', 
 
 test('without the consent a card is only read', async () => {
   await openCard()
-  const { account } = serviceOf(a.id)
+  const { account, last } = serviceOf(a.id)
+  account.chats = [{ id: last().chat, title: asked, lastMessageAt: '2026-12-22T09:00:00' }]
   account.access = { ...account.access, state: 'off' }
+  keeps('proposal')
   await act(async () => goTo('background'))
   await act(async () => goTo('active'))
   await settled()
-  await tap('open-past-chat')
+  // Only a past chat is open without the consent.
+  await tap('past-chats-button')
+  await settled()
+  await tap('past-chat')
   expect(rowOf(0).getByText('Сходить к врачу')).toBeOnTheScreen()
   expect(card().queryByRole('button')).toBeNull()
   expect(card().getByText('Ничего не изменилось')).toBeOnTheScreen()
