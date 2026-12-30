@@ -124,6 +124,7 @@ tags:
 # «Не надо» and the next message change nothing.
 - tapOn:
     id: new-chat
+- assertVisible: Чем помочь?
 - tapOn: Завтра врач в 10.*
 - extendedWaitUntil:
     visible: Добавить 3
@@ -141,6 +142,7 @@ tags:
 - assertVisible: Хорошо, учёл.
 - tapOn:
     id: new-chat
+- assertVisible: Чем помочь?
 - tapOn: Завтра врач в 10.*
 - extendedWaitUntil:
     visible: Добавить 3
@@ -167,6 +169,7 @@ tags:
 # The service is away as the user decides, and the system ends the app at once.
 - tapOn:
     id: new-chat
+- assertVisible: Чем помочь?
 - tapOn: Завтра врач в 10.*
 - extendedWaitUntil:
     visible: Добавить 3
