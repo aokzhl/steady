@@ -1,8 +1,13 @@
 import { useId } from 'react'
 import { CircleAlert, Hash } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { CardStatus, Proposal, ProposedEntry } from '@steady/stores/assistant'
-import type { CatalogAction, ProjectColor } from '@steady/task-sync'
+import {
+  catalogNames,
+  type CardStatus,
+  type Proposal,
+  type ProposedEntry,
+} from '@steady/stores/assistant'
+import type { ProjectColor } from '@steady/task-sync'
 import { projectColorName, projectColors } from '@steady/task-sync/project'
 import {
   entryNote,
@@ -19,18 +24,6 @@ import { Checkbox } from '@/shared/ui/checkbox'
 import { DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { Choice } from './proposed-tasks'
 import { Turned } from './turned'
-
-/** The title of a card of one change, its button and the result. */
-export const catalogNames: Record<CatalogAction, [title: string, verb: string, done: string]> = {
-  create_project: ['Новый проект', 'Создать', 'Создано'],
-  rename_project: ['Название проекта', 'Переименовать', 'Переименовано'],
-  recolor_project: ['Цвет проекта', 'Изменить', 'Изменено'],
-  archive_project: ['Проект в архив', 'В архив', 'Убрано в архив'],
-  restore_project: ['Проект из архива', 'Восстановить', 'Восстановлено'],
-  create_label: ['Новая метка', 'Создать', 'Создано'],
-  rename_label: ['Название метки', 'Переименовать', 'Переименовано'],
-  delete_label: ['Удаление метки', 'Удалить', 'Удалено'],
-}
 
 /** For each change of the card the label that has its name already: until it is another one, nothing is applied. */
 export function useTakenNames({ entries }: Proposal): readonly (string | null)[] {

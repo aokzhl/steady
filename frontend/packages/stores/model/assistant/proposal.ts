@@ -10,6 +10,7 @@ import type {
   ProposalState,
   ProposedChange,
   ProposedTask,
+  Repeat,
 } from '@steady/task-sync'
 import {
   givesColor,
@@ -54,6 +55,8 @@ export class ProposedItem {
   isChosen = true
   title: string
   day: string | null
+  time: string | null
+  repeat: Repeat | null
   project: string | null
   readonly task: ProposedTask
 
@@ -61,21 +64,25 @@ export class ProposedItem {
     this.task = task
     this.title = task.title
     this.day = task.day
+    this.time = task.time
+    this.repeat = task.repeat
     this.project = task.project
     makeObservable(this, {
       ...{ isChosen: observable, title: observable, day: observable, project: observable },
-      ...{ change: action, value: computed },
+      ...{ time: observable, repeat: observableRef, change: action, value: computed },
     })
   }
 
   /** The task with the corrections. Its time comes back with a day. */
   get value(): ProposedTask {
-    const { task, title, day, project } = this
-    return { ...task, title, day, project, time: day === null ? null : task.time }
+    const { task, title, day, time, repeat, project } = this
+    return { ...task, title, day, repeat, project, time: day === null ? null : time }
   }
 
   readonly change = (
-    change: Partial<Pick<ProposedItem, 'isChosen' | 'title' | 'day' | 'project'>>,
+    change: Partial<
+      Pick<ProposedItem, 'isChosen' | 'title' | 'day' | 'time' | 'repeat' | 'project'>
+    >,
   ) => {
     Object.assign(this, change)
   }

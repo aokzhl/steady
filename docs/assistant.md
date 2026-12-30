@@ -24,7 +24,9 @@
 - **Фон.** iOS и Android закрывают соединения свёрнутого приложения, иногда молча. Поэтому после возвращения телефон сам объявляет прежнее соединение потерянным, повторяет запросы без ответа и сообщает о сети. Паузы повторов при этом начинаются заново (`Retry.now`), и ответ сразу продолжается с последнего номера события. Уход в `inactive` (шторка, переключатель приложений) соединение не трогает.
 - **Черновик** пишется в `assistant.sqlite`, когда приложение перестаёт быть активным: система выгружает его без предупреждения. Туда же попадает отправленное сообщение, о котором сервис ещё не ответил (`AssistantChat.leftover`): следующий запуск спрашивает чат и возвращает в поле только то, чего в нём нет.
 - **Токен** остаётся в памяти. Новый вход в тот же аккаунт открывает нового `Assistant`.
-- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); «Вижу: …», значок в деталях и карточки ответа – `ui/seen-context.tsx`, `ui/task-assistant.tsx`, `ui/shown-card.tsx` и `modules/assistant-desk` (#363); карточка изменения – `ui/proposal-card.tsx` (#364).
+- **Карточка Предложения** – `ui/proposal-card.tsx` выбирает карточку по виду изменения, у каждого вида свой файл в `ui/changes/`. Общее – в `change-card.tsx` (`ChangeCard`: заголовок, предупреждение о прочитанных заметках, отказы, решение, «Отменить», «Обновить») и в `card-row.tsx` (строка с галочкой, название, день, проект, метки). Чем вид отличается от остальных, он передаёт `ChangeCard`: `standing`, `isBlocked`, `instead`, `onApply`. Поля правят листы, которые уже есть у задачи. Пока файл вида возвращает `null`, такого Предложения на телефоне не видно.
+- **Поле в ленте.** Пока в карточке правят название, лента держит его над клавиатурой и не уходит в конец (`talk.tsx`). Для этого поле – `Input` из `shared/ui`.
+- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); «Вижу: …», значок в деталях и карточки ответа – `ui/seen-context.tsx`, `ui/task-assistant.tsx`, `ui/shown-card.tsx` и `modules/assistant-desk` (#363); карточки изменений – `edits-card.tsx`, `subtasks-card.tsx`, `deletion-card.tsx` (#365), `timer-card.tsx`, `settings-card.tsx` (#366), `catalog-card.tsx`, `repeat-card.tsx` (#367).
 
 Пакет не зависит от Electron, Node и React Native. Импорты проверяет `lint:boundaries`, глобальные имена Node – `tsconfig.json` пакета без их типов. Проверка пакета – `mise run assistant-client:check`. В его `service/` лежат `functions.ts`, `reading-functions.ts`, `editing-functions.ts` и `catalog-functions.ts`, о которых речь ниже.
 
@@ -128,7 +130,7 @@ search_notes ──> смысл + слова ──> модель ──> show_n
    - `@steady/assistant-client`: `proposalResult` в `functions.ts`;
    - main: `decision` в `assistant-channels.ts`;
    - хранилище: что человек правит и что уходит в `apply`, – `Proposal` в `stores/model/assistant/proposal.ts`;
-   - карточка: названия в `proposal-card.tsx` и содержимое рядом с `proposed-tasks.tsx`, `proposed-edits.tsx` и `proposed-tools.tsx`.
+   - карточка: слова, общие для Mac и телефона, – в `stores/model/assistant/card-words.ts`; содержимое на Mac – рядом с `proposed-tasks.tsx`, `proposed-edits.tsx` и `proposed-tools.tsx`, на телефоне – новый файл в `ui/changes/`.
 4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку и найденные задачи (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
 
 ## Доступ и прошлые чаты

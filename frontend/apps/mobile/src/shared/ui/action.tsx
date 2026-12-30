@@ -20,10 +20,11 @@ export type ActionProps = {
   accessibilityHint?: string | undefined
   onPress: () => void
   /**
-   * filled: the main action; secondary: a quiet surface; text: no surface; quiet: small and
-   * muted, for an action the user seldom needs; link: a line of the text it stands under.
+   * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; text: no
+   * surface; quiet: small and muted, for an action the user seldom needs; link: a line of the text it stands
+   * under.
    */
-  variant?: 'filled' | 'secondary' | 'text' | 'quiet' | 'link'
+  variant?: 'filled' | 'danger' | 'secondary' | 'text' | 'quiet' | 'link'
   icon?: ComponentType<LucideProps>
   trailingIcon?: ComponentType<LucideProps>
   testID?: string
@@ -65,6 +66,7 @@ export function Action({
   const colors = useColors()
   const surface = {
     filled: { background: colors.primary, foreground: colors['primary-foreground'] },
+    danger: { background: colors.destructive, foreground: colors['destructive-foreground'] },
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
     text: { background: 'transparent', foreground: colors.foreground },
     quiet: { background: 'transparent', foreground: colors['muted-foreground'] },

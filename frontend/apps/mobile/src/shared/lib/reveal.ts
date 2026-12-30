@@ -22,11 +22,15 @@ const margin = 12
 /**
  * Scrolls `content` inside `viewport` so that a part of it stands clear of the edges, and of the
  * `covered` points at its end that something stands over. `scrolled` tells how far the content is scrolled
- * where the UI thread follows that; else it takes `onScroll`.
+ * where the UI thread follows that; else it takes `onScroll`. The scroll is seen only while `animated`.
  */
 export function useContentReveal(
   content: RefObject<ScrollViewInstance | null>,
-  { covered = 0, scrolled }: { covered?: number; scrolled?: { readonly value: number } } = {},
+  {
+    covered = 0,
+    scrolled,
+    animated = true,
+  }: { covered?: number; scrolled?: { readonly value: number }; animated?: boolean } = {},
 ) {
   const viewport = useRef<HostInstance>(null)
   const offset = useRef(0)
@@ -41,10 +45,10 @@ export function useContentReveal(
           if (below <= 0 && above <= 0) return
           const from = scrolled ? scrolled.value : offset.current
           const next = from + (below > 0 ? below : -above)
-          content.current?.scrollTo({ y: Math.max(0, next), animated: true })
+          content.current?.scrollTo({ y: Math.max(0, next), animated })
         }),
       ),
-    [content, covered, scrolled],
+    [content, covered, scrolled, animated],
   )
   return {
     viewport,

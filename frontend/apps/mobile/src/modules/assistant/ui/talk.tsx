@@ -8,16 +8,18 @@ import {
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Sparkles from 'lucide-react-native/icons/sparkles'
 import { observer } from 'mobx-react-lite'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import {
   Pressable,
   ScrollView,
   Text,
   useWindowDimensions,
   View,
+  type HostInstance,
   type ScrollViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { RevealContext, useContentReveal, type Reveal } from '@/shared/lib/reveal'
 import { Action } from '@/shared/ui/action'
 import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
 import { Answer } from './answer'
@@ -28,7 +30,7 @@ const nearEnd = 48
 
 /**
  * The messages of the chat. It follows what is written, also as the keyboard comes, unless the user has scrolled
- * up to read: then nothing moves what they read.
+ * up to read: then nothing moves what they read. A field in a card stays in view while it is typed in.
  */
 export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
   const { turns, isEmpty, blocked } = chat
@@ -41,10 +43,27 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
    */
   const isHeld = useRef(false)
   const glides = useRef(false)
-  const followEnd = () => {
+  // The keyboard moves the talk itself.
+  const { viewport, reveal, onScroll } = useContentReveal(region, { animated: false })
+  /** The field that was focused last; empty once the focus has left it. */
+  const typedIn = useRef<RefObject<HostInstance | null> | null>(null)
+  const revealField = useCallback<Reveal>(
+    (field) => {
+      typedIn.current = field
+      reveal(field)
+    },
+    [reveal],
+  )
+  const follow = () => {
+    if (typedIn.current?.current) return reveal(typedIn.current)
     // What an empty chat says is read from its beginning.
     if (turns.length > 0 && follows.current && !isHeld.current && !glides.current)
       region.current?.scrollToEnd({ animated: false })
+  }
+  function followEnd() {
+    follow()
+    // A slow Android may scroll before it has drawn what has come, and then to the end that was there before it.
+    requestAnimationFrame(() => follow())
   }
   const asked = turns.at(-1)?.asked.id
   useLayoutEffect(() => {
@@ -54,55 +73,69 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
   const doing = doingWords(chat)
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
-    <ScrollView
-      ref={region}
-      testID="assistant-talk"
-      accessibilityLabel="Разговор"
-      style={{ flex: 1 }}
-      contentInsetAdjustmentBehavior="never"
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      scrollEventThrottle={16}
-      onLayout={followEnd}
-      onContentSizeChange={followEnd}
-      onScrollBeginDrag={() => {
-        isHeld.current = true
-      }}
-      onScrollEndDrag={({ nativeEvent: { velocity } }) => {
-        isHeld.current = false
-        // Thrown, it goes on by itself, and tells of its end.
-        if (Math.abs(velocity?.y ?? 0) < 0.1) followEnd()
-      }}
-      onMomentumScrollBegin={() => {
-        glides.current = true
-      }}
-      onMomentumScrollEnd={() => {
-        glides.current = false
-        followEnd()
-      }}
-      // A tap on the status bar.
-      onScrollToTop={() => {
-        follows.current = false
-      }}
-      onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
-        // The keyboard and the words that come scroll it too, and tell nothing of the user.
-        if (!isHeld.current && !glides.current) return
-        follows.current = contentSize.height - contentOffset.y - layoutMeasurement.height < nearEnd
-      }}
-      contentContainerStyle={{
-        gap: spacing['space-6'],
-        paddingTop: 18,
-        paddingBottom: spacing['space-3'],
-        paddingLeft: Math.max(insets.left, chatMargin),
-        paddingRight: Math.max(insets.right, chatMargin),
-      }}
-    >
-      {isEmpty && <Hello isReady={chat.isReady} onAsk={chat.send} />}
-      {turns.map((turn, index) => (
-        <TurnView key={turn.asked.id} {...turn} chat={chat} isLast={index === turns.length - 1} />
-      ))}
-      {(doing || isOpening) && <Working words={doing ?? 'Открываю разговор…'} />}
-    </ScrollView>
+    <View ref={viewport} collapsable={false} style={{ flex: 1 }}>
+      <ScrollView
+        ref={region}
+        testID="assistant-talk"
+        accessibilityLabel="Разговор"
+        style={{ flex: 1 }}
+        contentInsetAdjustmentBehavior="never"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        scrollEventThrottle={16}
+        onLayout={followEnd}
+        onContentSizeChange={followEnd}
+        onScrollBeginDrag={() => {
+          isHeld.current = true
+        }}
+        onScrollEndDrag={({ nativeEvent: { velocity } }) => {
+          isHeld.current = false
+          // Thrown, it goes on by itself, and tells of its end.
+          if (Math.abs(velocity?.y ?? 0) < 0.1) followEnd()
+        }}
+        onMomentumScrollBegin={() => {
+          glides.current = true
+        }}
+        onMomentumScrollEnd={() => {
+          // iOS tells it of its own scroll to the end too, which would go on and on.
+          if (!glides.current) return
+          glides.current = false
+          followEnd()
+        }}
+        // A tap on the status bar.
+        onScrollToTop={() => {
+          follows.current = false
+        }}
+        onScroll={(event) => {
+          onScroll(event)
+          const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent
+          // The keyboard and the words that come scroll it too, and tell nothing of the user.
+          if (!isHeld.current && !glides.current) return
+          follows.current =
+            contentSize.height - contentOffset.y - layoutMeasurement.height < nearEnd
+        }}
+        contentContainerStyle={{
+          gap: spacing['space-6'],
+          paddingTop: 18,
+          paddingBottom: spacing['space-3'],
+          paddingLeft: Math.max(insets.left, chatMargin),
+          paddingRight: Math.max(insets.right, chatMargin),
+        }}
+      >
+        <RevealContext value={revealField}>
+          {isEmpty && <Hello isReady={chat.isReady} onAsk={chat.send} />}
+          {turns.map((turn, index) => (
+            <TurnView
+              key={turn.asked.id}
+              {...turn}
+              chat={chat}
+              isLast={index === turns.length - 1}
+            />
+          ))}
+          {(doing || isOpening) && <Working words={doing ?? 'Открываю разговор…'} />}
+        </RevealContext>
+      </ScrollView>
+    </View>
   )
 })
 

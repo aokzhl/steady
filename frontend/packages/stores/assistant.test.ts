@@ -1005,6 +1005,27 @@ test('a message over a limit leaves the card open, with what was corrected in it
   expect([shown.status, service.connections.length]).toEqual(['applied', 2])
 })
 
+test('the time and the repeat are applied as they were corrected, and no day takes the time away', async () => {
+  const { store, card, answer } = await withCard()
+  const [doctor, papers, gym] = card.items
+  doctor!.change({ day: '2027-01-04', time: '09:30', repeat: { kind: 'daily' } })
+  papers!.change({ day: null, time: '12:00' })
+  expect(papers!.value.time).toBeNull()
+  papers!.change({ day: '2027-01-05' })
+  gym!.change({ day: null, time: null, repeat: null })
+  card.apply()
+  await settled()
+  expect(
+    store
+      .proposal(answer, 'call-1')!
+      .created.map(({ day, time, repeat }) => [day, time, repeat?.kind ?? null]),
+  ).toEqual([
+    ['2027-01-04', '09:30', 'daily'],
+    ['2027-01-05', '12:00', null],
+    [null, null, null],
+  ])
+})
+
 /** The functions that read, as a client carries them out. */
 function readsTasks({ functions }: ReturnType<typeof createService>) {
   const { readings } = functions
