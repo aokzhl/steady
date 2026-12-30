@@ -27,7 +27,11 @@ export async function checkAssistant({ openToday, accountA }) {
   await panel(page).getByRole('button', { name: 'Разрешить' }).click()
   // The first example of the empty chat.
   await panel(page).getByRole('button', { name: phrase }).click()
-  await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled()
+  // The first reply of the service writes its words one after another and proposes the tasks after the last
+  // one: on a slow machine in CI it was two words short of that after 5 seconds.
+  await expect(card(page).getByRole('button', { name: 'Добавить 3' })).toBeEnabled({
+    timeout: 30_000,
+  })
   await expect(card(page)).toContainText('Завтра, 10:00')
   expect(inFocus('Терапевт')).toBe('')
   await card(page).getByRole('textbox', { name: 'Название' }).first().fill('Терапевт')

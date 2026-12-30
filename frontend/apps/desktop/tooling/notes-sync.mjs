@@ -60,5 +60,12 @@ export async function checkNotes({ openToday, signOut, signIn }) {
   await expect(found(page)).toHaveCount(0)
   await signOut(page)
   await signIn(page)
+  // The note opened its task in «Все задачи», where a series done today shows its next day: the account
+  // comes back to that list, and the scenarios after this one look for their tasks in Today.
+  await page
+    .getByRole('complementary', { name: 'Списки и проекты' })
+    .getByRole('button', { name: 'Сегодня', exact: true })
+    .click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Сегодня')
   return page
 }
