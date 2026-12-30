@@ -19,6 +19,7 @@
     "@powersync/common": "2.5.1",
     "@powersync/react-native": "2.4.3",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@steady/assistant-client": "workspace:*",
     "@steady/native-session": "workspace:*",
     "@steady/stores": "workspace:*",
     "@steady/task-sync": "workspace:*",
@@ -76,7 +77,7 @@
     ],
     "testTimeout": 20000,
     "transformIgnorePatterns": [
-      "node_modules/(?!(?:\\.pnpm|react-native|@react-native|@react-native\\+[^/]+|expo(?:nent)?(?:-[^/]+)?|@expo(?:nent)?|@expo(?:nent)?\\+[^/]+|@react-navigation|@react-navigation\\+[^/]+|react-native-(?:safe-area-context|gesture-handler|keyboard-controller|reanimated|worklets))(?:/|@))"
+      "node_modules/(?!(?:\\.pnpm|ai|@ai-sdk|@workflow|zod|react-native|@react-native|@react-native\\+[^/]+|expo(?:nent)?(?:-[^/]+)?|@expo(?:nent)?|@expo(?:nent)?\\+[^/]+|@react-navigation|@react-navigation\\+[^/]+|react-native-(?:safe-area-context|gesture-handler|keyboard-controller|reanimated|worklets))(?:/|@))"
     ]
   },
   "reanimated": {

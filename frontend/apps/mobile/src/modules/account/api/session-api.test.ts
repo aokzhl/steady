@@ -97,7 +97,7 @@ test('credentials are rejected before contacting a service configured over HTTP'
   expect(request).not.toHaveBeenCalled()
 })
 
-test('issues a sync token for the device session and refuses an expired access token', async () => {
+test('issues the sync and Assistant tokens for the device session and refuses an expired access token', async () => {
   const requests: Request[] = []
   const api = createSessionApi(origins, async (request) => {
     requests.push(request)
@@ -110,6 +110,9 @@ test('issues a sync token for the device session and refuses an expired access t
   expect(requests[0]!.url).toBe('https://steady.test/sso/sync-tokens')
   expect(requests[0]!.method).toBe('POST')
   expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access')
+  await expect(api.assistantToken('access')).resolves.toMatchObject({ token: 'sync-jwt' })
+  await expect(api.assistantToken('expired')).resolves.toBeNull()
+  expect(requests[2]!.url).toBe('https://steady.test/sso/assistant-tokens')
 })
 
 test('delivers one upload transaction to Focus and keeps it queued while Focus cannot answer', async () => {

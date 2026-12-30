@@ -1,21 +1,15 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Worker } from 'node:worker_threads'
+import { PowerSyncDatabase } from '@powersync/node'
 import type { FunctionCall, OpenedCall } from '@steady/stores/assistant-api'
-import type { TaskSpace } from '@steady/task-sync'
+import { openAccountTasks, taskSchema, type TaskSpace } from '@steady/task-sync'
 import { addDays, localDay } from '@steady/task-sync/task-list'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { openCall } from './functions.ts'
 
-// The bundle has the worker of the app; the tests take the one of the package.
-vi.mock('../../tasks/api/powersync-worker', () => ({
-  openPowerSyncWorker: (...args: ConstructorParameters<typeof Worker>) => new Worker(...args),
-}))
-
-import { createTaskSpaces } from '../../tasks'
-import { openCall } from './functions'
-
-// The functions that read, over a file of an account as the app opens it.
+// The functions that read, over a file of an account.
 
 const account = 'ead06aae-43ad-4178-96e7-9e83d159c4a0'
 const message = '7d3f0c52-9d43-4c0e-8a55-0f6f1a2b3c4d'
@@ -23,24 +17,27 @@ const today = localDay(new Date())
 const yesterday = addDays(today, -1)
 
 let profile: string
-let spaces: ReturnType<typeof createTaskSpaces>
 let space: TaskSpace
 
 beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'steady-functions-'))
-  spaces = createTaskSpaces({
-    profile,
-    endpoint: 'https://steady.test/sync',
-    session: {
-      issueSyncToken: async () => null,
-      authorized: async () => null,
-      applyTaskChanges: async () => null,
+  const database = new PowerSyncDatabase({
+    schema: taskSchema,
+    database: {
+      ...{ dbFilename: 'tasks.sqlite', dbLocation: profile },
+      implementation: { type: 'node:sqlite' },
     },
   })
-  space = spaces.ofAssistant(account) as TaskSpace
+  space = openAccountTasks({
+    ...{ database, owner: account, newId: randomUUID },
+    endpoint: 'https://steady.test/sync',
+    issueSyncToken: async () => null,
+    authorized: async () => null,
+    applyTaskChanges: async () => null,
+  })
 })
 afterEach(async () => {
-  await spaces.close()
+  await space.close()
   await rm(profile, { recursive: true, force: true })
 })
 

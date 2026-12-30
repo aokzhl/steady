@@ -15,11 +15,12 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from 'electron'
+import { createAssistant, references } from '@steady/assistant-client'
 import { productionOrigins } from '@steady/native-session'
 
 import { outliveOutput } from './closed-output'
 import { createDesktopSession } from './modules/account'
-import { createAssistant, handleAssistantChannels, references } from './modules/assistant'
+import { handleAssistantChannels } from './modules/assistant'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
 import {
@@ -320,6 +321,7 @@ function startApplication() {
   const endReplies = handleAssistantChannels(ipcMain, {
     assistant: createAssistant({
       ...{ origin: assistantOrigin, session: account, space: spaces.ofAssistant },
+      fetch: (request) => fetch(request),
     }),
     assertWindow: assertTrustedSender,
   })

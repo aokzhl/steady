@@ -10,16 +10,16 @@ import type {
 import { mostProposed, proposalId, themes, timerActions } from '@steady/task-sync/proposal'
 import { localDay } from '@steady/task-sync/task-list'
 import { z } from 'zod'
-import { catalogFunctions, catalogResults } from './catalog-functions'
-import { editingFunctions, editingResults, type ProposingFunction } from './editing-functions'
-import { FunctionProblem } from './function-problem'
+import { catalogFunctions, catalogResults } from './catalog-functions.ts'
+import { editingFunctions, editingResults, type ProposingFunction } from './editing-functions.ts'
+import { FunctionProblem } from './function-problem.ts'
 import {
   readingFunctions,
   type AskingFunction,
   type HeardFunction,
   type RunningFunction,
-} from './reading-functions'
-import { repeat } from './repeat'
+} from './reading-functions.ts'
+import { repeat } from './repeat.ts'
 
 /** The open space of the account, as far as the functions need it. */
 export type FunctionSpace = AssistantReads & ProposalCommands
