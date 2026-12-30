@@ -200,7 +200,8 @@ test('every other value is told as it was and as it will be', async () => {
     edited('Письмо', { title: 'Ответ' }, { problem: 'Задача уже удалена.' }),
   ])
   expect(card().getByRole('header', { name: 'Изменения' })).toBeOnTheScreen()
-  expect(rowOf(0).getByText('Лекция → Курс')).toBeOnTheScreen()
+  expect(rowOf(0).getByText('Лекция')).toHaveStyle({ textDecorationLine: 'line-through' })
+  expect(rowOf(0).getByText('Курс')).toBeOnTheScreen()
   // Only a day that changes is corrected.
   expect(rowOf(0).queryByTestId('schedule-pick')).toBeNull()
   for (const text of [

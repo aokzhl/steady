@@ -170,7 +170,11 @@ const ChangedValue = ({ label, before, after }: ReturnType<typeof editRows>[numb
           {now}
         </>
       ) : (
-        <Turned was={before} now={now} />
+        <View style={{ flexGrow: 1, flexShrink: 1 }}>
+          <RowMeta>
+            <Turned was={before} now={now} />
+          </RowMeta>
+        </View>
       )}
     </View>
   )

@@ -101,6 +101,8 @@ tags:
 - tapOn: Посмотреть лекцию, \d+ .*
 - tapOn:
     id: details-title
+    # The cursor goes to the end of the title.
+    point: '95%,50%'
 - waitForAnimationToEnd
 - inputText: ' 5'
 - tapOn: Назад
@@ -156,7 +158,7 @@ tags:
     end: 50%, 25%
 - waitForAnimationToEnd
 - takeScreenshot: assistant-edits
-- assertVisible: Посмотреть лекцию 5 → Лекция о сетках
+- assertVisible: Лекция о сетках
 - tapOn: Изменить
 - extendedWaitUntil:
     visible: 'Изменено: 1'
@@ -192,6 +194,7 @@ tags:
 - tapOn:
     id: proposal-title
     index: 3
+    point: '95%,50%'
 - waitForAnimationToEnd
 - inputText: ' 24'
 - waitForAnimationToEnd
@@ -267,8 +270,9 @@ tags:
 - inputText: Перескажи заметку «Разобрать заметки с курса»
 - tapOn:
     id: send-message
+# The words may be above the edge by now.
 - extendedWaitUntil:
-    visible: Лекция 4.*
+    visible: Можно вернуть из «Удалённых»
     timeout: 10000
 - swipe:
     start: 50%, 30%

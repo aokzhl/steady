@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite'
 import type { PropsWithChildren } from 'react'
 import { Text, View } from 'react-native'
 import { useColors } from '@/shared/ui/theme'
-import { CardRow, RowTitle } from './card-row'
+import { CardRow, RowTitle, TurnedTitle } from './card-row'
 
 // The rows of the cards that are of tasks which are there already.
 
@@ -41,26 +41,16 @@ export const TaskRow = observer(function TaskRow({
   }
   return (
     <CardRow chosen={status === 'pending' ? chosen : null}>
-      <RowTitle>
-        {path}
-        {renamed === undefined || before === null ? title : <NewTitle was={title} now={renamed} />}
-      </RowTitle>
+      {renamed === undefined || before === null ? (
+        <RowTitle>{path + title}</RowTitle>
+      ) : (
+        <TurnedTitle path={path} was={title} now={renamed} />
+      )}
       {children}
       {status !== 'applied' && problem !== null && <RowProblem>{problem}</RowProblem>}
     </CardRow>
   )
 })
-
-const NewTitle = ({ was, now }: { was: string; now: string }) => {
-  const past = { color: useColors()['muted-foreground'], fontWeight: '400' as const }
-  return (
-    <>
-      <Text style={{ ...past, textDecorationLine: 'line-through' }}>{was}</Text>
-      <Text style={past}>{' → '}</Text>
-      {now}
-    </>
-  )
-}
 
 /** Why nothing can be done with a task. */
 const RowProblem = ({ children }: { children: string }) => {

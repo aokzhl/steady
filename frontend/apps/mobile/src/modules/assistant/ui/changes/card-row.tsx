@@ -11,6 +11,7 @@ import { useLabels, useProjects } from '@/modules/space'
 import { RepeatMark } from '@/modules/task-schedule'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
+import { GoneText } from '@/shared/ui/struck-text'
 import { returnKey } from '@/shared/ui/text-field'
 import { controlHeight, dimensions, largestValue, spacing, useColors } from '@/shared/ui/theme'
 import { cardPadding } from '../card'
@@ -74,7 +75,7 @@ export const CardRow = ({ chosen = null, isLine = false, children }: CardRowProp
 }
 
 /** The title of a row that is only read. */
-export const RowTitle = ({ children }: PropsWithChildren) => (
+export const RowTitle = ({ children }: { children: string }) => (
   <Text style={{ ...titleStyle, paddingTop: titleRoom, color: useColors().foreground }}>
     {children}
   </Text>
@@ -154,38 +155,54 @@ export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked
 )
 
 /** A value in the line under a title that is only read; struck out, it `goes`. */
-export const RowValue = ({ goes = false, children }: { goes?: boolean; children: string }) => (
-  <Text
-    // Larger than this «понедельникам» would break inside the word.
-    maxFontSizeMultiplier={largestValue}
-    style={{
-      ...told,
-      flexShrink: 1,
-      color: useColors()['muted-foreground'],
-      textDecorationLine: goes ? 'line-through' : 'none',
-    }}
-  >
-    {children}
-  </Text>
+export const RowValue = ({ goes = false, children }: { goes?: boolean; children: string }) => {
+  const Value = goes ? GoneText : Text
+  return (
+    <Value
+      // Larger than this «понедельникам» would break inside the word.
+      maxFontSizeMultiplier={largestValue}
+      style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
+    >
+      {children}
+    </Value>
+  )
+}
+
+const Becomes = () => <ArrowRight size={13} color={useColors()['muted-foreground']} />
+
+/** «Было → стало» of a value, in a `RowMeta`. */
+export const Turned = ({ was, now }: { was: string; now: ReactNode }) => (
+  <>
+    <RowValue goes>{was}</RowValue>
+    <Becomes />
+    {now}
+  </>
 )
 
-/** «Было → стало»; what comes goes to the next line when there is no room. */
-export const Turned = ({ was, now }: { was: string; now: ReactNode }) => (
-  <View
-    style={{
-      flexShrink: 1,
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      columnGap: 11,
-      rowGap: 3,
-    }}
-  >
-    <RowValue goes>{was}</RowValue>
-    <ArrowRight size={13} color={useColors()['muted-foreground']} />
-    {now}
-  </View>
-)
+type TurnedTitleProps = {
+  /** What stands before it: the task a subtask is of. */
+  path: string
+  was: string
+  now: string
+}
+
+/** The title of a row that changes. */
+export const TurnedTitle = ({ path, was, now }: TurnedTitleProps) => {
+  const colors = useColors()
+  const title = { ...titleStyle, flexShrink: 1, color: colors.foreground }
+  return (
+    <View style={{ paddingTop: titleRoom }}>
+      <RowMeta>
+        {path !== '' && <Text style={title}>{path.trimEnd()}</Text>}
+        <GoneText style={{ ...title, color: colors['muted-foreground'], fontWeight: '400' }}>
+          {was}
+        </GoneText>
+        <Becomes />
+        <Text style={title}>{now}</Text>
+      </RowMeta>
+    </View>
+  )
+}
 
 const Marked = ({ children }: PropsWithChildren) => (
   <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
