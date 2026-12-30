@@ -10,14 +10,13 @@ import httpx2
 import pytest
 from focus_side import FocusSide, internal_access, text
 from openrouter_stub import Answer, called, words
-from script import Script, call
+from script import Gate, Script, call
 from service import Account, message, results, until
 from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
 
 from assistant import beta, expenses, vectors
-from assistant.consent import CONSENT
-from assistant.settings import Limits
+from assistant.settings import Limits, providers_from
 from assistant.tables import text_indexes
 
 QUESTION = "страховка"
@@ -205,7 +204,9 @@ def test_an_account_out_of_the_beta_or_with_an_earlier_text_has_no_index(
     assert focus.index_of(account.id) is None
 
     other = service.account()
-    changed, focus = start(consent=replace(CONSENT, purpose="Другое"))
+    changed, focus = start(
+        consent=replace(providers_from({}).consent, purpose="Другое")
+    )
     assert focus.index_of(other.id) is None
 
 
@@ -298,7 +299,7 @@ def test_the_vectors_come_from_a_provider_that_keeps_nothing_and_are_paid_for(
     [asked] = router.embeddings
     assert asked["model"] == "cohere/embed-5-fast"
     assert asked["provider"] == {
-        **{"zdr": True, "data_collection": "deny"},
+        **{"only": ["cohere"], "zdr": True, "data_collection": "deny"},
         "max_price": {"prompt": 0.2},
     }
     assert asked["input"] == ["Документы\n\nПолис ОСАГО"]
@@ -351,6 +352,23 @@ def test_a_refused_text_holds_up_nobody_and_words_find_it(start, router, caplog)
     # It is not asked for again at once, and the log has no words of it.
     assert [each["input"] for each in router.embeddings[asked:]] == [["яд"]]
     assert "Полис" not in caplog.text
+
+
+def test_no_text_goes_out_after_the_consent_is_taken_back(start, router):
+    router.embeds = Gate()
+    router.refuses = lambda _: 400
+    service, focus = start()
+    account = service.account()
+    focus.give(account.id, text("Полис"), text("Паспорт"))
+    until(lambda: bool(router.embeddings))
+    # The indexer has read both texts, and would now try them one by one.
+    assert account.withdraw().status_code == 204
+    router.embeds.set()
+    other = service.account()
+    focus.give(other.id, text("Зубной"))
+    until(lambda: ["Зубной"] in [each["input"] for each in router.embeddings])
+    asked = [text for each in router.embeddings[1:] for text in each["input"]]
+    assert set(asked) == {"Зубной"}
 
 
 @pytest.mark.parametrize("failure", [0, 500, 429])

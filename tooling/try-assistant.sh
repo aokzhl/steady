@@ -8,9 +8,9 @@ set -euo pipefail
 # STEADY_TRY_NAME gives another set of all of this beside the first one, with a STEADY_TRY_PORT of its own.
 email=try@steady.test
 password=steady-try
-# The temporary model, until #342 chooses one: calls functions by a schema, writes good Russian, costs little
-# and has providers that keep no data.
-model=anthropic/claude-haiku-5.5
+# Chosen by the user after the comparison in docs/assistant.md. Others need their providers beside them: README,
+# «Модель и лимиты».
+model=mistralai/mistral-5-flash fallback=deepseek/deepseek-v4.1-flash-1214
 
 cd "$(dirname "$0")/.."
 name=${STEADY_TRY_NAME:-}
@@ -66,8 +66,10 @@ trap stop EXIT
   # shellcheck source=/dev/null
   [[ ! -e .env ]] || . ./.env
   if [[ -n ${ASSISTANT_OPENROUTER_API_KEY:-} ]]; then
+    # The second model belongs to the first: another one named alone stays alone.
+    [[ -n ${ASSISTANT_CHAT_MODEL:-} ]] || ASSISTANT_FALLBACK_MODEL=${ASSISTANT_FALLBACK_MODEL:-$fallback}
     ASSISTANT_CHAT_MODEL=${ASSISTANT_CHAT_MODEL:-$model}
-    echo "Отвечает модель $ASSISTANT_CHAT_MODEL."
+    echo "Отвечает модель $ASSISTANT_CHAT_MODEL${ASSISTANT_FALLBACK_MODEL:+, запасная – $ASSISTANT_FALLBACK_MODEL}."
   else
     ASSISTANT_CHAT_MODEL=
     echo 'Отвечает подставная модель: в .env нет ASSISTANT_OPENROUTER_API_KEY.'

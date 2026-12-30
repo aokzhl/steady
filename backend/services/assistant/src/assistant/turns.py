@@ -215,6 +215,8 @@ async def accept(
     history = [
         message for _, added in await stored_messages(db, chat_key) for message in added
     ]
+    # A new message gives the first model another chance.
+    silent = last.silent_model if last and (tries_again or not asked.message) else None
     answer_id = asked.id
     message = asked.message.for_model() if asked.message else None
     if message:
@@ -233,6 +235,7 @@ async def accept(
                 message_id=asked.message.id if asked.message else None,
                 answer_id=answer_id,
                 alive_until=lease_end(),
+                silent_model=silent,
             )
             .returning(replies.c.key)
         )
@@ -247,9 +250,9 @@ async def accept(
     await store_messages(db, chat_key, reply_key, added)
     shown = shortened([*history, *added])
     # The month first: when both are over, it is the one that lasts.
-    told = instructions_for(asked.context) + (data_for(asked.context) or "")
+    told = (instructions_for(asked.context) or "") + (data_for(asked.context) or "")
     characters = length_of(shown) + len(told)
-    model_request = await spending.reserve(db, owner, reply_key, characters)
+    model_request = await spending.reserve(db, owner, reply_key, characters, silent)
     # Another try for a reply that broke off is not a new message; one after «Стоп» was the person's choice.
     if message and not (last and tries_again and last.status == "interrupted"):
         await spending.count_message(db, owner)
@@ -265,6 +268,7 @@ async def accept(
         context=asked.context,
         call_ids=call_ids(history),
         model_request=model_request,
+        silent_model=silent,
     )
 
 

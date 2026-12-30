@@ -6,7 +6,16 @@ import pytest
 from openrouter_stub import KEY, Answer, called, words
 from pydantic_ai import ToolDefinition
 from script import Gate
-from service import message, read_events, read_until, results, text_of, until
+from service import (
+    message,
+    read_events,
+    read_until,
+    results,
+    text_of,
+    types_of,
+    until,
+)
+from test_functions import CONTEXT
 
 from assistant import expenses, replies
 from assistant.app import create_app
@@ -37,6 +46,7 @@ def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
     [asked] = router.asked
     assert asked["model"] == "somebody/good-model"
     assert asked["provider"] == {
+        "only": ["mistral"],
         "zdr": True,
         "data_collection": "deny",
         "require_parameters": True,
@@ -45,6 +55,79 @@ def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
     assert [tool["function"]["name"] for tool in asked["tools"]] == [
         *("find_tasks", "search_notes"),
     ]
+
+
+def test_what_every_request_repeats_comes_from_the_cache(serve, router, monkeypatch):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "anthropic/good-model")
+    router.answers = [Answer([words("Привет")])]
+    list(read_events(serve().chat().ask(message("Привет", context=CONTEXT))))
+    [asked] = router.asked
+    assert "cache_control" in asked["tools"][-1]
+    rules, day = asked["messages"][:2]
+    # The day and the time differ from one message to the next, so they come after what is kept.
+    [kept] = rules["content"]
+    assert "cache_control" in kept and "Сегодня 2026" not in kept["text"]
+    assert "Сегодня 2026" in day["content"]
+
+
+@pytest.mark.parametrize(
+    ("setting", "sent"), [("", "low"), ("none", "none"), ("low", "low")]
+)
+def test_a_setting_lets_the_model_think_without_showing_it(
+    serve, router, monkeypatch, setting, sent
+):
+    monkeypatch.setenv("ASSISTANT_CHAT_THINKING", setting)
+    router.answers = [Answer([words("Привет")])]
+    serve().chat().say("Привет")
+    reasoning = router.asked[0]["reasoning"]
+    assert reasoning["effort"] == sent
+    assert reasoning.get("exclude", False) is (sent == "low")
+
+
+def test_what_the_model_thinks_is_not_for_the_person_but_it_gets_it_back(
+    serve, router, monkeypatch
+):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "anthropic/good-model")
+    monkeypatch.setenv("ASSISTANT_CHAT_THINKING", "low")
+    # Claude sends its thinking also when it is asked not to.
+    thought = {
+        **{"type": "reasoning.text", "text": "Let me think", "signature": "signed"},
+        **{"format": "anthropic-claude-v1", "index": 0},
+    }
+    router.answers = [
+        Answer(
+            [{"reasoning_details": [thought]}, called("find_tasks", "{}", "call-1")]
+        ),
+        Answer([words("Нашёл")]),
+    ]
+    chat = serve(tools=[FIND_TASKS]).chat()
+    events = chat.say("Найди")
+    assert [kind for kind in types_of(events) if "reasoning" in kind] == []
+    assert [number for number, _ in events] == list(range(1, len(events) + 1))
+    chat.ask(results(call_1="одна"))
+    assert "Let me think" not in str(chat.read())
+    assert "reasoning" not in str(chat.read())
+    assert "Let me think" in str(router.asked[1]["messages"])
+
+
+def test_a_reply_stopped_while_the_model_thinks_leaves_nothing(
+    serve, router, monkeypatch
+):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "anthropic/good-model")
+    thought = {"type": "reasoning.text", "text": "Let me think", "index": 0}
+    router.answers = [
+        Answer([{"reasoning_details": [thought]}, Gate()]),
+        Answer([words("Да")]),
+    ]
+    chat = serve().chat()
+    asked = message("Найди")
+    with chat.asking(asked) as response:
+        assert "start" in types_of([next(read_events(response))])
+        until(lambda: bool(router.asked))
+        chat.stop(asked["id"])
+    assert [said["role"] for said in chat.read()["messages"]] == ["user"]
+    chat.say("Ещё")
+    assert "Let me think" not in str(router.asked[1]["messages"])
 
 
 def test_without_a_fitting_provider_the_person_sees_an_error(serve, router, caplog):
@@ -154,6 +237,10 @@ def test_a_refused_request_costs_nothing(serve, router, expenses_of):
         ({"ASSISTANT_MONTHLY_BUDGET_USD": "-1"}, "ASSISTANT_MONTHLY_BUDGET_USD"),
         ({"ASSISTANT_MAX_INPUT_PRICE_USD": "x"}, "ASSISTANT_MAX_INPUT_PRICE_USD"),
         ({"ASSISTANT_TIME_ZONE": "Nowhere"}, "ASSISTANT_TIME_ZONE"),
+        ({"ASSISTANT_CHAT_THINKING": "much"}, "ASSISTANT_CHAT_THINKING"),
+        ({"ASSISTANT_CHAT_PROVIDERS": "somebody"}, "ASSISTANT_CHAT_PROVIDERS"),
+        ({"ASSISTANT_FALLBACK_PROVIDERS": "deepseek"}, "ASSISTANT_FALLBACK_PROVIDERS"),
+        ({"ASSISTANT_EMBEDDING_PROVIDERS": "x"}, "ASSISTANT_EMBEDDING_PROVIDERS"),
     ],
     ids=str,
 )

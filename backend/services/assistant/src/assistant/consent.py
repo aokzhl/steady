@@ -2,10 +2,12 @@
 
 This text is the only one: the clients show it as it comes, and a consent holds for the version it was given
 to. The version follows from the words, so a change of any of them, or of the recipients, asks everybody again.
+The recipients are the providers the settings let the requests go to (`settings.providers_from`).
 """
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
@@ -34,15 +36,24 @@ class ConsentText:
         return hashlib.sha256(words.encode()).hexdigest()[:16]
 
 
-# The provider gets its name here once the model is chosen (#342).
-CONSENT = ConsentText(
-    recipients=("OpenRouter", "провайдер модели"),
-    purpose="Чтобы отвечать и готовить изменения, он отправляет данные стороннему ИИ.",
-    sent="Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата и часовой пояс",
-    recipients_note="OpenRouter и провайдеру модели. Используем только тех, кто не хранит данные",
-    changes="Ничего без вашего нажатия",
-    summary="Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата и часовой пояс отправляются OpenRouter и провайдеру модели",
-)
+def _listed(names: Sequence[str], last: str) -> str:
+    return f" {last} ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def consent_to(chat: Sequence[str], search: Sequence[str]) -> ConsentText:
+    """The text for these providers, by name, of the model of the chat and of the vectors."""
+    recipients = tuple(dict.fromkeys(["OpenRouter", *chat, *search]))
+    return ConsentText(
+        recipients=recipients,
+        purpose="Чтобы отвечать и готовить изменения, он отправляет данные стороннему ИИ.",
+        sent="Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс",
+        recipients_note=f"OpenRouter, а через него – {_listed(chat, 'или')} для ответов и "
+        f"{_listed(search, 'или')} для поиска по заметкам. Используем только тех, кто не хранит данные",
+        changes="Ничего без вашего нажатия",
+        summary="Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс "
+        f"отправляются {_listed(recipients, 'и')}",
+    )
+
 
 Denial = Literal["not_in_beta", "consent_required"]
 

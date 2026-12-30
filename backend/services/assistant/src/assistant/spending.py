@@ -40,7 +40,7 @@ BUDGET_LOCK = 336
 LOOK_UP_EVERY = 10.0
 RUNNING = timedelta(minutes=3)
 """After this long a request is over for sure, and its cost is known or lost."""
-UNSEEN = 30_000
+UNSEEN = 40_000
 """Characters that every request has beside the messages: the instructions and the functions."""
 
 Limit = Literal["daily_messages", "monthly_budget"]
@@ -68,7 +68,7 @@ def taken() -> ColumnElement[Decimal]:
 class Spending:
     def __init__(self, engine: AsyncEngine, chat_model: ChatModel, limits: Limits):
         self._engine = engine
-        self._model = chat_model.model
+        self._chat_model = chat_model
         self._billing = chat_model.billing
         self._limits = limits
         self._settling: set[asyncio.Task[None]] = set()
@@ -95,13 +95,23 @@ class Spending:
             raise await self._reached(db, "daily_messages", "day")
 
     async def reserve(
-        self, db: AsyncConnection, owner: UUID, reply_key: int, characters: int
+        self,
+        db: AsyncConnection,
+        owner: UUID,
+        reply_key: int,
+        characters: int,
+        silent: str | None = None,
     ) -> int | None:
-        """Take the most that a request with so many characters of messages can cost; none for a free model."""
+        """Take the most that a request with so many characters of messages can cost; none for a free model.
+
+        `silent` is the model that has just kept silent, as for `metered`.
+        """
         if self._billing is None:
             return None
         most = self._billing.most(characters + UNSEEN)
-        return await self._take(db, owner, reply_key, self._model.model_name, most)
+        return await self._take(
+            db, owner, reply_key, self._chat_model.after(silent).model_name, most
+        )
 
     async def reserve_embedding(self, owner: UUID, model: str, most: Decimal) -> int:
         async with self._engine.begin() as db:
@@ -153,38 +163,59 @@ class Spending:
         again = beginning_of(period, self._limits.time_zone, later=1)
         return LimitReached(limit, (await db.execute(select(again))).scalar_one())
 
-    def metered(self, owner: UUID, reply_key: int, first: int | None) -> Model:
-        """The model for one reply; `first` is what `reserve` gave for its first request."""
+    def metered(
+        self, owner: UUID, reply_key: int, first: int | None, silent: str | None = None
+    ) -> Model:
+        """The model for one reply; `first` is what `reserve` gave for its first request, `silent` the model that
+        has just kept silent."""
+        model = self._chat_model.after(silent)
         if self._billing is None or first is None:
-            return self._model
-        return _MeteredModel(self._model, self, self._billing, owner, reply_key, first)
+            return model
+        return _MeteredModel(
+            model, self, self._billing, owner, reply_key, first, silent
+        )
 
     async def reserve_another(
-        self, owner: UUID, reply_key: int, characters: int
+        self, owner: UUID, reply_key: int, characters: int, silent: str | None
     ) -> int:
         async with self._engine.begin() as db:
-            key = await self.reserve(db, owner, reply_key, characters)
+            key = await self.reserve(db, owner, reply_key, characters, silent)
         assert key is not None
         return key
 
     async def settle(
-        self, request: int, cost: Decimal | None, generation: str | None
+        self,
+        request: int,
+        cost: Decimal | None,
+        generation: str | None,
+        model: str | None = None,
     ) -> None:
-        """Write down what a request has cost, also when the reply is just being cancelled."""
-        task = asyncio.create_task(self._store(request, cost, generation))
+        """Write down what a request has cost, also when the reply is just being cancelled.
+
+        `model` is the one that has answered, if it may be another than was reserved for.
+        """
+        task = asyncio.create_task(self._store(request, cost, generation, model))
         self._settling.add(task)
         task.add_done_callback(self._settling.discard)
         await asyncio.shield(task)
 
     async def _store(
-        self, request: int, cost: Decimal | None, generation: str | None
+        self,
+        request: int,
+        cost: Decimal | None,
+        generation: str | None,
+        model: str | None,
     ) -> None:
         try:
             async with self._engine.begin() as db:
                 await db.execute(
                     update(model_requests)
                     .where(model_requests.c.key == request)
-                    .values(cost=cost, generation=generation)
+                    .values(
+                        cost=cost,
+                        generation=generation,
+                        model=func.coalesce(model, model_requests.c.model),
+                    )
                 )
         except (DBAPIError, PoolTimeout) as error:
             # What was reserved for it stays taken.
@@ -216,9 +247,10 @@ class Spending:
                 )
             ).all()
         for request in unknown:
-            cost = await billing.look_up(request.generation)
-            if cost is not None:
-                await self._store(request.key, cost, request.generation)
+            if found := await billing.look_up(request.generation):
+                await self._store(
+                    request.key, found.cost, request.generation, found.model
+                )
 
     async def shut_down(self) -> None:
         await asyncio.gather(*self._settling, return_exceptions=True)
@@ -237,8 +269,10 @@ class _MeteredModel(WrapperModel):
         owner: UUID,
         reply_key: int,
         first: int,
+        silent: str | None,
     ):
         super().__init__(wrapped)
+        self._silent = silent
         self._spending = spending
         self._billing = billing
         self._owner = owner
@@ -257,7 +291,7 @@ class _MeteredModel(WrapperModel):
         if request is None:
             # The model goes on after a search of the service, or corrects a call with wrong arguments.
             request = await self._spending.reserve_another(
-                self._owner, self._reply_key, length_of(messages)
+                self._owner, self._reply_key, length_of(messages), self._silent
             )
         bill = self._billing.open()
         answer = failure = None
@@ -274,4 +308,4 @@ class _MeteredModel(WrapperModel):
                 bill.take(answer)
             else:
                 bill.fail(failure)
-            await self._spending.settle(request, bill.cost, bill.generation)
+            await self._spending.settle(request, bill.cost, bill.generation, bill.model)

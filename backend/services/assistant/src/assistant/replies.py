@@ -23,7 +23,6 @@ from typing import Literal, cast
 from uuid import UUID
 
 from pydantic_ai import (
-    Agent,
     CancellationToken,
     DeferredToolRequests,
     ModelMessage,
@@ -33,7 +32,12 @@ from pydantic_ai import (
     UsageLimits,
 )
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, RunCancelled
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelHTTPError,
+    ModelRequestTimeout,
+    RunCancelled,
+)
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui import NativeEvent
@@ -44,6 +48,9 @@ from pydantic_ai.ui.vercel_ai.response_types import (
     BaseChunk,
     DoneChunk,
     ErrorChunk,
+    ReasoningDeltaChunk,
+    ReasoningEndChunk,
+    ReasoningStartChunk,
     TextDeltaChunk,
     TextEndChunk,
     TextStartChunk,
@@ -60,9 +67,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from assistant.agent import ReplyAgent
 from assistant.context import (
     ClientContext,
     WithClientData,
+    changing,
     data_for,
     instructions_for,
 )
@@ -100,13 +109,14 @@ MOST_REQUESTS = MOST_CALLS + 2
 """To the model for one reply, which goes on by itself after a search of the service: one more after each call, and
 one for a model that calls against the word it was given."""
 
+THOUGHTS = (ReasoningStartChunk, ReasoningDeltaChunk, ReasoningEndChunk)
+
 # The client shows its own words for it. What went wrong stays in the log: the text of an exception
 # may hold the request to the model.
 INTERRUPTED = "interrupted"
 
 Ending = Literal["completed", "stopped", "interrupted"]
 Status = Literal["running"] | Ending
-ReplyAgent = Agent[Answering, str | DeferredToolRequests]
 
 
 class ReplyClosed(Exception):
@@ -129,6 +139,8 @@ class Turn:
     """The ids that the calls of the whole chat have, also of the messages the model is not shown."""
     model_request: int | None
     """What `Spending.reserve` gave for the first request to the model."""
+    silent_model: str | None
+    """The one that has kept silent for this message: the other one is asked first."""
 
 
 class _Calls:
@@ -186,6 +198,7 @@ def without_words(error: Exception) -> str:
 class _Run:
     token: CancellationToken = field(default_factory=CancellationToken)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
+    silent_model: str | None = None
     task: asyncio.Task[None] | None = None
 
     def notify(self) -> None:
@@ -215,6 +228,7 @@ async def end_reply(
     status: Ending,
     events: Sequence[str],
     new_messages: Sequence[ModelMessage] = (),
+    silent_model: str | None = None,
 ) -> bool:
     """Close a running reply with its last events and messages, all at once; False if it is closed already.
 
@@ -228,6 +242,7 @@ async def end_reply(
                 status=status,
                 finished_at=func.now(),
                 last_event=replies.c.last_event + len(events),
+                silent_model=func.coalesce(silent_model, replies.c.silent_model),
             )
             .returning(replies.c.chat_key, replies.c.last_event)
         )
@@ -433,27 +448,32 @@ class Replies:
                     cancellation_token=run.token,
                     model=UniqueCalls(
                         self._spending.metered(
-                            turn.owner, turn.reply_key, turn.model_request
+                            turn.owner,
+                            turn.reply_key,
+                            turn.model_request,
+                            turn.silent_model,
                         ),
                         turn.call_ids,
                     ),
                     model_settings=settings,
                     usage_limits=UsageLimits(request_limit=MOST_REQUESTS),
                     deps=Answering(turn.owner, self._search, calls.refused),
-                    instructions=instructions_for(turn.context),
+                    instructions=changing(instructions_for(turn.context)),
                     capabilities=[
                         WithClientData(data_for(turn.context)),
                         _LastWord(calls),
                     ],
                 ),
                 turn,
+                run,
             ),
             on_complete=completed,
             on_cancel=stopped,
         )
         async with aclosing(cast(AsyncGenerator[BaseChunk], chunks)):
             async for chunk in chunks:
-                if not calls.allow(chunk):
+                # What the model thinks is for the model alone, and it is kept for it in the messages.
+                if isinstance(chunk, THOUGHTS) or not calls.allow(chunk):
                     continue
                 if isinstance(chunk, ErrorChunk):
                     status, chunk = "interrupted", ErrorChunk(error_text=INTERRUPTED)
@@ -481,10 +501,11 @@ class Replies:
                 status or "interrupted",
                 last_events,
                 new_messages,
+                run.silent_model,
             )
 
     async def _logged(
-        self, stream: AsyncIterator[NativeEvent], turn: Turn
+        self, stream: AsyncIterator[NativeEvent], turn: Turn, run: _Run
     ) -> AsyncIterator[NativeEvent]:
         """The events of a run, with its failure logged: the adapter turns it into an event."""
         try:
@@ -494,6 +515,11 @@ class Replies:
         except RunCancelled:
             raise
         except Exception as error:
+            if (
+                isinstance(error, ModelRequestTimeout)
+                and error.setting == "first_event_timeout"
+            ):
+                run.silent_model = error.model_name
             log.error(
                 "The model failed in reply %s: %s", turn.reply_id, without_words(error)
             )
