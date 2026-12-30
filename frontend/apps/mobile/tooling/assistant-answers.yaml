@@ -120,9 +120,11 @@ tags:
     env:
       DO: writeOn
 - assertVisible: 'Проверить полис ОСАГО: заканчивается 12 декабря., Заметка задачи «Записать идеи для следующей недели»'
+# The finger on the talk takes the keyboard away; a tap while the talk still moves would only stop it.
 - swipe:
     start: 50%, 40%
     end: 50%, 25%
+- waitForAnimationToEnd
 - takeScreenshot: assistant-notes
 - tapOn: Проверить полис ОСАГО.*
 - assertVisible:
@@ -143,6 +145,7 @@ tags:
 - swipe:
     start: 50%, 40%
     end: 50%, 25%
+- waitForAnimationToEnd
 - takeScreenshot: assistant-report
 
 - tapOn:
@@ -156,6 +159,7 @@ tags:
 - swipe:
     start: 50%, 40%
     end: 50%, 25%
+- waitForAnimationToEnd
 - takeScreenshot: assistant-choices
 - tapOn: Завтра
 - extendedWaitUntil:

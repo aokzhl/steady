@@ -92,6 +92,8 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           glides.current = true
         }}
         onMomentumScrollEnd={() => {
+          // On iOS `followEnd` ends so too: to answer that would never stop, and no tap would reach a card.
+          if (!glides.current) return
           glides.current = false
           followEnd()
         }}
