@@ -35,34 +35,16 @@ type ComposerProps = { chat: AssistantChat; onSignIn: () => void }
  */
 export const Composer = observer(function Composer({ chat, onSignIn }: ComposerProps) {
   const colors = useColors()
-  const insets = useSafeAreaInsets()
   const { height, fontScale } = useWindowDimensions()
-  const typing = useKeyboardShown()
   const [focused, setFocused] = useState(false)
   const { blocked, isReplying } = chat
   const reason = blockedReason(chat)
   const line = said.lineHeight * Math.min(fontScale, largestLetters)
   return (
-    <View
-      style={{
-        paddingTop: spacing['space-2'],
-        paddingBottom: typing ? spacing['space-2'] : bottomRoom(insets.bottom),
-        paddingLeft: Math.max(insets.left, spacing['space-3']),
-        paddingRight: Math.max(insets.right, spacing['space-3']),
-      }}
-    >
+    <Place>
       {reason && (
         <Reason icon={blocked === 'offline' ? WifiOff : CircleAlert} text={reason}>
-          {blocked === 'signIn' && (
-            <Action
-              label="Войти"
-              variant="secondary"
-              room="narrow"
-              centered
-              testID="assistant-sign-in"
-              onPress={onSignIn}
-            />
-          )}
+          {blocked === 'signIn' && <SignIn onPress={onSignIn} />}
         </Reason>
       )}
       <View
@@ -126,9 +108,94 @@ export const Composer = observer(function Composer({ chat, onSignIn }: ComposerP
           )}
         </View>
       </View>
-    </View>
+    </Place>
   )
 })
+
+type ReadOnlyBarProps = ComposerProps & { onTurnOn: () => void }
+
+/** In place of the field while a chat is read without the consent, and over it why the chat does not open. */
+export const ReadOnlyBar = observer(function ReadOnlyBar({
+  chat: { blocked, turns },
+  onTurnOn,
+  onSignIn,
+}: ReadOnlyBarProps) {
+  const colors = useColors()
+  const isLarge = useWindowDimensions().fontScale > largeLetters
+  return (
+    <Place>
+      {blocked && turns.length === 0 && (
+        <Reason
+          icon={blocked === 'offline' ? WifiOff : CircleAlert}
+          text={
+            blocked === 'signIn'
+              ? 'Сессия завершилась. Войдите снова, чтобы открыть чат.'
+              : 'Чат откроется, когда появится связь с Ассистентом.'
+          }
+        >
+          {blocked === 'signIn' && <SignIn onPress={onSignIn} />}
+        </Reason>
+      )}
+      <View
+        testID="assistant-read-only"
+        style={{
+          flexDirection: isLarge ? 'column' : 'row',
+          alignItems: isLarge ? 'flex-start' : 'center',
+          gap: spacing['space-3'],
+          paddingVertical: 10,
+          paddingLeft: 13,
+          paddingRight: 10,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 14,
+        }}
+      >
+        <Text
+          maxFontSizeMultiplier={largestLetters}
+          style={{ ...told, flexShrink: 1, flexGrow: 1, color: colors['muted-foreground'] }}
+        >
+          Ассистент отключён. Чтобы писать, нужно ваше согласие.
+        </Text>
+        <Action
+          label="Включить…"
+          variant="secondary"
+          centered={!isLarge}
+          testID="turn-assistant-on"
+          onPress={onTurnOn}
+        />
+      </View>
+    </Place>
+  )
+})
+
+/** The end of the chat, over the keyboard or the edge of the screen. */
+const Place = ({ children }: PropsWithChildren) => {
+  const insets = useSafeAreaInsets()
+  const typing = useKeyboardShown()
+  return (
+    <View
+      style={{
+        paddingTop: spacing['space-2'],
+        paddingBottom: typing ? spacing['space-2'] : bottomRoom(insets.bottom),
+        paddingLeft: Math.max(insets.left, spacing['space-3']),
+        paddingRight: Math.max(insets.right, spacing['space-3']),
+      }}
+    >
+      {children}
+    </View>
+  )
+}
+
+const SignIn = ({ onPress }: { onPress: () => void }) => (
+  <Action
+    label="Войти"
+    variant="secondary"
+    room="narrow"
+    centered
+    testID="assistant-sign-in"
+    onPress={onPress}
+  />
+)
 
 type RoundButtonProps = {
   label: string

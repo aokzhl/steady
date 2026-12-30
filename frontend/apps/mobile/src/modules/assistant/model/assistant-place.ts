@@ -6,6 +6,7 @@ import { AppState, Keyboard } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { onReturn } from '@/shared/lib/app-return'
 import type { NoticeStore } from '@/shared/lib/notice-store'
+import { assistantOrigin } from '../api/assistant-service'
 import { keepLeftover, readLeftover } from '../api/draft-storage'
 import { assistantApi } from '../service/assistant-api'
 
@@ -56,6 +57,8 @@ function trying<T>(act: () => T): T | null {
  * goes on and the draft stays while the chat is closed. A restart opens the module, not the chat.
  */
 export class AssistantPlace {
+  /** Whether this build knows an Assistant at all: else nobody is told of one, also not in the settings. */
+  readonly isAvailable = assistantOrigin !== null
   /** Null for a guest and until the place in the space is known. */
   assistant: Assistant | null = null
   isShown = false

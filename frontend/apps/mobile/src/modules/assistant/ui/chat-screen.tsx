@@ -16,9 +16,10 @@ import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
 import { Window } from '@/shared/ui/window'
 import { useAssistant } from './assistant-provider'
 import { chatMargin } from './chat-text'
-import { Composer } from './composer'
+import { Composer, ReadOnlyBar } from './composer'
 import { Consent } from './consent'
 import { HistoryButton } from './history-button'
+import { PastChats } from './past-chats'
 import { Talk } from './talk'
 
 /** The chat with the Assistant over the module it was opened from, while it is open. */
@@ -36,11 +37,14 @@ export const AssistantChatScreen = observer(function AssistantChatScreen({
     if (isClosed) close()
   }, [isClosed, close])
   if (!isShown || !assistant?.isThere) return null
+  /** The system back: from the past chats to the open one, and only then to where the chat was opened. */
+  const leave = () => (assistant.isListShown ? assistant.showList(false) : close())
   return (
-    <Window onRequestClose={close}>
+    <Window onRequestClose={leave}>
       <OpenChat
         assistant={assistant}
         notice={desk?.notice ?? null}
+        onLeave={leave}
         onClose={close}
         onSignIn={onSignIn}
       />
@@ -52,6 +56,8 @@ type OpenChatProps = {
   assistant: Assistant
   /** What was done with a task over the chat, as its deletion with «Отменить». */
   notice: NoticeStore | null
+  /** The system back. */
+  onLeave: () => void
   onClose: () => void
   onSignIn: () => void
 }
@@ -59,10 +65,11 @@ type OpenChatProps = {
 const OpenChat = observer(function OpenChat({
   assistant,
   notice,
+  onLeave,
   onClose,
   onSignIn,
 }: OpenChatProps) {
-  const { chat, asksConsent } = assistant
+  const { chat, asksConsent, isListShown } = assistant
   const colors = useColors()
   const { shown, slides, still } = useComing()
   const place = useAnimatedStyle(() => ({
@@ -70,18 +77,23 @@ const OpenChat = observer(function OpenChat({
     transform: [{ translateY: slides ? `${(1 - shown.get()) * 100}%` : 0 }],
   }))
   useEffect(() => void chat.open(), [chat])
-  // Another device or the team may have changed the access.
-  useEffect(() => void assistant.refresh(), [assistant])
+  useEffect(() => {
+    // Another device or the team may have changed the access.
+    void assistant.refresh()
+    return () => assistant.showList(false)
+  }, [assistant])
   return (
     <Animated.View
       nativeID={still}
       testID="assistant"
       accessibilityViewIsModal
-      onAccessibilityEscape={onClose}
+      onAccessibilityEscape={onLeave}
       style={[{ flex: 1, backgroundColor: colors.background }, place]}
     >
       <Header assistant={assistant} onClose={onClose} />
-      {asksConsent ? (
+      {isListShown ? (
+        <PastChats assistant={assistant} />
+      ) : asksConsent ? (
         <Consent assistant={assistant} onLater={onClose} onSignIn={onSignIn} />
       ) : (
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
@@ -97,7 +109,11 @@ const OpenChat = observer(function OpenChat({
               />
             )}
           </View>
-          <Composer chat={chat} onSignIn={onSignIn} />
+          {chat.isReadOnly ? (
+            <ReadOnlyBar chat={chat} onTurnOn={() => assistant.askConsent()} onSignIn={onSignIn} />
+          ) : (
+            <Composer chat={chat} onSignIn={onSignIn} />
+          )}
         </KeyboardAvoidingView>
       )}
     </Animated.View>

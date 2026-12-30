@@ -1,4 +1,5 @@
 export { assistantItem } from './ui/assistant-item'
+export { AssistantSettings } from './ui/assistant-settings'
 export { AssistantChatScreen } from './ui/chat-screen'
 export { AssistantProvider, useAssistant } from './ui/assistant-provider'
 export { TaskAssistant } from './ui/task-assistant'
