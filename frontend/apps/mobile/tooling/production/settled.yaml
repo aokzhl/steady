@@ -1,0 +1,7 @@
+appId: app.steady.mobile
+# Waits until nothing is written any more: the next message would close the reply.
+---
+- extendedWaitUntil:
+    notVisible:
+      id: stop-reply
+    timeout: 90000

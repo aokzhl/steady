@@ -1,0 +1,198 @@
+appId: app.steady.mobile
+# The Assistant of production on an iPhone, with the real model and a Mac of the same account beside it.
+---
+- runFlow: ../parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Ассистенту нужны ваши задачи
+    timeout: 15000
+- assertVisible: OpenRouter, а через него .*
+- assertNotVisible:
+    id: assistant-message
+- takeScreenshot: consent
+# Nothing changes without the consent, and the question comes again.
+- scrollUntilVisible:
+    element:
+      id: not-now
+- tapOn:
+    id: not-now
+- assertVisible:
+    id: new-task
+- tapOn:
+    id: nav-assistant
+- scrollUntilVisible:
+    element:
+      id: allow-assistant
+- tapOn:
+    id: allow-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-message
+    timeout: 15000
+
+- runFlow:
+    file: ask.yaml
+    env:
+      PHRASE: Завтра в 10:00 врач, послезавтра купить корм коту
+      CARD: proposal
+- assertVisible: Добавить 2
+- takeScreenshot: tasks
+- tapOn:
+    id: apply-proposal
+- extendedWaitUntil:
+    visible: 'Добавлено: 2'
+    timeout: 10000
+- runFlow: settled.yaml
+- runScript:
+    file: on-mac.js
+    env:
+      DO: hasTasks
+
+- runFlow:
+    file: ask.yaml
+    env:
+      PHRASE: Перенеси врача на послезавтра
+      CARD: proposal
+- takeScreenshot: move
+- tapOn:
+    id: apply-proposal
+- extendedWaitUntil:
+    visible: 'Перенесено: 1'
+    timeout: 10000
+- runFlow: settled.yaml
+- runScript:
+    file: on-mac.js
+    env:
+      DO: hasMovedVisit
+- tapOn:
+    id: undo-proposal
+- extendedWaitUntil:
+    visible:
+      id: apply-proposal
+    timeout: 10000
+- runScript:
+    file: on-mac.js
+    env:
+      DO: hasVisitBack
+
+# The words of the question are not in the note, which the Mac has written.
+- runScript:
+    file: on-mac.js
+    env:
+      DO: writesNote
+- runFlow:
+    file: ask.yaml
+    env:
+      PHRASE: Где я писал про страховку?
+      CARD: shown-notes
+      TIMES: 6
+- assertVisible: .*Полис ОСАГО заканчивается 14 марта.*
+- takeScreenshot: note
+
+- runFlow:
+    file: ask.yaml
+    env:
+      PHRASE: Запусти секундомер без задачи
+      CARD: proposal
+- tapOn:
+    id: apply-proposal
+- extendedWaitUntil:
+    visible: Запущено
+    timeout: 10000
+- assertVisible:
+    id: session-indicator
+    text: Секундомер.*идёт
+- takeScreenshot: timer
+- runFlow: settled.yaml
+- runFlow:
+    file: ask.yaml
+    env:
+      PHRASE: Останови секундомер
+      CARD: proposal
+- tapOn:
+    id: apply-proposal
+- extendedWaitUntil:
+    visible: Остановлено
+    timeout: 10000
+- assertNotVisible:
+    id: session-indicator
+- runFlow: settled.yaml
+
+# The Mac was not asked for the consent that this phone has given.
+- runScript:
+    file: on-mac.js
+    env:
+      DO: beginsChat
+- tapOn:
+    id: past-chats-button
+- extendedWaitUntil:
+    visible: Что у меня запланировано на завтра\?.*
+    timeout: 15000
+- takeScreenshot: past-chats
+- tapOn: Что у меня запланировано на завтра\?.*
+- extendedWaitUntil:
+    visible:
+      id: assistant-message
+    timeout: 15000
+- runFlow:
+    file: say.yaml
+    env:
+      PHRASE: А на послезавтра?
+- takeScreenshot: chat-of-mac
+- runScript:
+    file: on-mac.js
+    env:
+      DO: hasReplyOfPhone
+
+# Away for longer than the reply takes, and then ended by the system in the middle of one.
+- runFlow:
+    file: long-reply.yaml
+    env:
+      SHOT: before-away
+- extendedWaitUntil:
+    visible: Нет такого текста
+    timeout: 20000
+    optional: true
+- launchApp:
+    stopApp: false
+- runFlow: whole-reply.yaml
+- takeScreenshot: back
+- runFlow:
+    file: long-reply.yaml
+    env:
+      SHOT: before-end
+- killApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: nav-assistant
+    timeout: 30000
+- tapOn:
+    id: nav-assistant
+- runFlow: whole-reply.yaml
+- takeScreenshot: ended
+
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- scrollUntilVisible:
+    element: Включён
+- takeScreenshot: settings
+- tapOn:
+    id: turn-assistant-off
+- tapOn:
+    id: delete-chats
+- tapOn:
+    id: ask-confirm
+- extendedWaitUntil:
+    visible: Отключён
+    timeout: 15000
+- runScript:
+    file: on-mac.js
+    env:
+      DO: isTurnedOff

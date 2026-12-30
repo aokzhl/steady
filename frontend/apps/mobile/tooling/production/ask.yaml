@@ -1,0 +1,33 @@
+appId: app.steady.mobile
+# Asks PHRASE in a chat of its own until the card CARD comes: the model may answer otherwise or break off, and a new
+# note is found only some seconds later. Asks up to TIMES, twice without it.
+---
+# The card of the chat before is out of the way first.
+- tapOn:
+    id: new-chat
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- repeat:
+    times: "${typeof TIMES === 'undefined' ? 2 : TIMES}"
+    while:
+      notVisible:
+        id: ${CARD}
+    commands:
+      - tapOn:
+          id: new-chat
+      - extendedWaitUntil:
+          visible: Чем помочь?
+          timeout: 15000
+      - runFlow:
+          file: say.yaml
+          env:
+            PHRASE: ${PHRASE}
+      # The card opens a moment after the words before it.
+      - extendedWaitUntil:
+          visible:
+            id: ${CARD}
+          timeout: 5000
+          optional: true
+- assertVisible:
+    id: ${CARD}

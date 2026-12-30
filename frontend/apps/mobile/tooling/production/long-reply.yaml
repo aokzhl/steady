@@ -1,0 +1,22 @@
+appId: app.steady.mobile
+# Asks for a reply that takes many seconds, takes the picture SHOT and leaves the app in the middle of it.
+---
+- tapOn:
+    id: new-chat
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- tapOn:
+    id: assistant-message
+- waitForAnimationToEnd
+- inputText: Напиши пронумерованный список из 90 коротких дел по дому, каждое с новой строки. Карточку не готовь
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: \d+\.
+    timeout: 60000
+- takeScreenshot: ${SHOT}
+# It is still written after the picture.
+- assertVisible:
+    id: stop-reply
+- pressKey: Home
