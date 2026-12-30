@@ -23,14 +23,17 @@ import { accountA, accountB, day, env, focusSql, stand, type Origins } from './s
 
 /** The HTTP side of one device, as the platform ports implement it; 401 answers null. */
 function httpApi(origins: Origins) {
-  const call = async (service: 'sso' | 'focus', path: string, init: RequestInit = {}) =>
+  // `focusSql` stops this process while it runs. Once that takes longer than the services keep an idle
+  // connection, 5 seconds, the next request would go into a closed one: each has a connection of its own.
+  const headersWith = (access?: string) => ({
+    connection: 'close',
+    ...(access ? { authorization: 'Bearer ' + access } : {}),
+  })
+  const call = async (service: 'sso' | 'focus', path: string, init: RequestInit) =>
     fetch(origins[service] + path, { ...init, signal: AbortSignal.timeout(10_000) })
   const post = (body: unknown, access?: string): RequestInit => ({
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(access ? { authorization: 'Bearer ' + access } : {}),
-    },
+    headers: { 'content-type': 'application/json', ...headersWith(access) },
     body: JSON.stringify(body),
   })
   const answer = async <T>(response: Response) => {
@@ -43,7 +46,7 @@ function httpApi(origins: Origins) {
     refresh: async (refresh_token) =>
       answer(await call('sso', '/sessions/refresh', post({ refresh_token }))),
     account: async (access) =>
-      answer(await call('focus', '/account', { headers: { authorization: 'Bearer ' + access } })),
+      answer(await call('focus', '/account', { headers: headersWith(access) })),
     async revoke(refresh_token) {
       const response = await call('sso', '/sessions/logout', post({ refresh_token }))
       if (response.status !== 204) throw new Error('sso did not confirm the sign-out')
@@ -245,7 +248,7 @@ export async function openDevices(link: DeviceLink, dir: string) {
 
   const syncTokenA = await mac.syncToken()
   const focusAccount = await fetch(stand.focus + '/account', {
-    headers: { authorization: 'Bearer ' + syncTokenA?.token },
+    headers: { authorization: 'Bearer ' + syncTokenA?.token, connection: 'close' },
   })
   assert.equal(focusAccount.status, 401, 'Focus must not accept a sync token')
 
