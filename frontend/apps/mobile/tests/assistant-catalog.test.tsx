@@ -163,6 +163,18 @@ test('a taken name of a label tells why, and nothing is applied until it is anot
   ])
 })
 
+test('a change of a label that is gone does not hold back the others, whatever name it was to give', async () => {
+  const problem = 'Метка удалена.'
+  await openCatalog(
+    'catalog-many',
+    entry(0, { action: 'rename_label', name: 'важное', problem }),
+    entry(1, { action: 'create_project', name: 'Ремонт' }),
+  )
+  expect(rowOf(0).getByText(problem)).toBeOnTheScreen()
+  expect(apply()).toHaveAccessibleName('Применить')
+  expect(apply()).toBeEnabled()
+})
+
 const before = { name: 'чтение', color: null, archived: false }
 const goes = entry(0, {
   ...{ action: 'delete_label', id: 'чтение', name: 'чтение', before, tasks: 3 },

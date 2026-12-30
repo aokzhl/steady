@@ -131,7 +131,7 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
 }
 
 /**
- * The line under a title: the values in it go to the next one when there is no room. With a `ValuePick` in it, which is
+ * The line under a title: the values in it go to the next one when there is no room. Under a `TypedTitle`, which is
  * higher than its text, it is `picked`.
  */
 export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked?: boolean }>) => (
@@ -165,7 +165,8 @@ export const RowValue = ({ goes = false, children }: { goes?: boolean; children:
   </Text>
 )
 
-const Marked = ({ children }: PropsWithChildren) => (
+/** A value with the mark it is told by. */
+export const Marked = ({ children }: PropsWithChildren) => (
   <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
     {children}
   </View>

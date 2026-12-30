@@ -1,8 +1,8 @@
 import {
   catalogNames,
+  shownEntries,
   takenInCard,
   type CardStatus,
-  type Proposal,
   type ProposedEntry,
 } from '@steady/stores/assistant'
 import type { ProjectColor } from '@steady/task-sync'
@@ -25,43 +25,40 @@ import { ColorPick, ProjectDot } from '@/modules/projects'
 import { useLabels } from '@/modules/space'
 import { useColors } from '@/shared/ui/theme'
 import { said } from '../chat-text'
-import { CardRow, RowMeta, RowTitle, RowValue, titleRoom, titleStyle, TypedTitle } from './card-row'
+import {
+  CardRow,
+  Marked,
+  RowMeta,
+  RowTitle,
+  RowValue,
+  titleRoom,
+  titleStyle,
+  TypedTitle,
+} from './card-row'
 import { ChangeCard, type ProposalCardProps } from './change-card'
 
 /** Changes of projects and labels: to correct while they wait, then the ones that were applied, or were not. */
 export const CatalogCard = observer(function CatalogCard(props: ProposalCardProps) {
   const { proposal } = props
-  const { entries } = proposal
+  const { entries, notes } = proposal
   const taken = takenInCard(proposal, useLabels().offered)
-  const isTaken = entries.some(({ isChosen }, index) => isChosen && taken[index] !== null)
   return (
-    <ChangeCard {...props} isBlocked={isTaken}>
+    <ChangeCard {...props} isBlocked={taken.some((name) => name !== null)}>
       {(status) =>
-        entries.map(
-          (item, index) =>
-            isShown(proposal, item, status) && (
-              <Entry
-                key={item.entry.index}
-                item={item}
-                status={status}
-                taken={taken[index]!}
-                isAlone={entries.length === 1}
-                isAsked={proposal.notes.length > 0}
-              />
-            ),
-        )
+        shownEntries(proposal, status).map((item) => (
+          <Entry
+            key={item.entry.index}
+            item={item}
+            status={status}
+            taken={taken[entries.indexOf(item)]!}
+            isAlone={entries.length === 1}
+            isAsked={notes.length > 0}
+          />
+        ))
       }
     </ChangeCard>
   )
 })
-
-/** Whether the card has the change: once applied, only what could be; not applied, what was chosen. */
-function isShown({ entries }: Proposal, item: ProposedEntry, status: CardStatus) {
-  if (status === 'pending') return true
-  if (status === 'applied') return item.isChosen && item.isOffered
-  // With nothing chosen a declined card still tells what was proposed.
-  return item.isChosen || !entries.some(({ isChosen }) => isChosen)
-}
 
 type EntryProps = {
   item: ProposedEntry
@@ -81,7 +78,7 @@ const Entry = observer(function Entry({ item, status, taken, isAlone, isAsked }:
   const isOpen = status === 'pending'
   const isLabel = isOfLabel(action)
   const isTyped = isOpen && isOffered && givesName(action)
-  const isTaken = isOpen && taken !== null && isChosen
+  const isTaken = isOpen && taken !== null
   const problem = isTaken ? takenProblem(taken) : status === 'applied' ? null : entry.problem
   const chosen = {
     ...{ isChosen, title: name, disabled: !isOffered },
@@ -192,10 +189,10 @@ const Color = observer(function Color({ item, isOpen }: ColorProps) {
 })
 
 const Swatch = ({ color, goes = false }: { color: ProjectColor | null; goes?: boolean }) => (
-  <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+  <Marked>
     <ProjectDot color={color} />
     <RowValue goes={goes}>{projectColorName(color)}</RowValue>
-  </View>
+  </Marked>
 )
 
 /** Why nothing can be done with a change, or not until it is corrected. */

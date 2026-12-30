@@ -54,7 +54,12 @@ export {
   interruptedWords,
   seenWords,
 } from './model/assistant/chat-words.ts'
-export { cardStanding, takenInCard, type CardStanding } from './model/assistant/card-standing.ts'
+export {
+  cardStanding,
+  shownEntries,
+  takenInCard,
+  type CardStanding,
+} from './model/assistant/card-standing.ts'
 export {
   busyWarning,
   cancelledWords,

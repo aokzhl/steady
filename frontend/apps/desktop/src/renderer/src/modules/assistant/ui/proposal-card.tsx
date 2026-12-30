@@ -64,7 +64,7 @@ export const ProposalCard = observer(function ProposalCard({
   const taken = takenInCard(proposal, useLabels().offered)
   const isDeletion = change.kind === 'delete'
   const deletes = isDangerous(change)
-  const isTaken = proposal.entries.some(({ isChosen }, index) => isChosen && taken[index] !== null)
+  const isTaken = taken.some((name) => name !== null)
   const card = useRef<HTMLElement>(null)
   const isPressed = useRef(false)
   /** The pressed button goes away with the decision, and the focus would go with it. */

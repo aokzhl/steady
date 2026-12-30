@@ -16,10 +16,21 @@ tags:
     env:
       PHRASE: Прогулки теперь только по вторникам и четвергам
       ANSWERS: '["repeat", "decided"]'
+# By the new rule today may be no day of the walk: its details close under the chat, and it is seen no more.
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.walk = output.assistant[0].context.seen.id}
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${JSON.stringify([output.walk])}
 - assertVisible: 'Повтор: Каждый день, станет По вторникам и четвергам'
 - assertVisible: 'С какого дня: Сегодня, .*'
 - assertVisible: 'Прошлые дни, отметки, пропуски и переносы не изменятся'
-- takeScreenshot: assistant-repeat
+- takeScreenshot: assistant-repeat-rule
 - tapOn:
     id: apply-proposal
 - assertVisible: 'Изменено'
@@ -42,7 +53,7 @@ tags:
       ANSWERS: '["repeat-end", "decided"]'
 - assertVisible: 'Повтор: Каждый день, станет Не повторяется'
 - assertVisible: 'С какого дня: Понедельник, .*'
-- assertVisible: 'Последний раз: Воскресенье, .*'
+- assertVisible: 'Последний раз: (Воскресенье|Сегодня), .*'
 - takeScreenshot: assistant-repeat-end
 - tapOn:
     id: apply-proposal
@@ -59,9 +70,18 @@ tags:
 - assertVisible: 'Закончить'
 - tapOn:
     id: close-assistant
-- tapOn: Назад
+- runFlow:
+    when:
+      visible: Детали задачи
+    commands:
+      - tapOn: Назад
 - assertVisible: Прогулка перед работой, Сегодня, Каждый день
 
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: '[null]'
 - tapOn: Составить список покупок, Сегодня.*
 - tapOn:
     id: task-assistant

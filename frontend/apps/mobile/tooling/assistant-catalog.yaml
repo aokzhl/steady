@@ -124,7 +124,7 @@ tags:
 - inputText: now
 - pressKey: Enter
 - waitForAnimationToEnd
-- assertNotVisible: .*уже есть.*
+- assertNotVisible: Метка «важное» уже есть.*
 - takeScreenshot: assistant-label-create
 - tapOn:
     id: apply-proposal
@@ -225,7 +225,7 @@ tags:
     id: open-lists
 - assertVisible:
     id: label
-    text: срочно.*
+    text: срочно
 - assertNotVisible:
     id: project
     text: Обучение.*

@@ -29,7 +29,7 @@
 - **Карточки ответа** – `ui/shown-card.tsx` и `ui/shown/`: задачи, заметки, отчёт и вопрос с вариантами. Общая поверхность карточек – `ui/card.tsx`.
 - **Что вокруг чата** знает `OpenDesk` (`modules/assistant-desk`). Задачу из карточки он открывает поверх чата, у неё свой `ScreenTasks`. «К текущей задаче» в ней тоже открывает поверх чата (`OpenSpace.openOverWith`). Прежде чем открыть экран по просьбе модели, стол закрывает все открытые детали, и набранное в них сохраняется. Если чат к этому времени закрыт, экран не открывается.
 - **«Вижу: …»** на телефоне – это `OpenSpace.seen`: верхние открытые детали, иначе список или раздел. «Настройки» Ассистент не видит. Если значок в деталях нажат у задачи, открытой поверх чата, чат до закрытия говорит о ней (`AssistantPlace.showWithTask`). Нажатие значка снова показывает и то, что скрыл крестик.
-- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); карточки изменений – `edits-card.tsx`, `subtasks-card.tsx`, `deletion-card.tsx` (#365), `catalog-card.tsx`, `repeat-card.tsx` (#367).
+- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); карточки изменений – `edits-card.tsx`, `subtasks-card.tsx`, `deletion-card.tsx` (#365).
 
 Пакет не зависит от Electron, Node и React Native. Импорты проверяет `lint:boundaries`, глобальные имена Node – `tsconfig.json` пакета без их типов. Проверка пакета – `mise run assistant-client:check`. В его `service/` лежат `functions.ts`, `reading-functions.ts`, `editing-functions.ts` и `catalog-functions.ts`, о которых речь ниже.
 
@@ -135,7 +135,7 @@ search_notes ──> смысл + слова ──> модель ──> show_n
    - main: `decision` в `assistant-channels.ts`;
    - хранилище: что человек правит и что уходит в `apply`, – `Proposal` в `stores/model/assistant/proposal.ts`;
    - карточка: слова, общие для Mac и телефона, – в `stores/model/assistant/card-words.ts`; содержимое на Mac – рядом с `proposed-tasks.tsx`, `proposed-edits.tsx` и `proposed-tools.tsx`, на телефоне – новый файл в `ui/changes/`.
-4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку и найденные задачи (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
+4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку, найденные задачи и задачу, из которой открыли чат (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
 
 ## Доступ и прошлые чаты
 
