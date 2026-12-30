@@ -1,8 +1,9 @@
 import { projectLabel } from '@steady/task-sync/project'
 import { repeatWords } from '@steady/task-sync/proposal'
 import type { Repeat } from '@steady/task-sync'
+import ArrowRight from 'lucide-react-native/icons/arrow-right'
 import { observer } from 'mobx-react-lite'
-import { useState, type PropsWithChildren } from 'react'
+import { useState, type PropsWithChildren, type ReactNode } from 'react'
 import { Platform, Text, useWindowDimensions, View } from 'react-native'
 import { LabelBadge } from '@/modules/labels'
 import { ProjectDot } from '@/modules/projects'
@@ -10,6 +11,7 @@ import { useLabels, useProjects } from '@/modules/space'
 import { RepeatMark } from '@/modules/task-schedule'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
+import { GoneText } from '@/shared/ui/struck-text'
 import { returnKey } from '@/shared/ui/text-field'
 import { controlHeight, dimensions, largestValue, spacing, useColors } from '@/shared/ui/theme'
 import { cardPadding } from '../card'
@@ -33,10 +35,12 @@ type CardRowProps = PropsWithChildren<{
     disabled?: boolean
     onChange: (isChosen: boolean) => void
   } | null
+  /** Its title is all there is in it. */
+  isLine?: boolean
 }>
 
 /** One part of a change, with a checkbox while the user decides about it. */
-export const CardRow = ({ chosen = null, children }: CardRowProps) => {
+export const CardRow = ({ chosen = null, isLine = false, children }: CardRowProps) => {
   // Beside the first line of the title, however large.
   const besideTitle = Math.max(0, (said.lineHeight * (useWindowDimensions().fontScale - 1)) / 2)
   const isOff = chosen !== null && (!chosen.isChosen || chosen.disabled === true)
@@ -48,7 +52,8 @@ export const CardRow = ({ chosen = null, children }: CardRowProps) => {
         alignItems: 'flex-start',
         gap: besideCheckbox,
         paddingTop: chosen ? 2 : 0,
-        paddingBottom: 11,
+        // The checkbox has room of its own under the title.
+        paddingBottom: isLine && chosen ? 2 : 11,
         paddingHorizontal: cardPadding,
       }}
     >
@@ -131,8 +136,8 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
 }
 
 /**
- * The line under a title: the values in it go to the next one when there is no room. With a `ValuePick` in it, which is
- * higher than its text, it is `picked`.
+ * The line under a title: the values in it go to the next one when there is no room. Under a `TypedTitle` and with a
+ * `ValuePick` in it, each higher than its text, it is `picked`.
  */
 export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked?: boolean }>) => (
   <View
@@ -149,16 +154,55 @@ export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked
   </View>
 )
 
-/** A value in the line under a title that is only read. */
-export const RowValue = ({ children }: { children: string }) => (
-  <Text
-    // Larger than this «понедельникам» would break inside the word.
-    maxFontSizeMultiplier={largestValue}
-    style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
-  >
-    {children}
-  </Text>
+/** A value in the line under a title that is only read; struck out, it `goes`. */
+export const RowValue = ({ goes = false, children }: { goes?: boolean; children: string }) => {
+  const Value = goes ? GoneText : Text
+  return (
+    <Value
+      // Larger than this «понедельникам» would break inside the word.
+      maxFontSizeMultiplier={largestValue}
+      style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
+    >
+      {children}
+    </Value>
+  )
+}
+
+const Becomes = () => <ArrowRight size={13} color={useColors()['muted-foreground']} />
+
+/** «Было → стало» of a value, in a `RowMeta`. */
+export const Turned = ({ was, now }: { was: string; now: ReactNode }) => (
+  <>
+    <RowValue goes>{was}</RowValue>
+    <Becomes />
+    {now}
+  </>
 )
+
+type TurnedTitleProps = {
+  /** What stands before it: the task a subtask is of. */
+  path: string
+  was: string
+  now: string
+}
+
+/** The title of a row that changes. */
+export const TurnedTitle = ({ path, was, now }: TurnedTitleProps) => {
+  const colors = useColors()
+  const title = { ...titleStyle, flexShrink: 1, color: colors.foreground }
+  return (
+    <View style={{ paddingTop: titleRoom }}>
+      <RowMeta>
+        {path !== '' && <Text style={title}>{path.trimEnd()}</Text>}
+        <GoneText style={{ ...title, color: colors['muted-foreground'], fontWeight: '400' }}>
+          {was}
+        </GoneText>
+        <Becomes />
+        <Text style={title}>{now}</Text>
+      </RowMeta>
+    </View>
+  )
+}
 
 const Marked = ({ children }: PropsWithChildren) => (
   <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>

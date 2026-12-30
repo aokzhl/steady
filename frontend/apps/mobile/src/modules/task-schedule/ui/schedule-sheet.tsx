@@ -252,7 +252,7 @@ function tellNotes(
 }
 
 /** What a choice does to the occurrence of a series and to the series, under the month. */
-function SeriesNotes({ notes: { day, rule } }: { notes: Notes }) {
+function SeriesNotes({ notes: { day, rule }, isDayOnly }: { notes: Notes; isDayOnly: boolean }) {
   const colors = useColors()
   const reveal = useReveal()
   const view = useRef<HostInstance>(null)
@@ -281,7 +281,7 @@ function SeriesNotes({ notes: { day, rule } }: { notes: Notes }) {
   return (
     <View ref={view} style={{ paddingHorizontal: 10, paddingBottom: spacing['space-2'] }}>
       {note(day, 'series-note')}
-      {note(rule, 'series-rule-note')}
+      {!isDayOnly && note(rule, 'series-rule-note')}
     </View>
   )
 }
@@ -298,6 +298,7 @@ export function ScheduleSheet({
   revisions,
   series = null,
   ended = null,
+  isDayOnly = false,
   today,
   save,
   onClose,
@@ -308,6 +309,8 @@ export function ScheduleSheet({
   /** What the occurrence is of, or was as its series ended; both null for another task and a new one. */
   series?: TaskOccurrence['series']
   ended?: TaskOccurrence['ended']
+  /** Whether only the day can be changed, and the time and the repeat are not shown. */
+  isDayOnly?: boolean
   today: string
   /** Applies the schedule; tells why it could not, or null. */
   save: (schedule: TaskSchedule, basedOn: BasedOn) => Promise<string | null>
@@ -511,25 +514,27 @@ export function ScheduleSheet({
             onSelect={choose}
             onMonthChange={(month) => change({ ...draft, month })}
           />
-          {notes && <SeriesNotes notes={notes} />}
-          <View style={line}>
-            <ScheduleRow
-              icon={Clock}
-              label="Время"
-              value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
-              expanded={panel === 'time'}
-              testID="schedule-time"
-              onPress={() => toggle('time')}
-            />
-            <ScheduleRow
-              icon={Repeat2}
-              label="Повтор"
-              value={isNamed ? repeatLabel(repeat?.kind ?? null) : null}
-              expanded={panel === 'repeat'}
-              testID="schedule-repeat"
-              onPress={() => toggle('repeat')}
-            />
-          </View>
+          {notes && <SeriesNotes notes={notes} isDayOnly={isDayOnly} />}
+          {!isDayOnly && (
+            <View style={line}>
+              <ScheduleRow
+                icon={Clock}
+                label="Время"
+                value={plannedTime === null ? 'Не задано' : formatPlannedTime(plannedTime)}
+                expanded={panel === 'time'}
+                testID="schedule-time"
+                onPress={() => toggle('time')}
+              />
+              <ScheduleRow
+                icon={Repeat2}
+                label="Повтор"
+                value={isNamed ? repeatLabel(repeat?.kind ?? null) : null}
+                expanded={panel === 'repeat'}
+                testID="schedule-repeat"
+                onPress={() => toggle('repeat')}
+              />
+            </View>
+          )}
           {panel === 'time' &&
             options(
               'Время',

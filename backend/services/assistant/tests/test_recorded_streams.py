@@ -77,6 +77,10 @@ REPORT = {
 SUBTASKS = """{"task": "{task}", "titles": [
   "Проверить ссылки и тексты", "Записать короткое видео", "Отправить в общий чат", "Собрать вопросы команды"
 ]}"""
+EDITS = """{"changes": [{
+  "ids": ["{task}"], "title": "Лекция о сетках", "day": "{tomorrow}", "time": "10:00", "project": "{project}",
+  "priority": "high", "add_labels": ["{label}"], "note": "Взять наушники"
+}]}"""
 READ = {
     "task": FOUND["tasks"][0],
     "note": {
@@ -345,6 +349,10 @@ RECORDINGS: dict[str, Callable[[], Recording]] = {
         ],
         results={"call_1": FOUND},
         after="overdue",
+    ),
+    "edits": lambda: Recording(
+        "Лекция важная: завтра в 10, проект «Студия», название «Лекция о сетках», в заметке только «Взять наушники»",
+        ["Вот что изменится.", call("propose_changes", EDITS, "call-1")],
     ),
     "subtasks": lambda: Recording(
         "Разбей «Отправить прототип команде» на шаги",

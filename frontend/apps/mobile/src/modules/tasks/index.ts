@@ -9,4 +9,5 @@ export { ListRow, ReadError, TaskGroup, TaskRows } from './task-list'
 export { moduleNames } from './model/module-names'
 // For the Assistant, which opens tasks over its chat.
 export { ScreenTasks } from './model/screen-tasks'
+export { askToStop } from './task-details'
 export { OpenedDetails, TaskProblems, useOpenTasks } from './ui/opened-details'
