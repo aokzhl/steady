@@ -149,12 +149,23 @@ async function verifyPastChats(env) {
   await past().last().getByRole('button', { name: question }).first().click()
   await expect(replies().getByRole('listitem')).toHaveCount(4)
 
+  // Another device goes on with it while this window is behind the others, and while the panel is closed.
+  await service.goesOn(question, 'stopped')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(replies()).toHaveCount(2)
+  await expect(panel().getByText(story)).toBeVisible()
+  await button().click()
+  await expect(panel()).toHaveCount(0)
+  await service.goesOn(question, 'answer')
+  await button().click()
+  await expect(replies()).toHaveCount(3)
+
   // The next start opens the same chat, and the list is the one of the service.
   await app.close()
   app = undefined
   await open(env)
   await button().click()
-  await expect(panel().getByText(question)).toBeVisible()
+  await expect(panel().getByText(question).first()).toBeVisible()
   await inPanel('Прошлые чаты').click()
   await expect(past()).toHaveCount(2)
   await inPanel('Вернуться к чату').click()
