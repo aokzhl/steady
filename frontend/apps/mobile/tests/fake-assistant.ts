@@ -7,8 +7,8 @@ const read = (name: string) =>
   readFileSync(join(__dirname, `../../../../contracts/assistant-streams/${name}.json`), 'utf8')
 const create = () => createScripted({ fn: ((run: never) => jest.fn(run)) as never, read })
 
-/** What a test of the service has recorded. */
-export const recording = (name: string) => readRecording(read, name)
+/** What a test of the service has recorded, with the ids of a reply, its message and its answer. */
+export const recording = (name: string, ...ids: string[]) => readRecording(read, name, ...ids)
 
 type Session = { taskOwner: (scope: unknown) => string }
 

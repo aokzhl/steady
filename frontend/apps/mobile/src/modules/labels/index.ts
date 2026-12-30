@@ -1,5 +1,5 @@
 export { LabelPicker, useLabelPicker } from './model/label-picker'
-export { LabelBadges } from './ui/label-badges'
+export { LabelBadge, LabelBadges } from './ui/label-badges'
 export { LabelChips } from './ui/label-chips'
 export { LabelFilterSheet } from './ui/label-filter-sheet'
 export { LabelHeading } from './ui/label-heading'

@@ -18,6 +18,11 @@ function ProjectGlyph({ project }: { project: Pick<TaskProject, 'color'> | null 
   )
 }
 
+/** The dot beside the name of a project, or beside «Входящие». */
+const NameDot = ({ project }: { project: Pick<TaskProject, 'color'> | null }) => (
+  <ProjectDot color={project?.color ?? null} inbox={project === null} />
+)
+
 type Choosing = {
   /** The id of the project; null is «Без проекта», shown as «Входящие». */
   value: string | null
@@ -37,7 +42,7 @@ function ProjectSelect({
   problem = null,
   onOpen,
   ...props
-}: Choosing & { chip?: boolean; menuWidth?: number; testID: string }) {
+}: Choosing & { look?: 'chip' | 'pick'; menuWidth?: number; testID: string }) {
   const chosen = projects.find(({ id }) => id === value) ?? null
   const inbox = listTitle('inbox')
   const choices = [null, ...projects.filter(takesTasks)]
@@ -48,7 +53,9 @@ function ProjectSelect({
       hint="Открывает выбор проекта"
       value={value}
       valueText={chosen ? projectLabel(chosen) : value === null ? inbox : 'Не найден'}
-      icon={<ProjectGlyph project={chosen} />}
+      icon={
+        props.look === 'pick' ? <NameDot project={chosen} /> : <ProjectGlyph project={chosen} />
+      }
       choices={choices.map((project) => ({
         value: project?.id ?? null,
         label: project?.name ?? inbox,
@@ -62,7 +69,12 @@ function ProjectSelect({
 
 /** The project of a task added with its title only, in the row under it. */
 export const ProjectChip = (props: Choosing) => (
-  <ProjectSelect {...props} chip menuWidth={224} testID="quick-project" />
+  <ProjectSelect {...props} look="chip" menuWidth={224} testID="quick-project" />
+)
+
+/** The project of a task in a line of a card. */
+export const ProjectPick = (props: Choosing) => (
+  <ProjectSelect {...props} look="pick" menuWidth={224} testID="project-pick" />
 )
 
 /** «Проект» of the details and the full form. */
