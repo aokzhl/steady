@@ -10,13 +10,17 @@ import {
 } from './assistant.ts'
 import { createService, recording } from './tooling/fake-assistant.ts'
 
-function createChat(service: ReturnType<typeof createService>, chat: string | null = null) {
+function createChat(
+  service: ReturnType<typeof createService>,
+  chat: string | null = null,
+  left: Partial<AssistantChat['leftover']> = {},
+) {
   let ids = 0
   const remembered: (string | null)[] = []
   const screens: AskedScreen[] = []
   const place = observable({ seen: null as Seen | null })
   const store = new AssistantChat({
-    ...{ api: service.api, chat, newId: () => `id-${++ids}` },
+    ...{ api: service.api, chat, newId: () => `id-${++ids}`, ...left },
     ...{ isAllowed: () => true, onDenied: () => {} },
     context: new SeenContext(() => place.seen),
     openScreen: (screen) => void screens.push(screen),
@@ -126,6 +130,57 @@ test('each try to connect waits longer, and the network that is back ends the wa
   service.goOnline(true)
   expect(service.connections).toHaveLength(before + 1)
   expect(store.blocked).toBeNull()
+})
+
+test('a network that is back makes the waits short again', async () => {
+  const service = createService()
+  const { store } = createChat(service)
+  await store.open()
+  store.send(question)
+  // The app was away for long, and every try failed.
+  for (let count = 0; count < 6; count += 1) {
+    service.last().send({ kind: 'lost' })
+    await vi.advanceTimersByTimeAsync(30_000)
+  }
+  service.last().send({ kind: 'lost' })
+  service.goOnline(true)
+  const { length } = service.connections
+  // The radio of a phone wakes a moment after the app.
+  service.last().send({ kind: 'lost' })
+  await vi.advanceTimersByTimeAsync(500)
+  expect(service.connections).toHaveLength(length + 1)
+})
+
+test('an app that is ended loses no message, and one the service has taken comes back only in the chat', async () => {
+  const service = createService()
+  const { store, remembered } = createChat(service)
+  await store.open()
+  store.send(question)
+  store.type('И ещё')
+  const { leftover } = store
+  const chat = remembered[0]!
+  const message = service.last().asked!.message!
+  expect(leftover).toEqual({ draft: 'И ещё', unsent: message })
+
+  // The connection was cut before anybody heard: the next start asks the service.
+  const next = createChat(service, chat, leftover).store
+  expect(next.leftover).toEqual(leftover)
+  await next.open()
+  expect([next.draft, next.leftover.unsent]).toEqual([`${question}\nИ ещё`, null])
+
+  const lost = createChat(service, null, leftover).store
+  await lost.open()
+  expect(lost.draft).toBe(`${question}\nИ ещё`)
+
+  const { messages, last_reply: lastReply } = recording('answer', 'reply', message.id).chat
+  service.stores({ kind: 'read', chat: { messages, lastReply } })
+  const taken = createChat(service, chat, leftover).store
+  await taken.open()
+  expect([taken.draft, taken.leftover.unsent]).toEqual(['И ещё', null])
+  expect(taken.turns).toHaveLength(1)
+
+  service.last().send({ kind: 'open' })
+  expect(store.leftover).toEqual({ draft: 'И ещё', unsent: null })
 })
 
 test('«Стоп» ends the reply in the service and keeps what is written', async () => {

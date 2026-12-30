@@ -30,6 +30,8 @@ export const phone = {
   scheduled: [] as Scheduled[],
   /** Whether the ones shown were taken away. */
   dismissed: 0,
+  /** Whether the phone has a network; `goOnline` changes it. */
+  isConnected: true,
   reset() {
     phone.kept = new Map()
     phone.full = false
@@ -42,6 +44,7 @@ export const phone = {
     phone.asked = 0
     phone.scheduled = []
     phone.dismissed = 0
+    phone.isConnected = true
   },
 }
 
@@ -62,10 +65,27 @@ export function fakeAppState() {
     return { remove: () => listeners.delete(listener as never) } as never
   })
   AppState.currentState = 'active'
-  return (state: 'active' | 'background') => {
+  return (state: 'active' | 'inactive' | 'background') => {
     AppState.currentState = state
     listeners.forEach((listener) => listener(state))
   }
+}
+
+const networkListeners = new Set<(state: { isConnected: boolean }) => void>()
+
+/** `expo-network` as far as the app uses it. */
+export const network = {
+  getNetworkStateAsync: async () => ({ isConnected: phone.isConnected }),
+  addNetworkStateListener(listener: (state: { isConnected: boolean }) => void) {
+    networkListeners.add(listener)
+    return { remove: () => networkListeners.delete(listener) }
+  },
+}
+
+/** The phone loses its network or finds one. */
+export function goOnline(isConnected: boolean) {
+  phone.isConnected = isConnected
+  networkListeners.forEach((listener) => listener({ isConnected }))
 }
 
 let ids = 0

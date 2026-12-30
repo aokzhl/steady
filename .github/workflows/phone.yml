@@ -57,7 +57,7 @@ jobs:
               echo "Last green at ${green:-no commit}"
               if [ -n "$green" ] && git diff --quiet "$green" HEAD -- \
                 frontend ':!frontend/apps/desktop' ':!frontend/apps/web' \
-                design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
+                contracts/assistant-streams design/steady-focus/shadcn-prototype/src mise.toml .github/workflows/phone.yml; then
                 echo 'Nothing has changed since'
                 platforms=
               fi ;;
@@ -67,7 +67,7 @@ jobs:
           # Linux machines come at once, so Android takes several; the few flows named by hand need one, and
           # so does iPhone, whose machines hardly come at all.
           parts=1
-          case "$FLOWS" in *guest-*) ;; *) parts=8 ;; esac
+          case "$FLOWS" in *guest-* | *assistant-*) ;; *) parts=8 ;; esac
           # shellcheck disable=SC2086
           jq -cn --argjson parts "$parts" '[$ARGS.positional[] as $platform
             | range(if $platform == "android" then $parts else 1 end) + 1

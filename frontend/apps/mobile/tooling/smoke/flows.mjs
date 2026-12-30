@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 import { run } from './host.mjs'
+import { readyAccounts } from './sso-stub.mjs'
 
 const directory = resolve(import.meta.dirname, '..')
 const partial = 'look-until-'
@@ -19,11 +20,15 @@ const partial = 'look-until-'
 export function readFlow(file) {
   const header = readFileSync(file, 'utf8').split(/^---$/m)[0]
   const tagged = (tag) => new RegExp(`^tags:[^:]*\\b${tag}\\b`, 'm').test(header)
+  const assistant = tagged('assistant')
   return {
     file,
     name: basename(file, '.yaml'),
     account: tagged('account'),
-    sso: tagged('sso'),
+    /** Whether the stub stands in for the services, see sso-stub.mjs. */
+    sso: tagged('sso') || assistant,
+    /** Whose file `seed` is. */
+    owner: assistant ? 'accounts/' + readyAccounts[0].id : 'guest',
     themes: tagged('themes'),
     query: file.replace(/\.yaml$/, '.sql'),
     seed: file.replace(/\.yaml$/, '.seed.ts'),
@@ -54,8 +59,9 @@ export function flowUntil(flow, screenshot) {
 }
 
 /**
- * Runs `act` with the file of a guest that has the tasks of the flow: its `.seed.ts` beside it makes them,
- * see `writeGuestFile`. Without one the app begins empty, and there is no file.
+ * Runs `act` with a file that has the tasks of the flow and the place it goes to: the `.seed.ts` beside the flow
+ * makes them with `writeGuestFile`, or with `writeAccountFile` for a flow tagged `assistant`. Without one the app
+ * begins empty, and there is no file.
  */
 export async function withSeed(flow, act) {
   if (!existsSync(flow.seed)) return act(null)
@@ -64,7 +70,7 @@ export async function withSeed(flow, act) {
     // The flag is for a Node before 24, which `node` of a shell may be.
     const options = ['--no-warnings', '--experimental-strip-types']
     await run(process.execPath, [...options, flow.seed, directory])
-    return await act(join(directory, 'tasks.sqlite'))
+    return await act({ file: join(directory, 'tasks.sqlite'), owner: flow.owner })
   } finally {
     rmSync(directory, { recursive: true })
   }

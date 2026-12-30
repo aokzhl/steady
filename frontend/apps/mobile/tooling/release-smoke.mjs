@@ -112,8 +112,9 @@ async function flows() {
       const output = join(results, 'flows' + suffix)
       emptyDirectory(output)
       await runTogether({
-        ...{ device, output, flows: wanted },
+        ...{ device, output, flows: wanted, given: stub?.given },
         async prepare(flow) {
+          if (flow.sso) stub.begin()
           await withSeed(flow, (seed) => device.reset({ theme, ca: flow.sso && stub.ca, seed }))
           await device.open()
         },

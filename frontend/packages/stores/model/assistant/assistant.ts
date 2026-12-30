@@ -9,7 +9,7 @@ import type {
   PastChat,
   Refusal,
 } from './assistant-api.ts'
-import { AssistantChat } from './assistant-chat.ts'
+import { AssistantChat, type UnsentMessage } from './assistant-chat.ts'
 import { Retry } from './retry.ts'
 import type { SeenContext } from './seen-context.ts'
 
@@ -26,6 +26,8 @@ type AssistantProps = {
   remembered: RememberedAssistant
   /** What was typed before in another sign-in of the same account. */
   draft?: string
+  /** See `AssistantChat`. */
+  unsent?: UnsentMessage | null
   remember: (change: Partial<RememberedAssistant>) => void
   /** What the user has open, one for all the chats: what they hide stays so in the next one. */
   context: SeenContext
@@ -80,7 +82,9 @@ export class Assistant {
   constructor(props: AssistantProps) {
     this.props = props
     this.access = props.remembered.assistant
-    this.chat = this.createChat(props.remembered.chat, props.draft ?? '', null)
+    this.chat = this.createChat(props.remembered.chat, {
+      ...{ draft: props.draft ?? '', unsent: props.unsent ?? null, limit: null },
+    })
     makeObservable<this, 'readsPast' | 'applyAccess' | 'switchTo'>(this, {
       ...{ access: observable, consent: observableRef, problem: observable, chat: observableRef },
       ...{ pastChats: observableRef, listProblem: observable, isListShown: observable },
@@ -229,10 +233,13 @@ export class Assistant {
     ;[this.access, this.consent, this.problem] = [access, consent, null]
   }
 
-  private createChat(id: string | null, draft: string, limit: Limit | null): AssistantChat {
+  private createChat(
+    id: string | null,
+    left: { draft: string; unsent: UnsentMessage | null; limit: Limit | null },
+  ): AssistantChat {
     const { api, newId, remember, context, openScreen } = this.props
     const chat: AssistantChat = new AssistantChat({
-      ...{ api, chat: id, draft, newId, limit, context, openScreen },
+      ...{ api, chat: id, newId, context, openScreen, ...left },
       isAllowed: () => this.access === 'on',
       onDenied: () => {
         runInAction(() => this.applyAccess('off', this.consent))
@@ -250,7 +257,8 @@ export class Assistant {
   private switchTo(id: string | null) {
     if (id === null) this.readsPast = false
     this.stopChat()
-    this.chat = this.createChat(id, this.chat.draft, this.chat.limit)
+    const { draft, limit } = this.chat
+    this.chat = this.createChat(id, { draft, limit, unsent: null })
     this.props.remember({ chat: id })
     if (this.isEnded) return
     this.stopChat = this.chat.start()

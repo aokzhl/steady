@@ -1,1 +1,5 @@
-export { openAssistant } from './service/phone-assistant'
+export { assistantItem } from './ui/assistant-item'
+export { AssistantChatScreen } from './ui/chat-screen'
+export { AssistantProvider, useAssistant } from './ui/assistant-provider'
+export { TaskAssistant } from './ui/task-assistant'
+export type { AssistantDesk } from './model/assistant-place'

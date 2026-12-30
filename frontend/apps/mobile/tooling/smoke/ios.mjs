@@ -1,6 +1,6 @@
 // An iOS simulator of this command's own, without a window.
 import { copyFileSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { appId, run, say, succeeds } from './host.mjs'
 import { lockDevice, shutDown, shutDownLater } from './warm.mjs'
@@ -62,7 +62,7 @@ export async function startIos({ build }) {
     /**
      * Reinstalls the app, so neither its files nor its Keychain items are left, and brings back the
      * settings a flow or a person may have changed. Without `metro` the build is a release one: it
-     * has no dev client to set up. `seed` is a file of the guest to begin with.
+     * has no dev client to set up. `seed` is a file of tasks to begin with, see `withSeed`.
      */
     async reset({ theme, metro, ca, seed }) {
       healthy = false
@@ -77,14 +77,18 @@ export async function startIos({ build }) {
       healthy = true
       const data = (await simctl('get_app_container', id, appId, 'data')).trim()
       if (seed) {
-        mkdirSync(join(data, 'Library/guest'), { recursive: true })
-        copyFileSync(seed, join(data, 'Library/guest/tasks.sqlite'))
+        const place = join(data, 'Library', seed.owner)
+        mkdirSync(place, { recursive: true })
+        copyFileSync(seed.file, join(place, 'tasks.sqlite'))
       }
       if (!metro) return
       preferences = join(data, `Library/Preferences/${appId}.plist`)
       // The floating button of the dev menu covers the app.
       const button = 'EXDevMenuShowFloatingActionButton'
-      await run('defaults', ['write', preferences, button, '-bool', 'false'])
+      // `defaults` of the Mac does not write into the container of an app any more, and says nothing.
+      mkdirSync(dirname(preferences), { recursive: true })
+      await run('plutil', ['-create', 'xml1', preferences])
+      await run('plutil', ['-insert', button, '-bool', 'false', preferences])
     },
     theme(name) {
       return simctl('ui', id, 'appearance', name)

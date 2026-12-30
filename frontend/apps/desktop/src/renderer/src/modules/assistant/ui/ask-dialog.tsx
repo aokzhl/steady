@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
+import { failureOf, failureReason } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
 import {
   Dialog,
@@ -9,7 +10,6 @@ import {
   DialogTitle,
   useFocusBack,
 } from '@/shared/ui/dialog'
-import { failureOf, failureReason } from '../model/failure-reason'
 
 type AskDialogProps = {
   title: string

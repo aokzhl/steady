@@ -14,7 +14,8 @@
 // file beside it, with the same name, has to answer «t» in the database of Focus once the flow
 // has passed.
 //
-// A flow tagged `sso` runs on both platforms with a stub of sso instead (smoke/sso-stub.mjs).
+// A flow tagged `sso` runs on both platforms with a stub of sso instead (smoke/sso-stub.mjs), and one tagged
+// `assistant` with the scripted Assistant and two accounts besides.
 //
 // mise run mobile:look ios|android [light|dark] <flow> [screenshot]
 //
@@ -81,6 +82,7 @@ function parse(args) {
 /** Opens a clean app for a flow, which has only the tasks of its `.seed.ts`. */
 async function openClean({ device, flow, theme, metro, account, stand, stub }) {
   const ca = account ? stand.ca : flow.sso && stub.ca
+  if (flow.sso) stub.begin()
   await withSeed(flow, (seed) => device.reset({ theme, metro: metro?.port, ca, seed }))
   await device.open(metro?.url)
   if (!metro) return
@@ -96,7 +98,9 @@ async function runFlow({ flow, output, ...run }) {
   emptyDirectory(output)
   const account = flow.account && (await stand.createAccount())
   await openClean({ ...run, flow, account })
-  const env = account ? { EMAIL: account.email, PASSWORD: account.password, MAIL: stand.mail } : {}
+  const env = account
+    ? { EMAIL: account.email, PASSWORD: account.password, MAIL: stand.mail }
+    : run.stub?.given
   await maestro({ device, flow, output, env })
   if (account && existsSync(flow.query)) await stand.expectInFocus(flow.query, account.id)
 }
@@ -214,7 +218,7 @@ async function main() {
         emptyDirectory(output)
         const before = failed.length
         await runTogether({
-          ...{ device, output, flows: together },
+          ...{ device, output, flows: together, given: stub?.given },
           prepare(flow) {
             say(`${platform}: ${flow.name}${suffix}…`)
             return openClean({ device, flow, theme, metro, stand, stub })

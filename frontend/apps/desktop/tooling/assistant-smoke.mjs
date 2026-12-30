@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
-import { createAssistantFixture } from './assistant-fixture.mjs'
+import { createAssistantFixture } from '../../../tooling/assistant-fixture.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
 import { startSessionFixture } from './session-fixture.mjs'
 

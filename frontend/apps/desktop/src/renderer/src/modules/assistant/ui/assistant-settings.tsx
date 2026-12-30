@@ -1,13 +1,12 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { Command } from '@steady/stores'
-import type { Assistant } from '@steady/stores/assistant'
+import { failureReason, type Assistant } from '@steady/stores/assistant'
 import { counted } from '@steady/task-sync/counted'
 import { useSidePanel } from '@/modules/side-panel'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { useAssistant } from '../model/assistant-context'
-import { failureReason } from '../model/failure-reason'
 import { AskDialog } from './ask-dialog'
 
 const vanishing = counted('чат исчезнет', 'чата исчезнут', 'чатов исчезнут')

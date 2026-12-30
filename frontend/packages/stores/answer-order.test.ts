@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { answerOrder } from './answer-order'
+import { answerOrder } from './model/assistant/answer-order.ts'
 
 test('a report shows under the words that tell what it means', () => {
   expect(answerOrder(['other', 'report', 'text'], false)).toEqual([0, 2, 1])

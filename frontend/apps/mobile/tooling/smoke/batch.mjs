@@ -18,7 +18,8 @@ const script = `
 const answer = http.post(ORIGIN + '/' + FLOW, { body: '' })
 if (answer.status !== 200) throw new Error(answer.body)
 `
-const around = (flow, origin) => `appId: ${appId}
+/** `given` are the variables of the flow, by their names. */
+const around = (flow, origin, given) => `appId: ${appId}
 name: ${flow.name}
 ---
 - runScript:
@@ -26,7 +27,9 @@ name: ${flow.name}
     env:
       ORIGIN: ${origin}
       FLOW: ${flow.name}
-- runFlow: ${flow.file}
+- runFlow:
+    file: ${flow.file}
+    env: ${JSON.stringify(given)}
 `
 
 /** How Maestro tells the end of a flow: «[Failed] guest-draft (1m 3s) (Element not found: …)». */
@@ -35,9 +38,9 @@ const ending = /^\[(Passed|Failed)\] (\S+) \((.+?)\)(?: \((.*)\))?$/gm
 /**
  * Runs `flows` one after another on `device`. `prepare` opens a clean app for a flow, and `onDone` tells of
  * each one as it ends: its name, how long it took and why it failed, null if it passed. Screenshots and
- * logs go to `output`.
+ * logs go to `output`. Every flow gets the variables `given`.
  */
-export async function runTogether({ device, flows, output, prepare, onDone }) {
+export async function runTogether({ device, flows, output, given = {}, prepare, onDone }) {
   const left = new Map(flows.map((flow) => [flow.name, flow]))
   const directory = mkdtempSync(join(tmpdir(), 'steady-flows-'))
   const log = join(output, 'maestro.txt')
@@ -61,7 +64,7 @@ export async function runTogether({ device, flows, output, prepare, onDone }) {
   writeFileSync(join(directory, 'config.yaml'), config)
   const files = flows.map((flow) => {
     const file = join(directory, flow.name + '.yaml')
-    writeFileSync(file, around(flow, origin))
+    writeFileSync(file, around(flow, origin, given))
     return file
   })
   const began = Date.now()

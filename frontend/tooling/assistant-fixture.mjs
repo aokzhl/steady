@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const recordings = join(import.meta.dirname, '../../../../contracts/assistant-streams')
+const recordings = join(import.meta.dirname, '../../contracts/assistant-streams')
 
 const dayAfter = (day, count) =>
   new Date(Date.parse(day + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
@@ -43,6 +44,8 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
   /** The requests for a reply, to tell a repeated one from a new one. */
   const asked = []
   const stopped = []
+  /** After which event each connection that goes on with a reply has asked for more. */
+  const followed = []
   let isReachable = true
   /** The task the model has found, by its id. */
   let task = null
@@ -177,7 +180,10 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
   const lastReply = () => [...chats.values()].at(-1).replies.at(-1)
 
   return {
-    ...{ asked, stopped },
+    ...{ asked, stopped, followed },
+    forgetFollowed: () => void (followed.length = 0),
+    /** Whoever has not consented yet is asked from now on. */
+    asksConsent: () => void (isConsentGiven = false),
     /** The model means this task from now on. */
     meansTask: (id) => void (task = id),
     meansTasks: (...ids) => void (named = ids),
@@ -188,6 +194,22 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     },
     /** The text of the consent is another one from now on. */
     changesConsent: (added) => void (revision = added),
+    /** The account has a chat from another device, with the whole recorded answer `name`; tells its id. */
+    async hasChat(account, name) {
+      const chat = randomUUID()
+      const { asked: text } = await read(name)
+      next.unshift(name)
+      const today = new Date().toLocaleDateString('sv')
+      const context = { today, projects: [], labels: [] }
+      goOn(
+        await start(account, chat, {
+          id: randomUUID(),
+          message: { id: randomUUID(), text },
+          context,
+        }),
+      )
+      return chat
+    },
     /** The chat that begins with `text` was last used `days` ago. */
     ages(text, days) {
       const kept = [...chats.values()].find(({ replies }) => replies[0].message.text === text)
@@ -205,7 +227,9 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
       if (!isReachable) return res.destroy()
       const account = await accountOf(owner)
       const json = (status, data) =>
-        res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+        res
+          .writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          .end(JSON.stringify(data))
       const done = () => res.writeHead(204).end()
       if (url.pathname === '/access') return json(200, await accessOf(account))
       const own = [...chats].filter(([, kept]) => kept.owner === owner)
@@ -261,7 +285,11 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
       }
       const reply = replies.find((known) => known.id === id)
       if (!reply) return json(404, { detail: 'Not found' })
-      if (action === 'events') return follow(reply, Number(url.searchParams.get('after') ?? 0), res)
+      if (action === 'events') {
+        const after = Number(url.searchParams.get('after') ?? 0)
+        followed.push(after)
+        return follow(reply, after, res)
+      }
       stopped.push(id)
       goOn(reply)
       done()

@@ -11,5 +11,8 @@ export const assistantOrigin = (process.env.EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN 
  * Gives the body in parts as they come. How long to wait the request tells itself: a reply goes on for longer than
  * any other answer.
  */
-export const fetchService = (request: Request) =>
-  nativeFetch(request, { credentials: 'omit', redirect: 'error' })
+export function fetchService(request: Request) {
+  // iOS writes a request with its token into a cache on the disk, unless the answer or the request forbids it.
+  request.headers.set('Cache-Control', 'no-store')
+  return nativeFetch(request, { credentials: 'omit', redirect: 'error' })
+}

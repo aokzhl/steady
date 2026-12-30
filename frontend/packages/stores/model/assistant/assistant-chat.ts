@@ -2,6 +2,7 @@ import { AbstractChat, type ChatInit, type ChatTransport, type UIMessage } from 
 import {
   action,
   computed,
+  computedStruct,
   makeObservable,
   observable,
   observableRef,
@@ -41,6 +42,8 @@ type AssistantChatProps = {
   chat: string | null
   /** What was typed before in another sign-in of the same account. */
   draft?: string
+  /** A message that was sent before the app was ended, if nobody knows whether the service took it. */
+  unsent?: UnsentMessage | null
   /** What was used up when the account left another chat. */
   limit?: Limit | null
   /** Whether the account may send anything to the Assistant; without it the chat can only be read. */
@@ -62,6 +65,9 @@ export type Activity = 'thinking' | 'writing' | 'reconnecting' | 'stopping'
 /** Why no message can be sent. */
 export type Blocked = 'offline' | 'signIn' | 'limit' | 'unreachable'
 
+/** A message that was sent, under its id, and that the service has not been heard to take. */
+export type UnsentMessage = { id: string; text: string }
+
 /** A message of the person with what the Assistant has answered to it so far. */
 export type Turn = {
   asked: UIMessage
@@ -82,6 +88,11 @@ class Assembler extends AbstractChat<UIMessage> {
 const textOf = (message: UIMessage) =>
   message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
 
+const messageOf = ({ id, text }: UnsentMessage): UIMessage => ({
+  ...{ id, role: 'user' },
+  parts: [{ type: 'text', text }],
+})
+
 const lastAsked = (messages: readonly UIMessage[]) =>
   messages.filter(({ role }) => role === 'user').at(-1)
 
@@ -101,8 +112,7 @@ export class AssistantChat {
   private limitTimer: ReturnType<typeof setTimeout> | undefined
   /** «Стоп» was pressed and the reply is not over. */
   private isStopping = false
-  /** The message that was sent and that the service has not taken yet. */
-  private unsent: string | null = null
+  private unsent: UnsentMessage | null
   /** The functions the last reply has called are carried out, or the open cards are closed. */
   private isSettling = false
   private readonly calls: OpenedCalls
@@ -130,6 +140,7 @@ export class AssistantChat {
     this.props = props
     this.id = props.chat
     this.draft = props.draft ?? ''
+    this.unsent = props.unsent ?? null
     this.calls = new OpenedCalls({ api: props.api, onDecided: () => void this.settle() })
     // The service has the history, so only what is new goes to it: `ask` has put that into the feed.
     const transport: ChatTransport<UIMessage> = {
@@ -145,6 +156,7 @@ export class AssistantChat {
       | 'reading'
       | 'isOnline'
       | 'isSignInNeeded'
+      | 'unsent'
       | 'isStopping'
       | 'isSettling'
       | 'isCarryingOut'
@@ -155,7 +167,8 @@ export class AssistantChat {
     >(this, {
       ...{ draft: observable, reading: observable, isOnline: observable },
       ...{ isSignInNeeded: observable, isStopping: observable, feed: observableRef },
-      ...{ isSettling: observable, limit: observableRef, id: observable },
+      ...{ isSettling: observable, limit: observableRef, id: observable, unsent: observableRef },
+      leftover: computedStruct,
       isReadOnly: computed,
       ...{ isReplying: computed, activity: computed, blocked: computed, isReady: computed },
       ...{ calling: computed, isCarryingOut: computed },
@@ -209,6 +222,10 @@ export class AssistantChat {
   /** Follows tasks a card shows, see `AssistantApi.watchTasks`. */
   get watchTasks() {
     return this.props.api.watchTasks
+  }
+  /** What would be lost with the app, for the next start: what is typed and the message that may not be taken. */
+  get leftover(): { draft: string; unsent: UnsentMessage | null } {
+    return { draft: this.draft, unsent: this.unsent }
   }
   /** Whether the chat is known to have no messages. */
   get isEmpty() {
@@ -284,7 +301,7 @@ export class AssistantChat {
     return () => {
       this.isEnded = true
       // The service may never have got it.
-      if (this.unsent !== null) this.putBack(this.unsent)
+      if (this.unsent !== null) this.putBack(this.unsent.text)
       unfollow()
       unwatch()
       this.retryReading.cancel()
@@ -297,7 +314,8 @@ export class AssistantChat {
   /** Reads the chat the account left open, once. */
   readonly open = async () => {
     if (this.reading !== 'not yet') return
-    await this.read()
+    const { unsent } = this
+    await this.read(unsent ? messageOf(unsent) : undefined)
   }
 
   readonly type = (draft: string) => {
@@ -309,10 +327,10 @@ export class AssistantChat {
     const message = (text ?? this.draft).trim()
     if (!this.isReady || message === '') return
     if (text === undefined) this.type('')
-    this.unsent = message
     const undecided = this.calls.proposals.filter(({ isOpen }) => isOpen)
     if (undecided.length === 0) return this.ask(message)
     // The model must not count on a decision nobody has made: the message closes the open cards.
+    this.waitFor({ id: '', text: message })
     runInAction(() => (this.isSettling = true))
     void Promise.all(undecided.map((proposal) => proposal.close())).then(() => {
       runInAction(() => (this.isSettling = false))
@@ -327,8 +345,9 @@ export class AssistantChat {
     }
     const id = this.props.newId()
     this.seen = this.context.shown
+    this.waitFor({ id, text })
     this.expect({ message: { id, text }, ...this.unheardResults(this.messages.messages.at(-1)) })
-    void this.assembler.sendMessage({ id, role: 'user', parts: [{ type: 'text', text }] })
+    void this.assembler.sendMessage(messageOf({ id, text }))
   }
 
   /**
@@ -476,7 +495,7 @@ export class AssistantChat {
       ...{ api, chat: this.id!, reply, asked },
       onChange: () => {
         this.askToStop()
-        if (feed.isTaken) this.unsent = null
+        if (feed.isTaken) this.waitFor(null)
         if (!feed.hasBegun) return
         for (const { proposal, version } of told.splice(0)) void proposal.wasHeard(version)
       },
@@ -541,7 +560,8 @@ export class AssistantChat {
   private async read(asked?: UIMessage): Promise<void> {
     const { id } = this
     runInAction(() => (this.reading = id === null ? 'read' : 'reading'))
-    if (id === null) return
+    // The app was ended before it kept the number of the chat the message began.
+    if (id === null) return asked && runInAction(() => this.takeBack(asked))
     const answer = await this.props.api.readChat(id)
     if (this.isEnded) return
     if (answer.kind === 'read') {
@@ -562,8 +582,13 @@ export class AssistantChat {
     for (const proposal of this.calls.proposals) proposal.reopen()
   }
 
+  /** Keeps the message the service has not taken yet; null once it has. */
+  private waitFor(message: UnsentMessage | null) {
+    runInAction(() => (this.unsent = message))
+  }
+
   private putBack(message: string) {
-    this.unsent = null
+    this.waitFor(null)
     this.type([message, this.draft].filter((text) => text !== '').join('\n'))
   }
 

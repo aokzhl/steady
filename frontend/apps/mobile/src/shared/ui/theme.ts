@@ -9,6 +9,9 @@ export const touchTarget =
     ? tokens.platforms.Android.controlTarget
     : tokens.platforms.iPhone.controlTarget
 
+/** How much of the bottom inset of an iPhone what floats there takes; the home indicator stays under it. */
+export const homeIndicator = 14
+
 /**
  * How high the phone mockups draw a button or the checkbox column. The touch target stays the
  * platform's: `touchSlop` reaches past the drawn edge up to it.

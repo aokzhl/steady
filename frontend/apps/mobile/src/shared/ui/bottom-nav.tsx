@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardShown } from '@/shared/lib/keyboard-shown'
 import { instant, shiftSpring, useReducedMotion } from '@/shared/lib/motion'
 import { Fold } from './fold'
-import { dimensions, useColors, useColorTheme } from './theme'
+import { dimensions, homeIndicator, useColors, useColorTheme } from './theme'
 import { useScreenBack } from './window'
 
 const android = Platform.OS === 'android'
@@ -16,10 +16,11 @@ const android = Platform.OS === 'android'
 const buttonHeight = 50
 const padding = 6
 const gap = 4
+/** How wide Android draws the light under a place, where five of them leave the room. */
+const androidLight = 64
 const border = android ? 1 : 2
-/** How far the bar floats from the edges of an iPhone; the home indicator stays under it. */
+/** How far the bar floats from the edges of an iPhone. */
 const floatingMargin = 15
-const homeIndicator = 14
 
 /** Where the bar ends: on iPhone it floats over the content, on Android it reaches the edge. */
 function useBottomEdge() {
@@ -32,15 +33,18 @@ export const useBottomNavHeight = () => buttonHeight + 2 * padding + border + us
 
 /** One place of the bar, shown by its icon alone; its name is for assistive technologies. */
 export type BottomNavItem<Key extends string> = { key: Key; label: string; icon: LucideIcon }
+/** A button of the bar that opens something over the place and is none itself. */
+export type BottomNavAction = BottomNavItem<string> & { onPress: () => void }
 
 /**
  * The bar at the bottom of the screen with its main places, the `current` one filled, and «Ещё», which opens
- * the rest over them until one is chosen, the user taps elsewhere or goes back. It leaves the room to the
- * keyboard, which on iPhone covers it by itself.
+ * the rest over them until one is chosen, the user taps elsewhere or goes back. `action` stands between them. It
+ * leaves the room to the keyboard, which on iPhone covers it by itself.
  */
 export function BottomNav<Key extends string>({
   label,
   items,
+  action = null,
   more,
   current,
   active,
@@ -49,6 +53,7 @@ export function BottomNav<Key extends string>({
   /** The name of the bar for assistive technologies. */
   label: string
   items: readonly BottomNavItem<Key>[]
+  action?: BottomNavAction | null
   /** The places «Ещё» opens over the others, with their names. */
   more: readonly BottomNavItem<Key>[]
   /** Null while it is not known yet. */
@@ -74,8 +79,10 @@ export function BottomNav<Key extends string>({
   const shadow = colors['shadow-color']
   const inMore = more.some(({ key }) => key === current)
   const own = items.findIndex(({ key }) => key === current)
-  /** Where the current place is in the bar; those of «Ещё» are under it. */
-  const at = own >= 0 ? own : inMore ? items.length : null
+  /** Where «Ещё» is in the bar. */
+  const last = items.length + (action ? 1 : 0)
+  /** Where the current place is in it; those of «Ещё» are under that. */
+  const at = own >= 0 ? own : inMore ? last : null
   return (
     <>
       {open && (
@@ -135,7 +142,7 @@ export function BottomNav<Key extends string>({
           onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           style={{ flexDirection: 'row', gap }}
         >
-          <Highlight at={at} of={items.length + 1} width={width} />
+          <Highlight at={at} of={last + 1} width={width} />
           {items.map(({ key, label: name, icon }) => (
             <Place
               key={key}
@@ -146,6 +153,18 @@ export function BottomNav<Key extends string>({
               onPress={() => choose(key)}
             />
           ))}
+          {action && (
+            <Place
+              name={action.label}
+              icon={action.icon}
+              chosen={false}
+              testID={'nav-' + action.key}
+              onPress={() => {
+                setOpen(false)
+                action.onPress()
+              }}
+            />
+          )}
           <Place
             name="Ещё"
             icon={Ellipsis}
@@ -165,7 +184,7 @@ function Highlight({ at, of, width }: { at: number | null; of: number; width: nu
   const colors = useColors()
   const reduced = useReducedMotion()
   const slot = (width - gap * (of - 1)) / of
-  const own = android ? 64 : slot
+  const own = android ? Math.min(androidLight, slot) : slot
   const to = at === null ? 0 : at * (slot + gap) + (slot - own) / 2
   const left = useSharedValue(to)
   const placed = useRef(false)
@@ -237,7 +256,8 @@ function Place({
           key={String(chosen) + String(expanded)}
           style={{
             height: android ? buttonHeight - 14 : buttonHeight,
-            width: android && !named ? 64 : '100%',
+            width: android && !named ? androidLight : '100%',
+            maxWidth: '100%',
             marginVertical: android ? 7 : 0,
             flexDirection: 'row',
             alignItems: 'center',

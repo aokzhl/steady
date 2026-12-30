@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { replyBlocks } from './reply-blocks'
+import { fullAddress, replyBlocks } from './model/assistant/reply-blocks.ts'
 
 test('the lines of a list stand together, and empty lines part the paragraphs', () => {
   const text = 'Вот **две**:\n- Одна\n- Вторая\n\n3. Начните\n4. Закончите\n\nДальше\nСразу ниже'
@@ -20,4 +20,9 @@ test('a picture is only a link, a script is not even that, and signs of a note s
   expect(replyBlocks('[жми](javascript:alert(1))')[0]!.lines[0]).toEqual([
     { text: '[жми](javascript:alert(1))' },
   ])
+})
+
+test('an address that only looks like another one shows so', () => {
+  expect(fullAddress('https://аpple.com/x')).toBe('https://xn--pple-43d.com/x')
+  expect(fullAddress('mailto:a@example.com')).toBe('mailto:a@example.com')
 })

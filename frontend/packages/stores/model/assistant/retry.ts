@@ -10,10 +10,14 @@ export class Retry {
     this.cancel()
     const pause = pauses[Math.min(this.tries, pauses.length - 1)]!
     this.tries += 1
-    this.waiting = { run, timer: setTimeout(() => this.now(), pause) }
+    this.waiting = { run, timer: setTimeout(() => this.runWaiting(), pause) }
   }
-  /** Does what waits, if anything does. */
+  /** Does what waits, if anything does. What has failed before tells nothing any more: the pauses begin anew. */
   now() {
+    this.tries = 0
+    this.runWaiting()
+  }
+  private runWaiting() {
     const { waiting } = this
     this.cancel()
     waiting?.run()

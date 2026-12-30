@@ -1,6 +1,7 @@
 import { observer } from 'mobx-react-lite'
 import { useEffect, useId } from 'react'
 import { View } from 'react-native'
+import { TaskAssistant } from '@/modules/assistant'
 import { FocusOver, useFocus } from '@/modules/focus'
 import { NoteBar, useNoteEditor } from '@/modules/task-note'
 import { Sheet } from '@/shared/ui/sheet'
@@ -74,6 +75,7 @@ const OpenDetails = observer(function OpenDetails({ sheet }: { sheet: TaskSheet 
         title="Детали задачи"
         onClose={() => sheet.close()}
         onBack={() => void sheet.close()}
+        action={<TaskAssistant />}
         fit={blocked !== null || parent !== null}
         // The details of a subtask over these show it instead.
         {...(child === null ? { notice: sheet.space.notice } : {})}

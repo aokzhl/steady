@@ -1,25 +1,22 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CircleAlert, Sparkles } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import type { Activity, AssistantChat, Turn } from '@steady/stores/assistant'
+import {
+  answerOrder,
+  type AnswerPart,
+  examples,
+  doingWords,
+  interruptedWords,
+  type AssistantChat,
+  type Turn,
+} from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
-import { answerOrder, type AnswerPart } from '../model/answer-order'
-import { examples } from '../model/examples'
-import { functionWords } from '../model/function-words'
 import { Choices } from './choices'
 import { ProposalCard } from './proposal-card'
 import { ReplyText } from './reply-text'
 import { ShownNotes } from './shown-notes'
 import { ShownReport } from './shown-report'
 import { ShownTasks } from './shown-tasks'
-
-/** While it writes, the words tell so themselves. */
-const activities: Record<Activity, string | null> = {
-  thinking: 'Думаю…',
-  writing: null,
-  reconnecting: 'Восстанавливаю связь…',
-  stopping: 'Останавливаю…',
-}
 
 /** How far from the end, in px, the user still counts as reading it. */
 const nearEnd = 48
@@ -32,7 +29,7 @@ type TalkProps = {
 
 /** The messages of the chat. It follows what is written unless the user has scrolled up to read. */
 export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
-  const { turns, activity, isEmpty, blocked, isReadOnly } = chat
+  const { turns, isEmpty, blocked, isReadOnly } = chat
   const region = useRef<HTMLElement>(null)
   const follows = useRef(true)
   const asked = turns.at(-1)?.asked.id
@@ -53,7 +50,7 @@ export const Talk = observer(function Talk({ chat, onOpenSession }: TalkProps) {
     grown.observe(region.current!, { childList: true, subtree: true })
     return () => grown.disconnect()
   }, [])
-  const doing = activity && (functionWords(chat.calling) ?? activities[activity])
+  const doing = doingWords(chat)
   const isOpening = !isEmpty && turns.length === 0 && blocked === null
   return (
     <section
@@ -210,11 +207,7 @@ const TurnView = observer(function TurnView({
         (onRetry ? (
           <div role="alert" className="assistant-error">
             <CircleAlert aria-hidden />
-            <span>
-              {isApplied
-                ? 'Ответ оборвался. Применённые изменения сохранены.'
-                : 'Ответ оборвался. Задачи не изменились.'}
-            </span>
+            <span>{interruptedWords(isApplied)}</span>
             <Button
               type="button"
               variant="secondary"

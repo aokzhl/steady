@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { limitReason } from './limit-reason'
+import { limitReason } from './model/assistant/limit-reason.ts'
 
 const now = new Date(2026, 11, 29, 18, 30)
 

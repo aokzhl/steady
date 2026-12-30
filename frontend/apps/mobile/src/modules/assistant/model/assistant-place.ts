@@ -1,0 +1,121 @@
+import type { PlaceStore } from '@steady/stores'
+import { Assistant, SeenContext, type AskedScreen, type Seen } from '@steady/stores/assistant'
+import { randomUUID } from 'expo-crypto'
+import { action, makeObservable, observable, observableRef, reaction, runInAction } from 'mobx'
+import { AppState } from 'react-native'
+import { accountStore } from '@/modules/account'
+import { onReturn } from '@/shared/lib/app-return'
+import { keepLeftover, readLeftover } from '../api/draft-storage'
+import { assistantApi } from '../service/assistant-api'
+
+/** The rest of the app, as far as the Assistant sees and opens it. */
+export type AssistantDesk = {
+  /** What the user has open, observably; null for nothing. */
+  seen: () => Seen | null
+  openScreen: (screen: AskedScreen) => void
+}
+
+type OpenedFor = {
+  /** The id of the account whose space is open. */
+  account: string
+  /** Where the user is in it, which is known by now. */
+  place: PlaceStore
+  desk: AssistantDesk
+}
+
+/** A phone without room for the draft, or with a file that is broken, keeps the chat: the draft is in memory. */
+function trying<T>(act: () => T): T | null {
+  try {
+    return act()
+  } catch (error) {
+    console.error('Steady assistant draft', error)
+    return null
+  }
+}
+
+/**
+ * The Assistant of the open account and whether its chat is over the screen. One for the open space, so a reply
+ * goes on and the draft stays while the chat is closed. A restart opens the module, not the chat.
+ */
+export class AssistantPlace {
+  /** Null for a guest and until the place in the space is known. */
+  assistant: Assistant | null = null
+  isShown = false
+
+  constructor() {
+    makeObservable(this, {
+      assistant: observableRef,
+      isShown: observable,
+      show: action,
+      close: action,
+    })
+  }
+
+  readonly show = () => {
+    this.isShown = true
+  }
+  readonly close = () => {
+    this.isShown = false
+  }
+
+  /**
+   * Opens the Assistant of an account until the returned stop is called. One whose session is over stays to be
+   * read; the next sign-in into the same account opens it anew, with a token of its own.
+   */
+  follow({ account, place, desk }: OpenedFor) {
+    let stop = () => {}
+    const unfollow = reaction(
+      () => accountStore.account?.id === account,
+      (isSignedIn) => {
+        if (!isSignedIn && this.assistant) return
+        stop()
+        stop = this.open({ account, place, desk })
+      },
+      { fireImmediately: true },
+    )
+    return () => {
+      unfollow()
+      stop()
+      runInAction(() => {
+        this.assistant = null
+        this.isShown = false
+      })
+    }
+  }
+
+  private open({ account, place, desk }: OpenedFor) {
+    const { chat = null, assistant: access = null } = place.view ?? {}
+    const assistant = new Assistant({
+      api: assistantApi(account),
+      remembered: { chat, assistant: access },
+      ...trying(() => readLeftover(account)),
+      remember: (change) => place.move(change),
+      newId: randomUUID,
+      context: new SeenContext(desk.seen),
+      openScreen: desk.openScreen,
+    })
+    const stop = assistant.start()
+    // The system may end the app in the background at any moment, and tells nobody of it.
+    const keep = () => void trying(() => keepLeftover(account, assistant.chat.leftover))
+    const leaving = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') keep()
+    })
+    // The service may take the message before the system stops the app: then it is no draft any more.
+    const unkeep = reaction(
+      () => assistant.chat.leftover,
+      () => {
+        if (AppState.currentState !== 'active') keep()
+      },
+    )
+    // Another device or the team may have changed the access meanwhile.
+    const unfollow = onReturn(() => void assistant.refresh())
+    runInAction(() => (this.assistant = assistant))
+    return () => {
+      leaving.remove()
+      unkeep()
+      unfollow()
+      stop()
+      keep()
+    }
+  }
+}

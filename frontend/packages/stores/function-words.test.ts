@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { functionWords } from './function-words'
+import { functionWords } from './model/assistant/function-words.ts'
 
 test('the pause tells what is being done, as far as it is known', () => {
   const wordsOf = (name: string, input?: unknown) => functionWords({ name, input })

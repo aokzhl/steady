@@ -21,6 +21,7 @@ import type {
   TaskSpace,
   TimeResult,
   ViewModule,
+  ViewState,
 } from '@steady/task-sync'
 import {
   asListItem,
@@ -159,6 +160,9 @@ export const device = {
   reports: new Map<string, ReportPlace>(),
   /** What narrowed it. */
   filters: new Map<string, ListFilter>(),
+  /** The open chat with the Assistant of each file, and whether its account may use it. */
+  chats: new Map<string, string | null>(),
+  assistants: new Map<string, ViewState['assistant']>(),
   /** The tasks whose subtasks show in the lists of each file. */
   expanded: new Map<string, readonly string[]>(),
   /** The session of each file. */
@@ -237,6 +241,8 @@ export const device = {
     device.calendars = new Map()
     device.filters = new Map()
     device.expanded = new Map()
+    device.chats = new Map()
+    device.assistants = new Map()
     device.sessions = new Map()
     device.unsaved = new Map()
     device.focusTools = new Map()
@@ -1157,9 +1163,11 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
         list: device.places.get(file) ?? firstView.list,
         filter: device.filters.get(file) ?? firstView.filter,
         expanded: device.expanded.get(file) ?? firstView.expanded,
+        chat: device.chats.get(file) ?? null,
+        assistant: device.assistants.get(file) ?? null,
       }
     },
-    async saveViewState({ module, list, filter, expanded, calendar, focusTool, report }) {
+    async saveViewState({ module, list, filter, expanded, calendar, focusTool, report, ...more }) {
       assertOpened()
       if (device.failPlaces) throw new Error('database is locked')
       if (module !== undefined) device.modules.set(file, module)
@@ -1169,6 +1177,8 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
       if (list !== undefined) device.places.set(file, list)
       if (filter !== undefined) device.filters.set(file, filter)
       if (expanded !== undefined) device.expanded.set(file, expanded)
+      if (more.chat !== undefined) device.chats.set(file, more.chat)
+      if (more.assistant !== undefined) device.assistants.set(file, more.assistant)
     },
     async readDraft() {
       assertOpened()

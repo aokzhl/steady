@@ -6,7 +6,8 @@
     ".": "./index.ts",
     "./assistant": "./assistant.ts",
     "./assistant-api": "./model/assistant/assistant-api.ts",
-    "./testing": "./tooling/fake-space.ts"
+    "./testing": "./tooling/fake-space.ts",
+    "./testing-assistant": "./tooling/scripted-assistant.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -30,3 +30,12 @@ export function replyBlocks(text: string): ReplyBlock[] {
   }
   return blocks
 }
+
+/** The address of a link as the browser goes to it: letters of other alphabets that look like Latin ones show. */
+export function fullAddress(address: string) {
+  try {
+    return new URL(address).href
+  } catch {
+    return address
+  }
+}

@@ -6,8 +6,15 @@ import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
+import {
+  AssistantChatScreen,
+  assistantItem,
+  AssistantProvider,
+  useAssistant,
+} from '@/modules/assistant'
+import { assistantDesk } from '@/modules/assistant-desk'
 import { CalendarScreen } from '@/modules/calendar'
 import {
   FocusProvider,
@@ -65,6 +72,8 @@ const Modules = observer(function Modules({
   problem: ReactNode
 }) {
   const tasks = useRestoredTasks()
+  const { assistant, show: showAssistant } = useAssistant()
+  const hasAssistant = assistant?.isThere ?? false
   const covered = useBottomNavHeight()
   const pathname = usePathname()
   const [settings, setSettings] = useState<SettingsPage | null>(null)
@@ -113,6 +122,7 @@ const Modules = observer(function Modules({
           <BottomNav
             label="Разделы Steady"
             items={modules}
+            action={hasAssistant ? { ...assistantItem, onPress: showAssistant } : null}
             more={morePlaces}
             current={current}
             active={pathname === '/'}
@@ -175,7 +185,32 @@ const Modules = observer(function Modules({
         }}
       />
       <FocusOver place={overModules} />
+      <AssistantChatScreen onSignIn={() => void signInAgain()} />
     </ScreenFrame>
+  )
+})
+
+/**
+ * The Assistant knows of a closed session before the app does. Once the account is checked the page of a session
+ * that is over opens by itself.
+ */
+async function signInAgain() {
+  await accountStore.restore()
+  if (!accountStore.needsSignIn) router.push('/account')
+}
+
+/** The Assistant of the open account, which every module opens over itself. */
+const AssistantOfTasks = observer(function AssistantOfTasks({ children }: { children: ReactNode }) {
+  const space = useRestoredTasks()?.space ?? null
+  const desk = useMemo(() => space && assistantDesk(space), [space])
+  return (
+    <AssistantProvider
+      account={space && space.owner !== 'guest' ? space.owner : null}
+      place={space?.stores.place ?? null}
+      desk={desk}
+    >
+      {children}
+    </AssistantProvider>
   )
 })
 
@@ -215,20 +250,22 @@ export const WorkspacePage = observer(function WorkspacePage() {
   return (
     <TasksProvider owner={owner} checking={!checkFailed}>
       <FocusOfTasks>
-        <WindowHost active={pathname === '/'}>
-          <Modules
-            bar={<WorkspaceBar needsSignIn={needsSignIn} />}
-            problem={
-              checkFailed ? (
-                <Action
-                  label="Повторить проверку аккаунта"
-                  testID="retry-account-check"
-                  onPress={() => void accountStore.restore()}
-                />
-              ) : null
-            }
-          />
-        </WindowHost>
+        <AssistantOfTasks>
+          <WindowHost active={pathname === '/'}>
+            <Modules
+              bar={<WorkspaceBar needsSignIn={needsSignIn} />}
+              problem={
+                checkFailed ? (
+                  <Action
+                    label="Повторить проверку аккаунта"
+                    testID="retry-account-check"
+                    onPress={() => void accountStore.restore()}
+                  />
+                ) : null
+              }
+            />
+          </WindowHost>
+        </AssistantOfTasks>
       </FocusOfTasks>
     </TasksProvider>
   )
