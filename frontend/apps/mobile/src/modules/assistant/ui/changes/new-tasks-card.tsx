@@ -66,7 +66,7 @@ const OfferedTask = observer(function OfferedTask({ item }: { item: ProposedItem
       chosen={{ isChosen, title: value.title, onChange: (isChosen) => change({ isChosen }) }}
     >
       <TypedTitle value={value.title} maxLength={500} onChange={(title) => change({ title })} />
-      <RowMeta>
+      <RowMeta picked>
         <SchedulePick item={item} />
         <RowRepeat repeat={value.repeat} />
         <ProjectPick

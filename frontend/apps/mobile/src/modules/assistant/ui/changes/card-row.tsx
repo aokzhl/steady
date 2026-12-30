@@ -11,7 +11,7 @@ import { RepeatMark } from '@/modules/task-schedule'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
 import { returnKey } from '@/shared/ui/text-field'
-import { controlHeight, dimensions, spacing, useColors } from '@/shared/ui/theme'
+import { controlHeight, dimensions, largestValue, spacing, useColors } from '@/shared/ui/theme'
 import { said, told } from '../chat-text'
 
 // The rows of the cards, whatever they change: what is chosen, its title and the line under it.
@@ -116,6 +116,8 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
         style={{
           ...titleStyle,
           padding: 0,
+          // As high as the line it has no height of on iOS.
+          paddingVertical: Platform.OS === 'ios' ? 2 : 0,
           color: colors.foreground,
           // On iOS a one-line field that reuses this view would keep the line height.
           lineHeight: Platform.OS === 'ios' ? undefined : titleStyle.lineHeight,
@@ -125,10 +127,14 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
   )
 }
 
-/** The line under a title: the values in it go to the next one when there is no room. */
-export const RowMeta = ({ children }: PropsWithChildren) => (
+/**
+ * The line under a title: the values in it go to the next one when there is no room. With a `Pick` in it, which is
+ * higher than its text, it is `picked`.
+ */
+export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked?: boolean }>) => (
   <View
     style={{
+      marginTop: picked ? -6 : 0,
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
@@ -142,7 +148,13 @@ export const RowMeta = ({ children }: PropsWithChildren) => (
 
 /** A value in the line under a title that is only read. */
 export const RowValue = ({ children }: { children: string }) => (
-  <Text style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}>{children}</Text>
+  <Text
+    // Larger than this «понедельникам» would break inside the word.
+    maxFontSizeMultiplier={largestValue}
+    style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
+  >
+    {children}
+  </Text>
 )
 
 const Marked = ({ children }: PropsWithChildren) => (

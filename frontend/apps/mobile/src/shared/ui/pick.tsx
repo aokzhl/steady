@@ -1,7 +1,7 @@
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import type { ReactNode, Ref } from 'react'
 import { Pressable, Text, type HostInstance } from 'react-native'
-import { spacing, touchTarget, typography, useColors } from './theme'
+import { largestValue, spacing, touchTarget, typography, useColors } from './theme'
 
 /** How high the mockups draw it. */
 const height = 30
@@ -49,6 +49,7 @@ export const Pick = ({ icon, text, disabled = false, ...props }: PickProps) => {
       {icon}
       <Text
         numberOfLines={2}
+        maxFontSizeMultiplier={largestValue}
         style={{
           flexShrink: 1,
           color: colors.foreground,
