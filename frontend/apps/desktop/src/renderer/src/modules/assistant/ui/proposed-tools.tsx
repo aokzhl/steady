@@ -1,18 +1,16 @@
 import { Fragment } from 'react'
 import { CircleAlert } from 'lucide-react'
-import type { ProposedSettings, ProposedTimer, SessionTool } from '@steady/task-sync'
+import { busyWarning } from '@steady/stores/assistant'
+import type { ActiveSession, ProposedSettings, ProposedTimer } from '@steady/task-sync'
 import { settingsRows } from '@steady/task-sync/proposal'
 import { planLabel } from '@steady/task-sync/time-session'
 import { ProjectName } from './project-name'
 import { Turned } from './turned'
 
-/** The session that keeps the tools busy, for a card that starts another one. */
-export type BusySession = { tool: SessionTool; title: string | null }
-
 type TimerBodyProps = {
   timer: ProposedTimer
-  /** Null when nothing is in the way. */
-  busy: BusySession | null
+  /** The session that keeps the tools busy, for a card that starts another one; null when nothing is in the way. */
+  busy: ActiveSession | null
 }
 
 /** What a time tool is for, and what a pomodoro starts with. */
@@ -23,11 +21,7 @@ export const TimerBody = ({ timer, busy }: TimerBodyProps) => {
       {busy && (
         <p className="assistant-warning">
           <CircleAlert aria-hidden />
-          <span>
-            Уже идёт {busy.tool === 'pomodoro' ? 'помодоро' : 'секундомер'}{' '}
-            {busy.title === null ? 'без задачи' : `«${busy.title}»`}. Остановите эту сессию, чтобы
-            начать новую.
-          </span>
+          <span>{busyWarning(busy)}</span>
         </p>
       )}
       <div className="assistant-row">

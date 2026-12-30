@@ -1,0 +1,11 @@
+appId: app.steady.mobile
+# The reply goes on after a decision, once the service has heard of it, and ends.
+---
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 15000
+- runScript:
+    file: ../assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.

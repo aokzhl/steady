@@ -1,5 +1,6 @@
 import type { Recurrence, TaskLabel, TaskOccurrence, TaskProject } from '@steady/task-sync'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { themeChoice } from '@/modules/settings'
 import { followWorkspaceTasks } from '@/modules/task-space'
 import { WorkspacePage } from '@/pages/workspace-page'
 import { CountRenders } from './count-renders'
@@ -69,7 +70,7 @@ export async function openLists(
 
 /** The app starts with what the files on the device hold. */
 export async function startApp() {
-  stopFollowing = followWorkspaceTasks()
+  stopFollowing = followWorkspaceTasks(themeChoice.port)
   await render(<WorkspacePage />, { wrapper: CountRenders })
   await act(async () => {})
 }
