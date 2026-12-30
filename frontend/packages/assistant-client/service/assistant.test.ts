@@ -212,7 +212,7 @@ test('one token serves until it is old or refused', async () => {
 
 test('a reply the service does not know is stopped as well, and one it did not hear of is not', async () => {
   createNetwork([
-    { status: 404, body: '{}' },
+    { status: 404, body: '{"detail":"Not found"}' },
     { status: 503, body: '{}' },
   ])
   const assistant = createAssistant({ origin, session: createAccount().session, space })
@@ -220,10 +220,32 @@ test('a reply the service does not know is stopped as well, and one it did not h
   expect(await assistant.stopReply('scope', chat, reply)).toBe(false)
 })
 
+test('a stopped service is no answer about a chat, though something else gives a 404 in its place', async () => {
+  // The words of Railway, which answers so for every path while a service has no deployment.
+  const body = '{"status":"error","code":404,"message":"Application not found","request_id":"n"}'
+  const answers = [body, body, body, body, body, body, '<h1>Not Found</h1>', '', '{}']
+  createNetwork(answers.map((body) => ({ status: 404, body })))
+  const assistant = createAssistant({ origin, session: createAccount().session, space })
+  const lost = { kind: 'lost' }
+  expect(await assistant.readAccess('scope')).toEqual(lost)
+  expect(await assistant.listChats('scope')).toEqual(lost)
+  expect(await assistant.deleteChat('scope', chat)).toEqual(lost)
+  expect(await assistant.withdrawConsent('scope', true)).toEqual(lost)
+  expect(await assistant.stopReply('scope', chat, reply)).toBe(false)
+  assistant.startReply('scope', chat, asked, listener)
+  await settled()
+  expect(updates).toEqual([lost])
+  for (let left = 3; left > 0; left--) expect(await assistant.readChat('scope', chat)).toEqual(lost)
+})
+
 test('a chat is read as the service keeps it, and an unknown one is none', async () => {
   const messages = [{ id: 'message', role: 'user', parts: [{ type: 'text', text: 'Привет' }] }]
   const body = JSON.stringify({ id: chat, messages, last_reply: { id: reply, status: 'running' } })
-  createNetwork([{ body }, { status: 404, body: '{}' }, { body: '{"messages":"?"}' }])
+  createNetwork([
+    { body },
+    { status: 404, body: '{"detail":"Not found"}' },
+    { body: '{"messages":"?"}' },
+  ])
   const assistant = createAssistant({ origin, session: createAccount().session, space })
   const read = () => assistant.readChat('scope', chat)
   expect(await read()).toEqual({
@@ -375,7 +397,7 @@ test('the past chats are listed and deleted, and none of them for a scope that i
   const requests = createNetwork([
     { body: JSON.stringify({ chats: [past] }) },
     { status: 204 },
-    { status: 404 },
+    { status: 404, body: '{"detail":"Not found"}' },
     { body: JSON.stringify({ chats: [past] }) },
   ])
   const account = createAccount()

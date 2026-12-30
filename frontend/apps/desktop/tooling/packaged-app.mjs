@@ -118,12 +118,14 @@ function pressAsOnLinux(page) {
 
 /**
  * The app asks for less motion, so that a check never waits for what moves or meets it halfway; `moves`
- * leaves it all, for the check of the motion itself.
+ * leaves it all, for the check of the motion itself. `production` is only for the check that is meant for it: the
+ * app goes to the addresses it was packaged with.
  */
-export async function openPackagedApp(scratch, env, { moves = false } = {}) {
+export async function openPackagedApp(scratch, env, { moves = false, production = false } = {}) {
   // Without the addresses of a stand the packaged app goes to production.
-  for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
-    if (!env?.[name]) throw new Error('A check must name ' + name)
+  if (!production)
+    for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
+      if (!env?.[name]) throw new Error('A check must name ' + name)
   freshBundle()
   launches += 1
   const output = join(results, 'launch-' + launches)
@@ -139,10 +141,14 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
     // The checked app stays behind the apps the developer works in.
-    // Only the checks that name an address have the Assistant: never the one of production.
+    // Only the checks that name an address have the Assistant, and only the one of production has that one.
     {
       cwd: scratch,
-      env: { STEADY_ASSISTANT_ORIGIN: '', ...env, STEADY_BACKGROUND: '1' },
+      env: {
+        ...(production ? {} : { STEADY_ASSISTANT_ORIGIN: '' }),
+        ...env,
+        STEADY_BACKGROUND: '1',
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   )
@@ -155,7 +161,7 @@ export async function openPackagedApp(scratch, env, { moves = false } = {}) {
   let browser
   // A trace keeps what was typed. A check that signs in, which takes HTTPS and so the certificate of
   // its services, types a password and leaves no trace.
-  const traced = !env.STEADY_API_CA_FILE
+  const traced = !env.STEADY_API_CA_FILE && !production
   /** What the app wrote to its log, such as the links it would open outside. */
   const log = []
   async function recordWindows() {
