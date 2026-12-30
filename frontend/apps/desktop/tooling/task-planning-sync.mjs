@@ -141,8 +141,11 @@ export async function checkTaskPlanning({ openToday, changeTask, send }) {
       await page.waitForTimeout(200)
     }
   })()
-  await changeTask(task, { note: 'С телефона' }).finally(() => (arrived = true))
-  await typing
+  // Together: a failure of the one must not leave the other to end the whole run.
+  await Promise.all([
+    changeTask(task, { note: 'С телефона' }).finally(() => (arrived = true)),
+    typing,
+  ])
   await eventually(async () =>
     (await details(page).getByText('Конфликт: на сервере другая заметка').count()) > 0
       ? 'conflict'
