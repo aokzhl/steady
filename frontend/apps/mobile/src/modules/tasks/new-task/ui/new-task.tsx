@@ -274,7 +274,7 @@ const DayChip = ({
   const days = new Set([today, addDays(today, 1), list, null])
   return (
     <Select
-      chip
+      look="chip"
       label="День"
       hint="Открывает выбор дня"
       value={day}

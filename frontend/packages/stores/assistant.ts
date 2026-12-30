@@ -48,6 +48,17 @@ export type {
 } from './model/assistant/proposal.ts'
 // What every client tells of the chat in the same words, and how it reads an answer.
 export { blockedReason, doingWords, interruptedWords } from './model/assistant/chat-words.ts'
+export {
+  cancelledWords,
+  cardAside,
+  cardNames,
+  cardProblem,
+  cardSize,
+  catalogNames,
+  isDangerous,
+  knowsBefore,
+  notesWarning,
+} from './model/assistant/card-words.ts'
 export { answerOrder, type AnswerPart } from './model/assistant/answer-order.ts'
 export { examples, moveOverdue } from './model/assistant/examples.ts'
 export { failureOf, failureReason } from './model/assistant/failure-reason.ts'

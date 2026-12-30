@@ -3,10 +3,28 @@ import { router } from 'expo-router'
 import { runInAction } from 'mobx'
 import { Linking } from 'react-native'
 import { accountStore } from '@/modules/account'
-import { assistants, recording, serviceOf } from './fake-assistant'
-import { fakeAppState, goBack, goOnline, phone } from './fake-phone'
+import {
+  a,
+  ask,
+  b,
+  chatIsOpen,
+  field,
+  goTo,
+  leavePhone,
+  message,
+  newPhone,
+  openChat,
+  play,
+  send,
+  settled,
+  signIn,
+  tap,
+  type,
+} from './assistant-app'
+import { recording, serviceOf } from './fake-assistant'
+import { goBack, goOnline, phone } from './fake-phone'
 import { device, fakeSpace } from './fake-task-space'
-import { press, restartApp, startApp, stopApp, underSheets } from './task-page'
+import { press, restartApp, startApp, underSheets } from './task-page'
 
 // The chat over the modules, by the stores and the phone's own connection: the network of the service and the
 // functions of the model are played by the test.
@@ -37,64 +55,13 @@ jest.mock('@steady/assistant-client', () => ({
   references: { parse: (given: unknown) => given },
 }))
 
-const a = { id: 'ead06aae-43ad-4178-96e7-9e83d159c4a0', email: 'a@example.test' }
-const b = { id: '01e5e0dc-b55f-4281-a7cd-7974a4b8fa78', email: 'b@example.test' }
 const question = recording('answer').asked
-let goTo: ReturnType<typeof fakeAppState>
 
 beforeEach(async () => {
-  jest.useFakeTimers({ now: new Date(2026, 11, 22, 10, 0) })
-  goTo = fakeAppState()
-  phone.reset()
-  device.reset()
-  assistants.reset()
+  await newPhone()
   jest.mocked(router.push).mockClear()
-  await accountStore.restore()
 })
-afterEach(async () => {
-  stopApp()
-  await signIn(null)
-  jest.useRealTimers()
-})
-
-const signIn = (account: typeof a | null) =>
-  act(async () =>
-    runInAction(() => {
-      accountStore.account = account
-      accountStore.lapsed = null
-    }),
-  )
-/** Lets the space open, and the streams and the package `ai` take in what has come. */
-const settled = () =>
-  act(async () => {
-    for (let turn = 0; turn < 10; turn += 1) await jest.advanceTimersByTimeAsync(0)
-  })
-const tap = (id: string) => act(async () => void fireEvent.press(screen.getByTestId(id)))
-const type = (text: string) =>
-  act(async () => void fireEvent.changeText(screen.getByTestId('assistant-message'), text))
-const field = () => screen.getByTestId('assistant-message')
-const message = () => field().props.value as string
-const play = async (...told: Parameters<ReturnType<typeof serviceOf>['play']>) => {
-  await act(async () => serviceOf(a.id).play(...told))
-  await settled()
-}
-const send = (update: Parameters<ReturnType<ReturnType<typeof serviceOf>['last']>['send']>[0]) =>
-  act(async () => serviceOf(a.id).last().send(update))
-const chatIsOpen = () => screen.queryByTestId('assistant') !== null
-
-/** The app of the account A with the chat open. */
-async function openChat() {
-  await signIn(a)
-  await startApp()
-  await settled()
-  await tap('nav-assistant')
-  await settled()
-}
-async function ask(text: string) {
-  await type(text)
-  await tap('send-message')
-  await settled()
-}
+afterEach(leavePhone)
 
 test('only an account of the beta has the button, the fourth of the bar', async () => {
   await startApp()

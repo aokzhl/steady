@@ -22,6 +22,13 @@ export function Input({ onFocus, onBlur, ...props }: InputProps) {
     const frame = requestAnimationFrame(() => reveal(focused))
     return () => cancelAnimationFrame(frame)
   }, [reveal])
+  // The system tells nothing of a field that goes away with the focus, as with the card it is in.
+  useEffect(
+    () => () => {
+      focused.current = null
+    },
+    [],
+  )
   const field: InputProps = {
     ...props,
     onFocus(event) {

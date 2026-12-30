@@ -1,0 +1,230 @@
+appId: app.steady.mobile
+# New tasks from a phrase on both platforms: the card is corrected in place and in the sheets of any task, applied
+# once however often it is pressed, taken back or not, declined and closed by the next message. A decision made
+# without the service, with the app ended right after it, is told once the service is back, and makes no doubles.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["proposal", "decided", "proposal", "decided", "proposal", "answer", "proposal", "decided"]'
+- tapOn: Завтра врач в 10.*
+- extendedWaitUntil:
+    visible: Добавить 3
+    timeout: 10000
+- assertVisible: Получилось три задачи.*
+- assertVisible: 'День: Завтра, 10:00'
+- assertVisible: важное
+- assertVisible: по понедельникам
+- takeScreenshot: assistant-create
+
+# The keyboard does not cover the title that is typed, also the lowest one.
+- tapOn:
+    id: proposal-title
+    index: 2
+- eraseText: 10
+- inputText: Плавание
+- assertVisible:
+    id: proposal-title
+    text: Плавание
+- takeScreenshot: assistant-create-typing
+- pressKey: Enter
+- tapOn:
+    id: proposal-title
+    index: 0
+- inputText: ' сегодня'
+- pressKey: Enter
+
+# «Расписание» and the choice of a project are those of any task.
+- tapOn: 'День: Завтра, 10:00'
+- tapOn: Сегодня
+- tapOn:
+    id: schedule-time
+- tapOn: '18:00'
+- takeScreenshot: assistant-create-schedule
+- tapOn:
+    id: save-schedule
+- assertVisible: 'День: Сегодня, 18:00'
+- tapOn:
+    id: schedule-pick
+    index: 2
+- tapOn:
+    id: schedule-repeat
+- tapOn:
+    id: repeat-kind
+- tapOn: Каждый день
+- tapOn:
+    id: save-schedule
+- assertVisible: каждый день
+- tapOn:
+    id: project-pick
+    index: 0
+- takeScreenshot: assistant-create-project
+- tapOn: Входящие
+- assertVisible: 'Проект: Входящие'
+- tapOn: Включить «Собрать документы»
+- assertVisible: Добавить 2
+- takeScreenshot: assistant-create-edited
+
+- doubleTapOn: Добавить 2
+- extendedWaitUntil:
+    visible: 'Добавлено: 2'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.
+- takeScreenshot: assistant-create-applied
+# The model is told what was applied, once.
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- assertTrue: ${output.assistant.length === 2 && output.assistant[1].tool_results[0].output.tasks.length === 2}
+- assertTrue: ${output.assistant[1].tool_results[0].output.tasks[0].time === '18:00'}
+- assertTrue: ${output.assistant[1].tool_results[0].output.tasks[0].project === null}
+- assertTrue: ${output.assistant[1].tool_results[0].output.tasks[1].title === 'Плавание'}
+
+# With one of them done «Отменить» takes nothing away, and tells why.
+- tapOn:
+    id: close-assistant
+- assertVisible: Сходить к врачу сегодня, Сегодня, 18:00.*
+- tapOn:
+    id: task-checkbox
+    index: 0
+- tapOn:
+    id: nav-assistant
+- tapOn: Отменить
+- assertVisible: Эти задачи уже изменили. Ненужные удалите в списке.
+- assertVisible: 'Добавлено: 2'
+- takeScreenshot: assistant-create-refused
+
+# «Не надо» and the next message change nothing.
+- tapOn:
+    id: new-chat
+- tapOn: Завтра врач в 10.*
+- extendedWaitUntil:
+    visible: Добавить 3
+    timeout: 10000
+- tapOn: Не надо
+- assertVisible: Ничего не изменилось
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- takeScreenshot: assistant-create-cancelled
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.
+- tapOn:
+    id: new-chat
+- tapOn: Завтра врач в 10.*
+- extendedWaitUntil:
+    visible: Добавить 3
+    timeout: 10000
+- tapOn:
+    id: assistant-message
+- inputText: Что я не успел на этой неделе?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Закрыто новым сообщением. Ничего не изменилось
+    timeout: 10000
+- assertNotVisible: Добавить 3
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Потом вторая
+- swipe:
+    start: 50%, 30%
+    end: 50%, 45%
+- takeScreenshot: assistant-closed-by-message
+
+# The service is away as the user decides, and the system ends the app at once.
+- tapOn:
+    id: new-chat
+- tapOn: Завтра врач в 10.*
+- extendedWaitUntil:
+    visible: Добавить 3
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: setReachable
+      WITH: '[false]'
+- tapOn: Добавить 3
+- killApp
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.before = output.assistant.length}
+- runScript:
+    file: assistant.js
+    env:
+      DO: setReachable
+      WITH: '[true]'
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: nav-assistant
+    timeout: 30000
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible:
+      id: proposal
+    timeout: 10000
+# Ended before it was written, the card waits as it did.
+- runFlow:
+    when:
+      visible: Добавить 3
+    commands:
+      - tapOn: Добавить 3
+- assertVisible: 'Добавлено: 3'
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 15000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- assertTrue: ${output.assistant.length === output.before + 1}
+- assertTrue: ${output.assistant[output.before].tool_results[0].output.tasks.length === 3}
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-tomorrow
+- assertVisible: Сходить к врачу, Завтра, 10:00.*
+- assertNotVisible:
+    text: Сходить к врачу, Завтра, 10:00.*
+    index: 1
+- tapOn:
+    id: nav-assistant
+- tapOn: Отменить
+- assertVisible: Добавить 3
+- tapOn:
+    id: close-assistant
+- assertNotVisible: Сходить к врачу, Завтра, 10:00.*

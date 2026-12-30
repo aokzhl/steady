@@ -6,7 +6,8 @@ import { useColors } from '@/shared/ui/theme'
 /** The longer the name, the more of the lack of room it takes; the shortest are never cut. */
 const shrinkOf = (name: string) => Math.max(0, name.length - 8)
 
-function Badge({ children }: { children: string }) {
+/** The name of a label on a surface of its own. */
+export function LabelBadge({ children }: { children: string }) {
   const colors = useColors()
   return (
     <View
@@ -43,9 +44,9 @@ export function LabelBadges({ labels }: { labels: readonly TaskLabel[] }) {
   return (
     <View style={{ maxWidth: '100%', flexShrink: 1, flexDirection: 'row', gap: 7 }}>
       {shown.map(({ id, name }) => (
-        <Badge key={id}>{name}</Badge>
+        <LabelBadge key={id}>{name}</LabelBadge>
       ))}
-      {more > 0 && <Badge>{'+' + more}</Badge>}
+      {more > 0 && <LabelBadge>{'+' + more}</LabelBadge>}
     </View>
   )
 }
