@@ -1,4 +1,9 @@
-import { goesTooWords, type CardStatus, type ProposedTaskItem } from '@steady/stores/assistant'
+import {
+  goesTooWords,
+  shownTasks,
+  type CardStatus,
+  type ProposedTaskItem,
+} from '@steady/stores/assistant'
 import { plannedLabel } from '@steady/task-sync/proposal'
 import { observer } from 'mobx-react-lite'
 import { useSpace } from '@/modules/space'
@@ -6,7 +11,7 @@ import { useCommand } from '@/shared/lib/use-command'
 import { useAssistant } from '../assistant-provider'
 import { RowMeta, RowProject, RowRepeat, RowValue } from './card-row'
 import { ChangeCard, type ProposalCardProps } from './change-card'
-import { shownTasks, TaskRow } from './task-row'
+import { TaskRow } from './task-row'
 
 /** «Удаление»: the tasks that go, and what goes with them. */
 export const DeletionCard = observer(function DeletionCard(props: ProposalCardProps) {

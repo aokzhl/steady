@@ -5,6 +5,7 @@ import { Press } from './press'
 import {
   controlHeight,
   dimensions,
+  largestValue,
   spacing,
   touchSlop,
   touchTarget,
@@ -101,6 +102,8 @@ export function Action({
     >
       {Icon && <Icon size={dimensions['icon-small']} color={surface.foreground} />}
       <Text
+        // Larger than this «Переименовать» would break inside the word.
+        maxFontSizeMultiplier={largestValue}
         style={{
           color: surface.foreground,
           fontSize: quiet
