@@ -112,7 +112,7 @@ export function busyWarning(session: ActiveSession) {
   const { tool, owner, title } = session
   const shown = owner ? sessionTitle(session) : title
   const of = shown === null ? 'без задачи' : `«${shown}»`
-  return `Уже идёт ${tool === 'pomodoro' ? 'помодоро' : 'секундомер'} ${of}. Остановите эту сессию, чтобы начать новую.`
+  return `Уже идёт ${timeToolName(tool).toLowerCase()} ${of}. Остановите эту сессию, чтобы начать новую.`
 }
 
 /** What stands under a card that was not applied. */

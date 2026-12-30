@@ -12,7 +12,7 @@ import type { NoticeStore } from '@/shared/lib/notice-store'
 import { useComing } from '@/shared/ui/coming'
 import { IconButton } from '@/shared/ui/icon-button'
 import { SheetNotice } from '@/shared/ui/notice'
-import { spacing, useColors } from '@/shared/ui/theme'
+import { spacing, touchTarget, useColors } from '@/shared/ui/theme'
 import { Window } from '@/shared/ui/window'
 import { useAssistant } from './assistant-provider'
 import { chatMargin } from './chat-text'
@@ -106,9 +106,9 @@ const OpenChat = observer(function OpenChat({
 
 /** How much the title and the time of the session grow with the letters of the system. */
 const largestInBar = 1.6
-/** The width of both at the usual size, and of all that stands beside them in the bar. */
-const lettersInBar = 134
-const besideLetters = 243
+/** The width of both at the usual size, and of all that stands beside them in the bar, with its three buttons. */
+const lettersInBar = 127
+const besideLetters = 3 * touchTarget + 112
 
 const Header = observer(function Header({
   assistant,
@@ -157,16 +157,17 @@ const Header = observer(function Header({
           />
         </View>
       )}
-      <View style={{ flexGrow: 1 }} />
-      <HistoryButton assistant={assistant} />
-      <IconButton
-        label="Новый чат"
-        icon={Plus}
-        subtle
-        iconSize={18}
-        testID="new-chat"
-        onPress={() => assistant.newChat()}
-      />
+      <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: spacing['space-2'] }}>
+        <HistoryButton assistant={assistant} />
+        <IconButton
+          label="Новый чат"
+          icon={Plus}
+          subtle
+          iconSize={18}
+          testID="new-chat"
+          onPress={() => assistant.newChat()}
+        />
+      </View>
     </View>
   )
 })

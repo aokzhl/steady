@@ -279,6 +279,21 @@ test('a card is of its own session: over, it leaves the card nothing to do, not 
   expect(card().queryByRole('button')).toBeNull()
 })
 
+test('a decision that comes too late leaves the card out of date, not with its button', async () => {
+  await openChat()
+  await start('stopwatch', 'occurrence-0')
+  await askFor('timer-pause', { action: 'pause', tool: 'stopwatch', ...onTask })
+  // The session has ended while the app was away, and the screen hears of that before the answer.
+  serviceOf(a.id).api.decide = async () => {
+    await space().stopSession(session()!.id)
+    await Promise.resolve()
+    return { problem: 'Эта сессия уже закончилась' }
+  }
+  await decide('apply-proposal')
+  expect(card().getAllByText('Эта сессия уже закончилась')).toHaveLength(1)
+  expect(card().queryByRole('button')).toBeNull()
+})
+
 test('«Остановить» keeps the time and has no way back', async () => {
   await openChat()
   await start('stopwatch', 'occurrence-0')

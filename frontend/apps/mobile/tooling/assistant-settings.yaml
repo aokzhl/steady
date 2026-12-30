@@ -33,7 +33,7 @@ tags:
 - assertVisible: 'Тема: Светлая, станет Тёмная'
 - assertVisible: 'Рабочий интервал: 25 мин, станет 50 мин'
 - assertVisible: 'Короткий отдых: 5 мин, станет 10 мин'
-- takeScreenshot: assistant-settings
+- takeScreenshot: assistant-settings-card
 
 - tapOn: Изменить
 - killApp

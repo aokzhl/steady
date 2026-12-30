@@ -18,7 +18,9 @@ function useStanding(proposal: Proposal) {
   /** The session as it was when the last decision came; undefined before any. */
   const [decidedAt, setDecidedAt] = useState<typeof focus.session | undefined>(undefined)
   if (proposal.isDeciding && decidedAt !== focus.session) setDecidedAt(focus.session)
-  const isAwaited = proposal.isDeciding || !focus.isKnown || decidedAt === focus.session
+  // One that was refused changes nothing, so there is nothing more to hear of.
+  const isDecided = decidedAt === focus.session && proposal.problem === null
+  const isAwaited = proposal.isDeciding || !focus.isKnown || isDecided
   return cardStanding(proposal, isAwaited ? undefined : (focus.session?.data ?? null))
 }
 
