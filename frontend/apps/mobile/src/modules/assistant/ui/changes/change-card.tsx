@@ -18,8 +18,8 @@ import type { PropsWithChildren, ReactNode } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { spacing, useColors } from '@/shared/ui/theme'
-import { largeLetters, largestHeading, said, told } from '../chat-text'
-import { cardPadding } from './card-row'
+import { Card, cardPadding, CardTitle } from '../card'
+import { largeLetters, told } from '../chat-text'
 
 export type ProposalCardProps = {
   proposal: Proposal
@@ -72,44 +72,10 @@ export const ChangeCard = observer(function ChangeCard({
   const aside = cardAside(change)
   const deletes = isDangerous(change)
   return (
-    <View
-      testID="proposal"
-      style={{
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.input,
-        borderRadius: 12,
-        backgroundColor: colors.card,
-        opacity: status === 'cancelled' ? 0.62 : 1,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 7,
-          paddingTop: 10,
-          paddingBottom: spacing['space-1'],
-          paddingHorizontal: cardPadding,
-        }}
-      >
-        {deletes && <Trash2 size={14} color={colors.destructive} />}
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={largestHeading}
-          style={{ ...said, flexShrink: 1, color: colors.foreground, fontWeight: '600' }}
-        >
-          {title}
-        </Text>
-        {size !== null && (
-          <Text
-            numberOfLines={1}
-            style={{ ...told, flexShrink: 1, color: colors['muted-foreground'], fontSize: 12 }}
-          >
-            {size}
-          </Text>
-        )}
-      </View>
+    <Card testID="proposal" style={{ opacity: status === 'cancelled' ? 0.62 : 1 }}>
+      <CardTitle icon={deletes && <Trash2 size={14} color={colors.destructive} />} size={size}>
+        {title}
+      </CardTitle>
       {status === 'pending' && notes.length > 0 && <Warning>{notesWarning(notes)}</Warning>}
       {children(status)}
       {locked !== null && <Refusal>{locked}</Refusal>}
@@ -183,7 +149,7 @@ export const ChangeCard = observer(function ChangeCard({
           </Text>
         </Footer>
       )}
-    </View>
+    </Card>
   )
 })
 

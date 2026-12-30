@@ -64,8 +64,10 @@ export type DetailsSpace = {
   /** Counts the openings of its file: what watches it by itself begins anew with each. */
   readonly opening: number
   readonly subtaskTitles: SubtaskKeeper
+  /** How many details are open, one over another. */
+  readonly depth: number
   /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */
-  readDetails(sheet: { readonly id: string; readonly depth: number }): () => void
+  readDetails(sheet: OpenSheet): () => void
   readonly tellMoved: (moved: MovedOccurrence, onGoOn: (next: TaskOccurrence) => void) => void
   readonly tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
   /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
@@ -73,6 +75,9 @@ export type DetailsSpace = {
   /** Brings a project back from the archive; tells whether it is written. */
   readonly restoreProject: (id: string) => Promise<boolean>
 }
+
+/** Details on screen, as far as the space deals with them. */
+export type OpenSheet = Pick<TaskSheet, 'id' | 'depth' | 'task' | 'leave'>
 
 /** What opened a sheet, and hears where the user goes from it. */
 export type SheetOwner = {
@@ -100,8 +105,6 @@ type SheetProps = {
   owner: SheetOwner
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   isHeld?: boolean
-  /** The details these are over; null over a screen. */
-  over?: TaskSheet | null
   /** Whether the tasks that opened it still have it. */
   isListed: () => boolean
   /** The task as they have it, until its details are read. */
@@ -185,23 +188,14 @@ export class TaskSheet {
   /** Removes a task whose creation Focus refused from this device for good. */
   readonly discard: Command
 
-  constructor({
-    id,
-    space,
-    commands,
-    owner,
-    isHeld = false,
-    over = null,
-    isListed,
-    first,
-  }: SheetProps) {
+  constructor({ id, space, commands, owner, isHeld = false, isListed, first }: SheetProps) {
     const { stores } = space
     const { tasks } = stores
     this.id = id
     this.space = space
     this.commands = commands
     this.owner = owner
-    this.depth = over ? over.depth + 1 : 0
+    this.depth = space.depth
     this.isHeld = isHeld
     this.isKept = isHeld
     this.isListedThere = isListed
@@ -462,7 +456,7 @@ export class TaskSheet {
     // Only something not kept yet holds such details, and they would close with the subtask.
     if (!this.isListed) this.keep()
     const child = new TaskSheet({
-      ...{ id, over: this, space: this.space, commands: this.commands },
+      ...{ id, space: this.space, commands: this.commands },
       owner: {
         close: (sheet) => {
           this.buttons.moved()
@@ -472,7 +466,7 @@ export class TaskSheet {
         openParent: () => this.closeChild(),
         leave: (next) => {
           this.closeChild()
-          void this.close(() => this.owner.leave(next))
+          void this.leave(next)
         },
         goOn() {},
       },
@@ -616,6 +610,8 @@ export class TaskSheet {
     }
     if (!title.isUnsaved && note.status === 'saved') next()
   }
+  /** Closes the details as `close` does, and what they are over with them, then goes on to `next`. */
+  readonly leave = (next: () => void) => this.close(() => this.owner.leave(next))
   /** Leaving what was typed for a task another device took away. */
   private askAboutBlocked(title: string, reason: string, discard: () => void) {
     SystemDialog.alert(

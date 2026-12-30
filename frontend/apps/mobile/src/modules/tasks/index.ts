@@ -6,4 +6,7 @@ export { TaskListView } from './ui/task-list'
 export { SearchButton } from './ui/task-search'
 // For the other screens with tasks, as the calendar.
 export { ListRow, ReadError, TaskGroup, TaskRows } from './task-list'
+// For the Assistant, which opens tasks over its chat.
+export { moduleNames } from './model/module-names'
+export { ScreenTasks } from './model/screen-tasks'
 export { OpenedDetails, TaskProblems, useOpenTasks } from './ui/opened-details'

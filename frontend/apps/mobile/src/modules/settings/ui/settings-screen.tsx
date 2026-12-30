@@ -29,9 +29,9 @@ import { ScreenContent } from '@/shared/ui/screen'
 import { TextField } from '@/shared/ui/text-field'
 import { spacing, surfaceRadius, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import { useProfile, type SettingsSpace } from '../model/profile'
+import type { SettingsPage } from '../model/settings-place'
 import { themeChoice, themes, type Theme } from '../model/theme'
 
-export type SettingsPage = 'main' | 'profile' | 'appearance'
 export const settingsTitles: Record<SettingsPage, string> = {
   main: 'Настройки',
   profile: 'Профиль',

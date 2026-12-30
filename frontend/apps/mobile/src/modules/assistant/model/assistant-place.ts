@@ -2,7 +2,7 @@ import type { PlaceStore } from '@steady/stores'
 import { Assistant, SeenContext, type AskedScreen, type Seen } from '@steady/stores/assistant'
 import { randomUUID } from 'expo-crypto'
 import { action, makeObservable, observable, observableRef, reaction, runInAction } from 'mobx'
-import { AppState } from 'react-native'
+import { AppState, Keyboard } from 'react-native'
 import { accountStore } from '@/modules/account'
 import { onReturn } from '@/shared/lib/app-return'
 import { keepLeftover, readLeftover } from '../api/draft-storage'
@@ -12,7 +12,12 @@ import { assistantApi } from '../service/assistant-api'
 export type AssistantDesk = {
   /** What the user has open, observably; null for nothing. */
   seen: () => Seen | null
-  openScreen: (screen: AskedScreen) => void
+  /** Opens the details of an occurrence, by its id, over the chat. */
+  openTask: (occurrence: string) => void
+  /** Closes the details over the chat once what is typed in them is kept, then goes on to `next`. */
+  leaveTask: (next: () => void) => void
+  /** Closes all the details, then calls `leave`, which closes the chat, and opens the screen. */
+  openScreen: (screen: AskedScreen, leave: () => void) => void
 }
 
 type OpenedFor = {
@@ -41,21 +46,35 @@ export class AssistantPlace {
   /** Null for a guest and until the place in the space is known. */
   assistant: Assistant | null = null
   isShown = false
+  private desk: AssistantDesk | null = null
+  /** The task whose details over the chat have called it: until it closes it is about that one. */
+  private about: Seen | null = null
 
   constructor() {
-    makeObservable(this, {
-      assistant: observableRef,
+    makeObservable<this, 'about'>(this, {
+      ...{ assistant: observableRef, about: observableRef },
       isShown: observable,
       show: action,
       close: action,
     })
   }
 
+  /** Opens the chat; from the details of a task over it, goes back to it with that task. */
   readonly show = () => {
+    if (this.isShown && this.desk) {
+      this.about = this.desk.seen()
+      this.desk.leaveTask(() => {})
+    }
     this.isShown = true
   }
   readonly close = () => {
     this.isShown = false
+    this.about = null
+  }
+  /** Opens the details of a task of a card, by its occurrence. */
+  readonly openTask = (occurrence: string) => {
+    Keyboard.dismiss()
+    this.desk?.openTask(occurrence)
   }
 
   /**
@@ -63,6 +82,7 @@ export class AssistantPlace {
    * read; the next sign-in into the same account opens it anew, with a token of its own.
    */
   follow({ account, place, desk }: OpenedFor) {
+    this.desk = desk
     let stop = () => {}
     const unfollow = reaction(
       () => accountStore.account?.id === account,
@@ -76,10 +96,9 @@ export class AssistantPlace {
     return () => {
       unfollow()
       stop()
-      runInAction(() => {
-        this.assistant = null
-        this.isShown = false
-      })
+      this.desk = null
+      runInAction(() => (this.assistant = null))
+      this.close()
     }
   }
 
@@ -91,8 +110,11 @@ export class AssistantPlace {
       ...trying(() => readLeftover(account)),
       remember: (change) => place.move(change),
       newId: randomUUID,
-      context: new SeenContext(desk.seen),
-      openScreen: desk.openScreen,
+      context: new SeenContext(() => this.about ?? desk.seen()),
+      openScreen: (screen) => {
+        // Who has closed the chat meanwhile does something else now.
+        if (this.isShown) desk.openScreen(screen, this.close)
+      },
     })
     const stop = assistant.start()
     // The system may end the app in the background at any moment, and tells nobody of it.

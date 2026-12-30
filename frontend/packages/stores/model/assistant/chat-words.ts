@@ -1,3 +1,4 @@
+import type { Seen } from './assistant-api.ts'
 import type { AssistantChat, Blocked } from './assistant-chat.ts'
 import { functionWords } from './function-words.ts'
 import { limitReason } from './limit-reason.ts'
@@ -25,6 +26,10 @@ export function blockedReason({ blocked, limit }: Pick<AssistantChat, 'blocked' 
   if (blocked === null) return null
   return blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]
 }
+
+/** What the Assistant sees of the screen. */
+export const seenWords = ({ kind, name }: Seen) =>
+  `Вижу: ${kind === 'task' ? `задача «${name}»` : name}`
 
 /** That a reply broke off, and what has become of the tasks. */
 export const interruptedWords = (isApplied: boolean) =>

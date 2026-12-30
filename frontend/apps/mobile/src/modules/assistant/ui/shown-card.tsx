@@ -1,4 +1,9 @@
 import type { AssistantChat, AskedChoice, ShownResult } from '@steady/stores/assistant'
+import { observer } from 'mobx-react-lite'
+import { Choices } from './shown/choices'
+import { ShownNotes } from './shown/shown-notes'
+import { ShownReport } from './shown/shown-report'
+import { ShownTasks } from './shown/shown-tasks'
 
 type ShownCardProps = {
   chat: AssistantChat
@@ -9,5 +14,23 @@ type ShownCardProps = {
   isLast: boolean
 }
 
-/** The card of a function that has been carried out: #363 draws it. */
-export const ShownCard = (_props: ShownCardProps) => null
+/** The card of a function that has been carried out, or its question. */
+export const ShownCard = observer(function ShownCard({
+  chat,
+  shown,
+  before,
+  isLast,
+}: ShownCardProps) {
+  const { watchTasks } = chat
+  if (shown.kind === 'tasks') return <ShownTasks shown={shown} watchTasks={watchTasks} />
+  if (shown.kind === 'notes') return <ShownNotes shown={shown} watchTasks={watchTasks} />
+  if (shown.kind === 'report') return <ShownReport report={shown.report} />
+  return (
+    <Choices
+      asked={shown}
+      before={before}
+      onChoose={isLast && !chat.isReadOnly ? chat.send : null}
+      isReady={isLast && chat.isReady}
+    />
+  )
+})

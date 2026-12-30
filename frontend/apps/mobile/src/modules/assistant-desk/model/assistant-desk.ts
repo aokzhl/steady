@@ -1,11 +1,54 @@
+import type { AskedScreen } from '@steady/stores/assistant-api'
 import type { AssistantDesk } from '@/modules/assistant'
-import type { OpenSpace } from '@/modules/tasks'
+import type { SettingsPlace } from '@/modules/settings'
+import { ScreenTasks, type OpenSpace } from '@/modules/tasks'
+
+type OpenDeskProps = {
+  space: OpenSpace
+  settings: SettingsPlace
+  /** Opens the page of the account. */
+  onAccount: () => void
+}
 
 /**
- * What the Assistant has to do with the rest of the app: it sees what is open and opens screens. Nothing is seen
- * and nothing opens until #363.
+ * What the Assistant has to do with the rest of the app: it sees what is open, and opens tasks over its chat and
+ * screens in the place of it. It only opens them: to sign out or to type a password is for the user.
  */
-export const assistantDesk = (_space: OpenSpace): AssistantDesk => ({
-  seen: () => null,
-  openScreen: () => {},
-})
+export class OpenDesk implements AssistantDesk {
+  /** The task that is open over the chat. */
+  readonly tasks: ScreenTasks
+  private readonly props: OpenDeskProps
+
+  constructor(props: OpenDeskProps) {
+    this.props = props
+    this.tasks = new ScreenTasks(props.space)
+  }
+
+  /** «Настройки» hide the module, and the Assistant knows nothing of them. */
+  readonly seen = () => {
+    const { space, settings } = this.props
+    const { seen } = space
+    return settings.page !== null && seen.kind !== 'task' ? null : seen
+  }
+  // The cards may have a task that no list on the screen has.
+  readonly openTask = (occurrence: string) => this.tasks.open(occurrence, true)
+  readonly leaveTask = (next: () => void) => this.props.space.leaveDetails(next)
+  readonly openScreen = (screen: AskedScreen, leave: () => void) =>
+    this.props.space.leaveAllDetails(() => {
+      leave()
+      this.show(screen)
+    })
+
+  private show(screen: AskedScreen) {
+    const { space, settings, onAccount } = this.props
+    const { place } = space.stores
+    if (screen.kind === 'account') return onAccount()
+    settings.show(screen.kind === 'settings' ? 'main' : null)
+    if (screen.kind === 'list') place.openList(screen.list)
+    if (screen.kind === 'project') place.openList({ project: screen.id })
+    if (screen.kind === 'label') place.openList({ label: screen.id })
+    if (screen.kind === 'module') place.openModule(screen.module)
+    if (screen.kind === 'task')
+      void space.showOccurrence(screen.occurrence, 'Не удалось открыть задачу.')
+  }
+}

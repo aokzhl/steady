@@ -736,7 +736,20 @@ export function fakeSpace(database: unknown, created: StoredTask['delivery']): T
     findTasks: noAssistant,
     readTasks: noAssistant,
     readReport: noAssistant,
-    watchTasks: () => () => {},
+    /** Here a reference is the `taskId`: a day of a series is the business of the package. */
+    watchTasks: (references, listener, onError) =>
+      watch(
+        () =>
+          listener(
+            references.map((reference) => {
+              const id = tasks().find(({ taskId }) => taskId === String(reference))?.id
+              const details = id === undefined ? null : detailsOf(id)
+              const item = details && asListItem('all', today(), details)
+              return item && { item, note: details.note, childNotes: [] }
+            }),
+          ),
+        onError,
+      ),
     checkChange: noAssistant,
     showChange: noAssistant,
     readProposal: noAssistant,

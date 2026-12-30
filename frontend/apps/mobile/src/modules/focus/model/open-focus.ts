@@ -10,8 +10,8 @@ export type FocusSpace = {
   readonly opening: number
   /** Opens the file anew. */
   readonly retry: () => Promise<void>
-  /** Shows an occurrence with its details open, by its id. */
-  readonly showOccurrence: (id: string) => Promise<void>
+  /** Shows an occurrence with its details open, by its id, or tells the `failure`. */
+  readonly showOccurrence: (id: string, failure: string) => Promise<void>
 }
 
 /** Where «Фокус» over the whole screen stands, and for which session; null is the one being started. */
@@ -67,7 +67,7 @@ export class OpenFocus {
   /** Opens the details of the task of a session, by its occurrence. */
   readonly openTask = (occurrence: string) =>
     void this.space
-      ?.showOccurrence(occurrence)
+      ?.showOccurrence(occurrence, 'Не удалось открыть задачу сессии.')
       .catch((error: unknown) => console.error('Steady session', error))
   /** Opens «Фокус»: the pomodoro of a task over the whole screen, any other session in the module. */
   readonly openFocus = () => {
