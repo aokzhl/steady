@@ -78,7 +78,7 @@ export const DetailsActions = observer(function DetailsActions({ sheet, place }:
       occurrence={id}
       variant={variant}
       place={place}
-      onLeave={(next) => void sheet.close(() => sheet.owner.leave(next))}
+      onLeave={(next) => void sheet.leave(next)}
     />
   )
   const deleteButton = (

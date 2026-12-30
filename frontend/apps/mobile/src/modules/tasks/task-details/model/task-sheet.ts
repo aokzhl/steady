@@ -64,8 +64,10 @@ export type DetailsSpace = {
   /** Counts the openings of its file: what watches it by itself begins anew with each. */
   readonly opening: number
   readonly subtaskTitles: SubtaskKeeper
+  /** How many details are open, one over another. */
+  readonly depth: number
   /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */
-  readDetails(sheet: { readonly id: string; readonly depth: number }): () => void
+  readDetails(sheet: OpenSheet): () => void
   readonly tellMoved: (moved: MovedOccurrence, onGoOn: (next: TaskOccurrence) => void) => void
   readonly tellDeleted: (task: Pick<TaskOccurrence, 'taskId' | 'parent'>) => void
   /** Gives up what is typed for a task that is gone for good, by its `taskId`. */
@@ -73,6 +75,9 @@ export type DetailsSpace = {
   /** Brings a project back from the archive; tells whether it is written. */
   readonly restoreProject: (id: string) => Promise<boolean>
 }
+
+/** Details on screen, as far as the space deals with them. */
+export type OpenSheet = Pick<TaskSheet, 'id' | 'depth' | 'task' | 'leave'>
 
 /** What opened a sheet, and hears where the user goes from it. */
 export type SheetOwner = {
@@ -100,8 +105,6 @@ type SheetProps = {
   owner: SheetOwner
   /** Keeps the details open wherever the task is listed, as the ones opened from its subtask. */
   isHeld?: boolean
-  /** The details these are over; null over a screen. */
-  over?: TaskSheet | null
   /** Whether the tasks that opened it still have it. */
   isListed: () => boolean
   /** The task as they have it, until its details are read. */
@@ -185,23 +188,14 @@ export class TaskSheet {
   /** Removes a task whose creation Focus refused from this device for good. */
   readonly discard: Command
 
-  constructor({
-    id,
-    space,
-    commands,
-    owner,
-    isHeld = false,
-    over = null,
-    isListed,
-    first,
-  }: SheetProps) {
+  constructor({ id, space, commands, owner, isHeld = false, isListed, first }: SheetProps) {
     const { stores } = space
     const { tasks } = stores
     this.id = id
     this.space = space
     this.commands = commands
     this.owner = owner
-    this.depth = over ? over.depth + 1 : 0
+    this.depth = space.depth
     this.isHeld = isHeld
     this.isKept = isHeld
     this.isListedThere = isListed
@@ -462,7 +456,7 @@ export class TaskSheet {
     // Only something not kept yet holds such details, and they would close with the subtask.
     if (!this.isListed) this.keep()
     const child = new TaskSheet({
-      ...{ id, over: this, space: this.space, commands: this.commands },
+      ...{ id, space: this.space, commands: this.commands },
       owner: {
         close: (sheet) => {
           this.buttons.moved()
@@ -472,7 +466,7 @@ export class TaskSheet {
         openParent: () => this.closeChild(),
         leave: (next) => {
           this.closeChild()
-          void this.close(() => this.owner.leave(next))
+          void this.leave(next)
         },
         goOn() {},
       },
@@ -581,10 +575,11 @@ export class TaskSheet {
           note.discard()
         },
         null,
+        next,
       )
     const problem = await title.save()
     if (problem !== null && problem === this.blocked)
-      return this.askAboutBlocked('Название не сохранено', problem, title.discard)
+      return this.askAboutBlocked('Название не сохранено', problem, title.discard, next)
     if (problem !== null)
       return this.askToGiveUp(
         'Название не сохранено',
@@ -592,32 +587,37 @@ export class TaskSheet {
         title.discard,
         // The same invalid title would fail again: the user corrects it first.
         problem === titleWriteFailed ? null : () => this.titleField.current?.focus(),
+        next,
       )
     if (!(await note.save())) {
       if (this.blocked !== null)
-        return this.askAboutBlocked('Заметка не сохранена', this.blocked, note.discard)
+        return this.askAboutBlocked('Заметка не сохранена', this.blocked, note.discard, next)
       const wrong = note.problem
       return this.askToGiveUp(
         'Заметка не сохранена',
         wrong ?? 'Не удалось сохранить заметку. Повторите попытку.',
         note.discard,
         wrong === null ? null : () => this.editor.begin(),
+        next,
       )
     }
     if (!(await subtask.add())) {
       if (this.blocked !== null)
-        return this.askAboutBlocked('Подзадача не добавлена', this.blocked, subtask.discard)
+        return this.askAboutBlocked('Подзадача не добавлена', this.blocked, subtask.discard, next)
       return this.askToGiveUp(
         'Подзадача не добавлена',
         subtask.problem ?? '',
         subtask.discard,
         titleProblem(subtask.text) === null ? null : () => this.subtaskField.current?.focus(),
+        next,
       )
     }
     if (!title.isUnsaved && note.status === 'saved') next()
   }
+  /** Closes the details as `close` does, and what they are over with them, then goes on to `next`. */
+  readonly leave = (next: () => void) => this.close(() => this.owner.leave(next))
   /** Leaving what was typed for a task another device took away. */
-  private askAboutBlocked(title: string, reason: string, discard: () => void) {
+  private askAboutBlocked(title: string, reason: string, discard: () => void, next: () => void) {
     SystemDialog.alert(
       title,
       reason,
@@ -628,26 +628,27 @@ export class TaskSheet {
           style: 'destructive',
           onPress: () => {
             discard()
-            void this.close()
+            void this.close(next)
           },
         },
         {
           text: this.isArchived ? 'Восстановить проект' : 'Восстановить',
           onPress: () =>
             void this.bringBack({ project: true }).then((back) =>
-              back ? this.close() : undefined,
+              back ? this.close(next) : undefined,
             ),
         },
       ],
       { cancelable: true },
     )
   }
-  /** Asks about what could not be kept: to give it up and close, or to try again or `correct` it. */
+  /** Asks about what could not be kept: to give it up and go on to `next`, or to try again or `correct` it. */
   private askToGiveUp(
     title: string,
     problem: string,
     discard: () => void,
     correct: (() => void) | null,
+    next: () => void,
   ) {
     SystemDialog.alert(
       title,
@@ -658,10 +659,10 @@ export class TaskSheet {
           style: 'destructive',
           onPress: () => {
             discard()
-            void this.close()
+            void this.close(next)
           },
         },
-        { text: 'Повторить', onPress: () => (correct ? correct() : void this.close()) },
+        { text: 'Повторить', onPress: () => (correct ? correct() : void this.close(next)) },
       ],
       { cancelable: true },
     )

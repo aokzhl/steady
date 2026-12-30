@@ -1,3 +1,6 @@
+import type { TaskListItem } from '@steady/task-sync'
+import { pathLabel } from '@steady/task-sync/subtask'
+import type { Seen } from './assistant-api.ts'
 import type { AssistantChat, Blocked } from './assistant-chat.ts'
 import { functionWords } from './function-words.ts'
 import { limitReason } from './limit-reason.ts'
@@ -24,6 +27,19 @@ const reasons: Record<Exclude<Blocked, 'limit'>, string> = {
 export function blockedReason({ blocked, limit }: Pick<AssistantChat, 'blocked' | 'limit'>) {
   if (blocked === null) return null
   return blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]
+}
+
+/** What the Assistant sees of the screen. */
+export const seenWords = ({ kind, name }: Seen) =>
+  `Вижу: ${kind === 'task' ? `задача «${name}»` : name}`
+
+/** Whose note a card quotes, or that the task has none. */
+export function foundNoteWords(task: TaskListItem, isQuoted: boolean) {
+  const [what, bare] = task.parent
+    ? ['подзадачи', 'Подзадача без заметки']
+    : ['задачи', 'Задача без заметки']
+  const deleted = task.deletedAt === null ? '' : 'удалённой '
+  return isQuoted ? `Заметка ${deleted}${what} «${pathLabel(task)}»` : bare
 }
 
 /** That a reply broke off, and what has become of the tasks. */

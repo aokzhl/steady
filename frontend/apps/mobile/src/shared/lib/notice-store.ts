@@ -28,16 +28,23 @@ export class NoticeStore {
   private isRefused = false
   /** While its undo runs. */
   isPending = false
-  /** Whether an open sheet shows the notice instead of the screen under it. */
-  isInSheet = false
+  /** The open sheets that show the notice instead of what is under them, by their ids. */
+  private sheets: readonly string[] = []
   /** Whether VoiceOver or TalkBack is on. */
   private hasReader = false
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor() {
-    makeAutoObservable<this, 'notice' | 'hasReader' | 'timer' | 'wait' | 'tell'>(
+    makeAutoObservable<this, 'notice' | 'sheets' | 'hasReader' | 'timer' | 'wait' | 'tell'>(
       this,
-      { notice: observableRef, hasReader: false, timer: false, wait: false, tell: false },
+      {
+        notice: observableRef,
+        sheets: observableRef,
+        hasReader: false,
+        timer: false,
+        wait: false,
+        tell: false,
+      },
       { autoBind: true },
     )
   }
@@ -90,8 +97,17 @@ export class NoticeStore {
     })
   }
 
-  setInSheet(isInSheet: boolean) {
-    this.isInSheet = isInSheet
+  /** The sheet that shows the notice, the one opened last; null when the screen does. */
+  get sheet() {
+    return this.sheets.at(-1) ?? null
+  }
+  /** Shows the notice in a sheet until the returned stop is called. */
+  showIn(sheet: string) {
+    this.sheets = [...this.sheets, sheet]
+    return () =>
+      runInAction(() => {
+        this.sheets = this.sheets.filter((each) => each !== sheet)
+      })
   }
 
   /** Follows the screen reader until the returned stop is called, which forgets the notice. */

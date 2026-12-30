@@ -20,7 +20,7 @@ export class SeenContext {
     makeObservable<this, 'hidden'>(this, {
       hidden: observable,
       shown: computedStruct,
-      hide: action,
+      ...{ hide: action, showAgain: action },
     })
   }
 
@@ -37,6 +37,10 @@ export class SeenContext {
     return keyOf(seen) === this.hidden
   }
 
+  /** The user asks about what is open, so it shows whatever they have hidden before. */
+  readonly showAgain = () => {
+    this.hidden = null
+  }
   readonly hide = () => {
     const seen = this.read()
     this.hidden = seen && keyOf(seen)

@@ -75,7 +75,8 @@ const OpenDetails = observer(function OpenDetails({ sheet }: { sheet: TaskSheet 
         title="Детали задачи"
         onClose={() => sheet.close()}
         onBack={() => void sheet.close()}
-        action={<TaskAssistant />}
+        // A deleted task is nothing to talk about.
+        action={!isDeleted && <TaskAssistant onOpen={sheet.leaveFields} />}
         fit={blocked !== null || parent !== null}
         // The details of a subtask over these show it instead.
         {...(child === null ? { notice: sheet.space.notice } : {})}

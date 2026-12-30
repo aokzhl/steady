@@ -47,7 +47,13 @@ export type {
   ProposedTaskItem,
 } from './model/assistant/proposal.ts'
 // What every client tells of the chat in the same words, and how it reads an answer.
-export { blockedReason, doingWords, interruptedWords } from './model/assistant/chat-words.ts'
+export {
+  blockedReason,
+  doingWords,
+  foundNoteWords,
+  interruptedWords,
+  seenWords,
+} from './model/assistant/chat-words.ts'
 export {
   cancelledWords,
   cardAside,

@@ -77,7 +77,7 @@ export const Composer = observer(function Composer({ chat, onSignIn }: ComposerP
           backgroundColor: colors.card,
         }}
       >
-        <SeenContext chat={chat} />
+        <SeenContext chat={chat} largestLetters={largestLetters} />
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
           <Input
             multiline

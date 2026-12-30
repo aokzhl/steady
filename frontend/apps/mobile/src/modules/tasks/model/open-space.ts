@@ -1,4 +1,5 @@
-import type { Label } from '@steady/stores'
+import type { Label, OpenedTask } from '@steady/stores'
+import type { Seen } from '@steady/stores/assistant-api'
 import type {
   FirstLoad,
   ListContext,
@@ -8,13 +9,16 @@ import type {
   TaskOccurrence,
   ViewModule,
 } from '@steady/task-sync'
+import { taskReference } from '@steady/task-sync/asked-tasks'
 import { openedFilter, workingFilter } from '@steady/task-sync/list-filter'
-import { withExpanded } from '@steady/task-sync/subtask'
+import { pathLabel, withExpanded } from '@steady/task-sync/subtask'
 import type { SubtaskKeeper } from '@steady/task-sync/subtask-keeper'
 import {
   asListItem,
   filterAfterAdding,
+  isDeleted,
   listAfterAdding,
+  listHeading,
   listKey,
   listLabel,
   listProject,
@@ -31,6 +35,7 @@ import {
   observableRef,
   reaction,
   runInAction,
+  when,
 } from 'mobx'
 import type { PhoneStore } from '@/modules/space'
 import { reopenTasks, tasksFor, watchSpace } from '@/modules/task-space'
@@ -38,6 +43,8 @@ import { forgetNotes, restoreTask, saveWaitingNotes } from '@/modules/task-note'
 import { createMovingRows } from '@/shared/lib/moving-rows'
 import { NoticeStore } from '@/shared/lib/notice-store'
 import { createSubtaskTitles } from '../commons/model/subtasks'
+import type { OpenSheet } from '../task-details'
+import { moduleNames } from './module-names'
 import { readTask } from './read-task'
 
 type AddedTask = {
@@ -55,6 +62,13 @@ export type TaskStorage = {
   empty: boolean
   /** Whether the tasks of an account have reached it; the guest has none to wait for. */
   firstLoad: FirstLoad
+}
+
+/** A task as the Assistant is told of it; a deleted one is nothing to talk about. */
+export function seenTask({ taskId, parent, occurrence }: OpenedTask): Seen | null {
+  if (isDeleted(occurrence)) return null
+  const id = taskReference({ taskId, series: occurrence.series })
+  return { kind: 'task', id, name: pathLabel({ parent, title: occurrence.task.title }) }
 }
 
 /**
@@ -81,7 +95,9 @@ export class OpenSpace {
   private isRemovingLabel = false
   private readonly rows = createMovingRows()
   /** The details on screen, which the space reads one at a time: the ones over the others. */
-  private sheets: readonly { readonly id: string; readonly depth: number }[] = []
+  private sheets: readonly OpenSheet[] = []
+  /** Opens an occurrence over what covers the lists, as the chat of the Assistant does; null while nothing does. */
+  private openOver: ((occurrence: string) => void) | null = null
   private isStarted = false
   private unfollow = () => {}
 
@@ -94,6 +110,7 @@ export class OpenSpace {
       ...{ firstLoad: observable, opening: observable, isRetrying: observable },
       ...{ added: observableRef, found: observableRef, isRestoringProject: observable },
       ...{ storage: computedStruct, project: computed, label: computed, working: computedStruct },
+      seen: computedStruct,
     })
   }
 
@@ -177,15 +194,19 @@ export class OpenSpace {
     runInAction(() => (this.found = { id: item.id, module }))
   }
   readonly clearFound = () => runInAction(() => (this.found = null))
+  /** Shows the task of the session with its details open, by its occurrence: where the user is, or in its list. */
+  readonly showOccurrence = async (id: string) => {
+    if (this.openOver) this.openOver(id)
+    else await this.showInList(id, 'Не удалось открыть задачу сессии.')
+  }
   /**
    * Shows an occurrence with its details open, by its id, in the tasks: over the list on screen if it is
-   * there, else over the one that has it.
+   * there, else over the one that has it. One that is gone tells the `failure`.
    */
-  readonly showOccurrence = async (id: string) => {
+  readonly showInList = async (id: string, failure: string) => {
     const { today } = this.stores
     const read = await readTask(this.owner, id)
-    if (read === null)
-      return this.notice.show({ label: 'Не удалось открыть задачу сессии.', undo: null })
+    if (read === null) return this.notice.show({ label: failure, undo: null })
     const item = asListItem('all', today, read)
     const { list, filter } = this.view
     const search = { query: item.title, list, filter, today, everywhere: false }
@@ -228,8 +249,50 @@ export class OpenSpace {
       },
     })
 
+  /** How many details are open, one over another. */
+  get depth() {
+    return this.sheet ? this.sheet.depth + 1 : 0
+  }
+  /** The details over all the others; a screen that is shown again may bring back the lower ones last. */
+  private get sheet(): OpenSheet | null {
+    return [...this.sheets].sort((a, b) => b.depth - a.depth)[0] ?? null
+  }
+  /**
+   * What the user looks at, for «Вижу: …» of the Assistant: the task whose details are open, else the open list or
+   * module.
+   */
+  get seen(): Seen {
+    const task = this.sheet?.task
+    const seen = task ? seenTask(task) : null
+    if (seen) return seen
+    const { module, list } = this.view
+    if (module !== 'tasks') return { kind: 'module', id: module, name: moduleNames[module] }
+    const { project, working } = this
+    const labels = this.stores.labels.data ?? []
+    const { title, narrowed } = listHeading(list, working, { project, labels })
+    const name = [title, ...narrowed].join(' · ')
+    if (typeof list === 'string') return { kind: 'list', id: list, name }
+    return 'project' in list
+      ? { kind: 'project', id: list.project, name }
+      : { kind: 'label', id: list.label, name }
+  }
+  /** Closes all the details, each once what is typed in it is kept, then goes on to `next`. */
+  readonly leaveDetails = (next: () => void): void => {
+    const { sheet } = this
+    if (!sheet) return next()
+    const goOn = () => this.leaveDetails(next)
+    void sheet.leave(() => void when(() => !this.sheets.includes(sheet), goOn))
+  }
+  /** Opens the tasks with `open` while something stands over the lists, until the returned stop is called. */
+  readonly openOverWith = (open: (occurrence: string) => void) => {
+    this.openOver = open
+    return () => {
+      this.openOver = null
+    }
+  }
+
   /** Reads the details of a sheet, unless another one is over it, until the returned stop is called. */
-  readDetails(sheet: { readonly id: string; readonly depth: number }) {
+  readDetails(sheet: OpenSheet) {
     runInAction(() => (this.sheets = [...this.sheets, sheet]))
     return () => {
       runInAction(() => (this.sheets = this.sheets.filter((other) => other !== sheet)))
@@ -289,7 +352,7 @@ export class OpenSpace {
     const stops = [
       this.notice.start(),
       reaction(
-        () => [...this.sheets].sort((a, b) => b.depth - a.depth)[0]?.id ?? null,
+        () => this.sheet?.id ?? null,
         (id) => this.stores.showDetailsOf(id),
         { fireImmediately: true },
       ),

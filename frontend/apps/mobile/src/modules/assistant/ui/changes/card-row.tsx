@@ -12,12 +12,11 @@ import { Checkbox } from '@/shared/ui/checkbox'
 import { Input } from '@/shared/ui/input'
 import { returnKey } from '@/shared/ui/text-field'
 import { controlHeight, dimensions, largestValue, spacing, useColors } from '@/shared/ui/theme'
+import { cardPadding } from '../card'
 import { said, told } from '../chat-text'
 
 // The rows of the cards, whatever they change: what is chosen, its title and the line under it.
 
-/** The room between the edge of a card and what is in it. */
-export const cardPadding = 13
 /** The room between the checkbox and the title. */
 const besideCheckbox = 10
 /** The title is as high as the checkbox beside it, and what is under it stands closer than that. */

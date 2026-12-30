@@ -6,15 +6,10 @@ import Settings from 'lucide-react-native/icons/settings'
 import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AccountAction, accountStore } from '@/modules/account'
-import {
-  AssistantChatScreen,
-  assistantItem,
-  AssistantProvider,
-  useAssistant,
-} from '@/modules/assistant'
-import { assistantDesk } from '@/modules/assistant-desk'
+import { AssistantChatScreen, assistantItem, useAssistant } from '@/modules/assistant'
+import { AssistantDeskProvider, TaskOverChat } from '@/modules/assistant-desk'
 import { CalendarScreen } from '@/modules/calendar'
 import {
   FocusProvider,
@@ -27,6 +22,7 @@ import {
 import {
   ListHeading,
   ListsButton,
+  moduleNames,
   NewTask,
   SearchButton,
   TaskListView,
@@ -39,16 +35,21 @@ import { ProjectSummary, ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
 import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
-import { SettingsScreen, settingsTitles, type SettingsPage } from '@/modules/settings'
+import {
+  SettingsProvider,
+  SettingsScreen,
+  settingsTitles,
+  useSettingsPlace,
+} from '@/modules/settings'
 import { Places } from '@/shared/ui/places'
 import { PageBar, TopBar } from '@/shared/ui/top-bar'
 import { useScreenBack, WindowHost } from '@/shared/ui/window'
 
 /** The modules the phone has, in the order of the bar (M4 (#136)). */
 const modules: readonly BottomNavItem<Place>[] = [
-  { key: 'tasks', label: 'Задачи', icon: ListChecks },
-  { key: 'calendar', label: 'Календарь', icon: CalendarDays },
-  { key: 'focus', label: 'Фокус', icon: Timer },
+  { key: 'tasks', label: moduleNames.tasks, icon: ListChecks },
+  { key: 'calendar', label: moduleNames.calendar, icon: CalendarDays },
+  { key: 'focus', label: moduleNames.focus, icon: Timer },
 ]
 
 /** «Настройки» are no module: a restart opens the one they were opened from (M12 (#136)). */
@@ -56,12 +57,14 @@ type Place = ViewModule | 'settings'
 
 /** The ones «Ещё» of the bar opens (M4 (#136)). */
 const morePlaces: readonly BottomNavItem<Place>[] = [
-  { key: 'report', label: 'Отчёт', icon: BarChart3 },
+  { key: 'report', label: moduleNames.report, icon: BarChart3 },
   { key: 'settings', label: 'Настройки', icon: Settings },
 ]
 
 /** The places in the order of the bar. */
 const order: readonly Place[] = [...modules, ...morePlaces].map(({ key }) => key)
+
+const openAccount = () => router.push('/account')
 
 /** The modules over the bar that switches them. */
 const Modules = observer(function Modules({
@@ -76,7 +79,8 @@ const Modules = observer(function Modules({
   const hasAssistant = assistant?.isThere ?? false
   const covered = useBottomNavHeight()
   const pathname = usePathname()
-  const [settings, setSettings] = useState<SettingsPage | null>(null)
+  const settings = useSettingsPlace()
+  const { page } = settings
   const last = tasks?.module ?? null
   const showModule = tasks?.showModule
   /** Another module has just led to the report. */
@@ -88,34 +92,23 @@ const Modules = observer(function Modules({
     setReportRequested(true)
     open(space.stores.place)
   }
-  /** «←» of the settings and the system back in them: to their first page, then to the module. */
-  const leaveSettings = useCallback(
-    () => setSettings((page) => (page === null || page === 'main' ? null : 'main')),
-    [],
-  )
-  const here: Place | null = settings === null ? last : 'settings'
-  const leaves = (settings !== null || (last !== null && last !== 'tasks')) && pathname === '/'
+  const here: Place | null = page === null ? last : 'settings'
+  const leaves = (page !== null || (last !== null && last !== 'tasks')) && pathname === '/'
   // The system back leaves another module for the tasks and only then the app, as Android advises.
   useScreenBack(leaves, () => {
-    if (settings !== null) leaveSettings()
+    if (page !== null) settings.leave()
     else showModule?.('tasks')
   })
   return (
     <ScreenFrame
-      bar={
-        settings === null ? (
-          bar
-        ) : (
-          <PageBar title={settingsTitles[settings]} onBack={leaveSettings} />
-        )
-      }
+      bar={page === null ? bar : <PageBar title={settingsTitles[page]} onBack={settings.leave} />}
     >
       <Places
         order={order}
         here={here}
         forgotten="settings"
         onGo={(next) => {
-          setSettings(next === 'settings' ? 'main' : null)
+          settings.show(next === 'settings' ? 'main' : null)
           if (next !== 'settings') showModule?.(next)
         }}
         nav={(current, onChange) => (
@@ -167,25 +160,26 @@ const Modules = observer(function Modules({
               isRequested={isReportRequested}
               onFollowed={forgetRequest}
               covered={covered}
-              onSignIn={() => router.push('/account')}
+              onSignIn={openAccount}
             >
               {problem}
             </ReportScreen>
           ),
-          settings: settings !== null && (
+          settings: page !== null && (
             <SettingsScreen
               space={space}
-              page={settings}
+              page={page}
               covered={covered}
-              onPage={setSettings}
-              onSaved={() => setSettings((page) => (page === 'profile' ? 'main' : page))}
-              onAccount={() => router.push('/account')}
+              onPage={settings.show}
+              onSaved={settings.leaveProfile}
+              onAccount={openAccount}
             />
           ),
         }}
       />
       <FocusOver place={overModules} />
       <AssistantChatScreen onSignIn={() => void signInAgain()} />
+      <TaskOverChat />
     </ScreenFrame>
   )
 })
@@ -198,21 +192,6 @@ async function signInAgain() {
   await accountStore.restore()
   if (!accountStore.needsSignIn) router.push('/account')
 }
-
-/** The Assistant of the open account, which every module opens over itself. */
-const AssistantOfTasks = observer(function AssistantOfTasks({ children }: { children: ReactNode }) {
-  const space = useRestoredTasks()?.space ?? null
-  const desk = useMemo(() => space && assistantDesk(space), [space])
-  return (
-    <AssistantProvider
-      account={space && space.owner !== 'guest' ? space.owner : null}
-      place={space?.stores.place ?? null}
-      desk={desk}
-    >
-      {children}
-    </AssistantProvider>
-  )
-})
 
 /** The session of the open tasks, which every module shows; «К текущей задаче» leads to its task. */
 const FocusOfTasks = observer(function FocusOfTasks({ children }: { children: ReactNode }) {
@@ -231,7 +210,7 @@ const WorkspaceBar = observer(function WorkspaceBar({ needsSignIn }: { needsSign
       action={
         <>
           <SearchButton key={String(needsSignIn)} />
-          <AccountAction onOpen={() => router.push('/account')} />
+          <AccountAction onOpen={openAccount} />
         </>
       }
     />
@@ -249,24 +228,26 @@ export const WorkspacePage = observer(function WorkspacePage() {
   }, [needsSignIn, pathname])
   return (
     <TasksProvider owner={owner} checking={!checkFailed}>
-      <FocusOfTasks>
-        <AssistantOfTasks>
-          <WindowHost active={pathname === '/'}>
-            <Modules
-              bar={<WorkspaceBar needsSignIn={needsSignIn} />}
-              problem={
-                checkFailed ? (
-                  <Action
-                    label="Повторить проверку аккаунта"
-                    testID="retry-account-check"
-                    onPress={() => void accountStore.restore()}
-                  />
-                ) : null
-              }
-            />
-          </WindowHost>
-        </AssistantOfTasks>
-      </FocusOfTasks>
+      <SettingsProvider>
+        <FocusOfTasks>
+          <AssistantDeskProvider onAccount={openAccount}>
+            <WindowHost active={pathname === '/'}>
+              <Modules
+                bar={<WorkspaceBar needsSignIn={needsSignIn} />}
+                problem={
+                  checkFailed ? (
+                    <Action
+                      label="Повторить проверку аккаунта"
+                      testID="retry-account-check"
+                      onPress={() => void accountStore.restore()}
+                    />
+                  ) : null
+                }
+              />
+            </WindowHost>
+          </AssistantDeskProvider>
+        </FocusOfTasks>
+      </SettingsProvider>
     </TasksProvider>
   )
 })

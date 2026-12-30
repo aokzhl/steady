@@ -26,7 +26,10 @@
 - **Токен** остаётся в памяти. Новый вход в тот же аккаунт открывает нового `Assistant`.
 - **Карточка Предложения** – `ui/proposal-card.tsx` выбирает карточку по виду изменения, у каждого вида свой файл в `ui/changes/`. Общее – в `change-card.tsx` (`ChangeCard`: заголовок, предупреждение о прочитанных заметках, отказы, решение, «Отменить», «Обновить») и в `card-row.tsx` (строка с галочкой, название, день, проект, метки). Чем вид отличается от остальных, он передаёт `ChangeCard`: `standing`, `isBlocked`, `instead`, `onApply`. Поля правят листы, которые уже есть у задачи. Пока файл вида возвращает `null`, такого Предложения на телефоне не видно.
 - **Поле в ленте.** Пока в карточке правят название, лента держит его над клавиатурой и не уходит в конец (`talk.tsx`). Для этого поле – `Input` из `shared/ui`.
-- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); «Вижу: …», значок в деталях и карточки ответа – `ui/seen-context.tsx`, `ui/task-assistant.tsx`, `ui/shown-card.tsx` и `modules/assistant-desk` (#363); карточки изменений – `edits-card.tsx`, `subtasks-card.tsx`, `deletion-card.tsx` (#365), `timer-card.tsx`, `settings-card.tsx` (#366), `catalog-card.tsx`, `repeat-card.tsx` (#367).
+- **Карточки ответа** – `ui/shown-card.tsx` и `ui/shown/`: задачи, заметки, отчёт и вопрос с вариантами. Общая поверхность карточек – `ui/card.tsx`.
+- **Что вокруг чата** знает `OpenDesk` (`modules/assistant-desk`). Задачу из карточки он открывает поверх чата, у неё свой `ScreenTasks`. «К текущей задаче» в ней тоже открывает поверх чата (`OpenSpace.openOverWith`). Прежде чем открыть экран по просьбе модели, стол закрывает все открытые детали, и набранное в них сохраняется. Если чат к этому времени закрыт, экран не открывается.
+- **«Вижу: …»** на телефоне – это `OpenSpace.seen`: верхние открытые детали, иначе список или раздел. «Настройки» Ассистент не видит. Если значок в деталях нажат у задачи, открытой поверх чата, чат до закрытия говорит о ней (`AssistantPlace.showWithTask`). Нажатие значка снова показывает и то, что скрыл крестик.
+- **Где продолжать:** прошлые чаты – `ui/history-button.tsx` (#362); карточки изменений – `edits-card.tsx`, `subtasks-card.tsx`, `deletion-card.tsx` (#365), `timer-card.tsx`, `settings-card.tsx` (#366), `catalog-card.tsx`, `repeat-card.tsx` (#367).
 
 Пакет не зависит от Electron, Node и React Native. Импорты проверяет `lint:boundaries`, глобальные имена Node – `tsconfig.json` пакета без их типов. Проверка пакета – `mise run assistant-client:check`. В его `service/` лежат `functions.ts`, `reading-functions.ts`, `editing-functions.ts` и `catalog-functions.ts`, о которых речь ниже.
 
@@ -63,7 +66,7 @@ TextSender (Focus, раз в 3 с)
   GET  /text-indexes                                    # у кого есть согласие
   POST /text-indexes/{index}/texts ──> indexed_texts, text_parts
 Indexer (Ассистент) ──OpenRouter──> text_parts.vector
-search_notes ──> смысл + слова ──> модель ──> show_notes ──> карточка на Mac
+search_notes ──> смысл + слова ──> модель ──> show_notes ──> карточка
 ```
 
 - **Focus** (`focus/unsent_texts.py`) читает текст в момент отправки и тогда же даёт ему номер. Поэтому уходит только последний текст, а запоздавший старый сервис узнаёт по меньшему номеру. Удаление и возвращение задачи отправляются вместе с её подзадачами.

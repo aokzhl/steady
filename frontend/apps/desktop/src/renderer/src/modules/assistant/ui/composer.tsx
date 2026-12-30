@@ -1,7 +1,12 @@
 import type { ReactNode, Ref } from 'react'
 import { ArrowUp, CircleAlert, Square, WifiOff, X } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
-import { blockedReason, longestMessage, type AssistantChat } from '@steady/stores/assistant'
+import {
+  blockedReason,
+  longestMessage,
+  seenWords,
+  type AssistantChat,
+} from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
 
 type ComposerProps = {
@@ -30,9 +35,7 @@ export const Composer = observer(function Composer({ ref, chat, onSignIn }: Comp
       >
         {seen && (
           <span className="assistant-seen">
-            <span title={seen.name}>
-              Вижу: {seen.kind === 'task' ? `задача «${seen.name}»` : seen.name}
-            </span>
+            <span title={seen.name}>{seenWords(seen)}</span>
             <button
               type="button"
               aria-label="Не показывать Ассистенту"
