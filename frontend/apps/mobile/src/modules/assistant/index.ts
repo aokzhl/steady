@@ -1,1 +1,1 @@
-export { phoneAssistant } from './service/phone-assistant'
+export { openAssistant } from './service/phone-assistant'

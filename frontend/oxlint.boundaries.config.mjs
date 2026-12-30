@@ -22,7 +22,7 @@ const confine = [...appRoots, ...packages].map((root) => ({
 }))
 
 const platforms = [
-  ...['electron', 'node:*', 'node:*/**', '@powersync/**', '@op-engineering/**'],
+  ...['electron', 'electron/**', 'node:*', 'node:*/**', '@powersync/**', '@op-engineering/**'],
   ...['react-native', 'react-native/**', 'react-native-*', 'react-native-*/**', '@react-native/**'],
   ...['expo', 'expo/**', 'expo-*', 'expo-*/**', '@expo/**'],
 ]

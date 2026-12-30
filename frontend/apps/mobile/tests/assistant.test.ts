@@ -3,7 +3,7 @@ import { fetch } from 'expo/fetch'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { accountStore, issueAssistantToken } from '@/modules/account'
-import { phoneAssistant } from '@/modules/assistant'
+import { openAssistant } from '@/modules/assistant'
 
 // The shared code of the Assistant with what the phone gives it: its network, its token and its tasks.
 
@@ -40,9 +40,10 @@ test('a recorded answer comes in parts and is put together as the service keeps 
   asked.mockResolvedValue(
     new Response(new ReadableStream<Uint8Array>({ start: (own) => void (body = own) })) as never,
   )
+  const assistant = openAssistant(account)
   const chat = new AssistantChat({
     api: {
-      startReply: (...args) => phoneAssistant.startReply(account, ...args),
+      startReply: (...args) => assistant.startReply(account, ...args),
       watchOnline: (listener) => (listener(true), () => {}),
     } as Pick<AssistantApi, 'startReply' | 'watchOnline'> as AssistantApi,
     ...{ chat: null, newId: () => 'b1e0a8a4-0f0c-4d39-9f3e-7d2d2f6f5a10', remember: () => {} },
@@ -82,14 +83,25 @@ test('a recorded answer comes in parts and is put together as the service keeps 
 })
 
 test('nothing is asked for a guest, another account or nobody', async () => {
+  const assistant = openAssistant(account)
   for (const owner of ['guest', 'another', null]) {
     open(owner)
-    await expect(phoneAssistant.listChats(account)).rejects.toThrow()
+    await expect(assistant.listChats(account)).rejects.toThrow()
   }
   open('guest')
-  await expect(phoneAssistant.listChats('guest')).rejects.toThrow('в аккаунте')
+  await expect(openAssistant('guest').listChats('guest')).rejects.toThrow('в аккаунте')
   expect(issueAssistantToken).not.toHaveBeenCalled()
   expect(asked).not.toHaveBeenCalled()
+})
+
+test('a token lasts for its sign-in, not for the next one into the same account', async () => {
+  asked.mockImplementation(async () => Response.json({ chats: [] }) as never)
+  const first = openAssistant(account)
+  await first.listChats(account)
+  await first.listChats(account)
+  expect(issueAssistantToken).toHaveBeenCalledTimes(1)
+  await openAssistant(account).listChats(account)
+  expect(issueAssistantToken).toHaveBeenCalledTimes(2)
 })
 
 /** Lets the streams and the package `ai` go on until it is so. */

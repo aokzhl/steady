@@ -79,7 +79,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Готовая мобильная сборка
 
-Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN` и `EXPO_PUBLIC_STEADY_SYNC_ORIGIN`: устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
+Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN`, `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` и `EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN` (пустая оставляет приложение без Ассистента): устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
 
 ```sh
 # Собрать iOS .app для симулятора

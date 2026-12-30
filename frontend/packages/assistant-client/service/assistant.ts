@@ -8,7 +8,7 @@ import type {
   ReplyUpdate,
 } from '@steady/stores/assistant-api'
 import { httpsBase } from '@steady/native-session'
-import { createAssistantHttp, readEvents, type Answer, type Ask } from '../api/assistant-http.ts'
+import { createAssistantHttp, readEvents, type Answer, type Fetch } from '../api/assistant-http.ts'
 import { decide, keepTold, openCall, type FunctionSpace } from './functions.ts'
 import { replyContext } from './reply-context.ts'
 
@@ -25,7 +25,7 @@ type AssistantProps = {
   session: AssistantSession
   /** The tasks of an account, for the functions of the model. */
   space: (owner: string) => FunctionSpace
-  fetch: Ask
+  fetch: Fetch
 }
 
 /** The service pings every 15 s: a connection silent for longer is dead, as after the Mac slept. */

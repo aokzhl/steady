@@ -43,10 +43,10 @@ export type Answer<T> = { data: T } | { refused: number | 'unreadable'; limit?: 
  * The `fetch` of the platform. It gives the body in parts as they come, heeds the signal of the request and refuses
  * a redirect: that would carry the token to another address. The `Request` of a phone does not keep `redirect`.
  */
-export type Ask = (request: Request) => Promise<Response>
+export type Fetch = (request: Request) => Promise<Response>
 
 /** The routes of the service, each for a token of the account. Without a network they throw. */
-export function createAssistantHttp(baseUrl: string, fetch: Ask) {
+export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
   const http = createClient<paths>({
     baseUrl,
     redirect: 'error',

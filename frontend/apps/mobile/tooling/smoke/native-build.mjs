@@ -128,7 +128,7 @@ function prune(platform) {
 /** The app under test looks for its services on this machine: a release build knows only production. */
 export function nameServices(platform) {
   const host = platform === 'android' ? '10.0.2.2' : 'localhost'
-  for (const [index, name] of ['SSO', 'FOCUS', 'SYNC'].entries())
+  for (const [index, name] of ['SSO', 'FOCUS', 'SYNC', 'ASSISTANT'].entries())
     process.env[`EXPO_PUBLIC_STEADY_${name}_ORIGIN`] = `https://${host}:${8001 + index}`
 }
 
