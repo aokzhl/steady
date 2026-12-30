@@ -1,4 +1,10 @@
-import type { ActiveSession, CatalogAction, ProposedChange, TimerAction } from '@steady/task-sync'
+import type {
+  ActiveSession,
+  CatalogAction,
+  ProposedChange,
+  ProposedRepeat,
+  TimerAction,
+} from '@steady/task-sync'
 import { isMove, isOfTools } from '@steady/task-sync/proposal'
 import { timeToolName } from '@steady/task-sync/time-results'
 import { sessionTitle } from '@steady/task-sync/time-session'
@@ -84,6 +90,10 @@ export function cardProblem(change: ProposedChange): string | null {
   if (change.kind === 'subtasks') return change.parent.problem
   return change.kind === 'repeat' ? change.problem : null
 }
+
+/** Under a change of a repeat, what it leaves as it is; null for a series that only begins. */
+export const repeatNote = ({ turn }: Pick<ProposedRepeat, 'turn'>) =>
+  turn === 'starts' ? null : 'Прошлые дни, отметки, пропуски и переносы не изменятся'
 
 /** Whether «Отменить» has what to put back: only the device that has applied the card knows what was there. */
 export function knowsBefore(change: ProposedChange) {

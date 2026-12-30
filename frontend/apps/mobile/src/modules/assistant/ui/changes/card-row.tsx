@@ -20,8 +20,8 @@ import { said, told } from '../chat-text'
 /** The room between the checkbox and the title. */
 const besideCheckbox = 10
 /** The title is as high as the checkbox beside it, and what is under it stands closer than that. */
-const titleRoom = (controlHeight - said.lineHeight) / 2
-const titleStyle = { ...said, fontWeight: '500' as const }
+export const titleRoom = (controlHeight - said.lineHeight) / 2
+export const titleStyle = { ...said, fontWeight: '500' as const }
 
 type CardRowProps = PropsWithChildren<{
   /** What the user chooses it by; null for a row that is only read. */
@@ -149,12 +149,17 @@ export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked
   </View>
 )
 
-/** A value in the line under a title that is only read. */
-export const RowValue = ({ children }: { children: string }) => (
+/** A value in the line under a title that is only read; struck out, it `goes`. */
+export const RowValue = ({ goes = false, children }: { goes?: boolean; children: string }) => (
   <Text
     // Larger than this «понедельникам» would break inside the word.
     maxFontSizeMultiplier={largestValue}
-    style={{ ...told, flexShrink: 1, color: useColors()['muted-foreground'] }}
+    style={{
+      ...told,
+      flexShrink: 1,
+      color: useColors()['muted-foreground'],
+      textDecorationLine: goes ? 'line-through' : 'none',
+    }}
   >
     {children}
   </Text>

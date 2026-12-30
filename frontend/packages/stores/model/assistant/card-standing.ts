@@ -1,5 +1,5 @@
-import type { ActiveSession } from '@steady/task-sync'
-import { canUndoTimer, reverseOf, timerProblem } from '@steady/task-sync/proposal'
+import type { ActiveSession, TaskLabel } from '@steady/task-sync'
+import { canUndoTimer, reverseOf, takenNames, timerProblem } from '@steady/task-sync/proposal'
 import { knowsBefore } from './card-words.ts'
 import type { CardStatus, Proposal } from './proposal.ts'
 
@@ -29,3 +29,18 @@ export function cardStanding(
   const problem = timerProblem(change, session)
   return problem === null ? standing : { ...standing, status: 'stale', staleness: problem }
 }
+
+/**
+ * For each change of projects and labels in the card the one of `labels` that has its name already, null for none:
+ * until it is another name, or the change is left out, nothing is applied.
+ */
+export const takenInCard = (
+  { entries }: Pick<Proposal, 'entries'>,
+  labels: readonly Pick<TaskLabel, 'id' | 'name'>[],
+): readonly (string | null)[] =>
+  takenNames(
+    entries.map(({ entry: { id, action }, name, isChosen, isOffered }) => ({
+      ...{ id, action, name, isChosen: isChosen && isOffered },
+    })),
+    labels,
+  )

@@ -15,32 +15,19 @@ import {
   givesName,
   isNewEntity,
   isOfLabel,
-  takenNames,
   takenProblem,
 } from '@steady/task-sync/proposal'
 import { ProjectDot } from '@/modules/projects'
-import { useLabels } from '@/modules/space'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { Choice } from './proposed-tasks'
 import { Turned } from './turned'
 
-/** For each change of the card the label that has its name already: until it is another one, nothing is applied. */
-export function useTakenNames({ entries }: Proposal): readonly (string | null)[] {
-  const labels = useLabels().offered
-  return takenNames(
-    entries.map(({ entry: { id, action }, name, isChosen, isOffered }) => ({
-      ...{ id, action, name, isChosen: isChosen && isOffered },
-    })),
-    labels,
-  )
-}
-
 type ProposedCatalogProps = {
   proposal: Proposal
   /** How the card shows it. */
   status: CardStatus
-  /** See `useTakenNames`. */
+  /** See `takenInCard`. */
   taken: readonly (string | null)[]
 }
 

@@ -54,7 +54,7 @@ export {
   interruptedWords,
   seenWords,
 } from './model/assistant/chat-words.ts'
-export { cardStanding, type CardStanding } from './model/assistant/card-standing.ts'
+export { cardStanding, takenInCard, type CardStanding } from './model/assistant/card-standing.ts'
 export {
   busyWarning,
   cancelledWords,
@@ -66,6 +66,7 @@ export {
   isDangerous,
   knowsBefore,
   notesWarning,
+  repeatNote,
 } from './model/assistant/card-words.ts'
 export { answerOrder, type AnswerPart } from './model/assistant/answer-order.ts'
 export { examples, moveOverdue } from './model/assistant/examples.ts'
