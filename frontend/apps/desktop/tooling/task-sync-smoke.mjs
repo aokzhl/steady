@@ -80,11 +80,10 @@ const storedInFocus = (title) =>
     JOIN task_occurrences o ON o.task_id = t.id WHERE t.title = '${title}'`)
 
 /**
- * Sends an operation to Focus with a session of A of its own, as a second device would. A function
- * makes the operation after the sign-in: the app may change the revision it names meanwhile. On a slow
- * machine it still may between the two, and then the operation is made anew, from what Focus has now.
+ * Signs in to A as a second device would. The returned function sends an operation to Focus at once and returns
+ * its outcome.
  */
-async function sendFromAnotherDevice(operation) {
+async function signInElsewhere() {
   // `focusSql` stops this process, and a service closes an idle connection meanwhile: none is used twice.
   const headers = { 'content-type': 'application/json', connection: 'close' }
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
@@ -93,18 +92,31 @@ async function sendFromAnotherDevice(operation) {
     body: JSON.stringify({ email: accountA.email, password: env('STEADY_TEST_PASSWORD') }),
   })
   const { access_token: access } = await signIn.json()
-  const makesAnew = typeof operation === 'function'
-  let outcomes
-  for (let left = makesAnew ? 5 : 1; left > 0; left--) {
+  return async (operation) => {
     const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
       method: 'POST',
       headers: { ...headers, authorization: 'Bearer ' + access },
-      body: JSON.stringify({ operations: [makesAnew ? operation() : operation] }),
+      body: JSON.stringify({ operations: [operation] }),
     })
-    ;({ outcomes } = await response.json())
-    if (outcomes?.[0]?.status !== 'conflict') break
+    const { outcomes } = await response.json()
+    return outcomes?.[0]
   }
-  expect(outcomes).toMatchObject([{ status: 'applied' }])
+}
+
+/**
+ * Changes something on another device. A function makes the operation after the sign-in: the app may change the
+ * revision it names meanwhile. On a slow machine it still may between the two, and then the operation is made
+ * anew, from what Focus has now.
+ */
+async function sendFromAnotherDevice(operation) {
+  const send = await signInElsewhere()
+  const makesAnew = typeof operation === 'function'
+  let outcome
+  for (let left = makesAnew ? 5 : 1; left > 0; left--) {
+    outcome = await send(makesAnew ? operation() : operation)
+    if (outcome?.status !== 'conflict') break
+  }
+  expect(outcome).toMatchObject({ status: 'applied' })
 }
 
 /** Marks or unmarks the titled task on another device. */
@@ -168,6 +180,7 @@ const device = {
   },
   changeTask: (task, data) => sendFromAnotherDevice(() => taskPatch(task, data)),
   send: sendFromAnotherDevice,
+  signInElsewhere,
   async signOut(page) {
     await page.getByRole('button', { name: 'Аккаунт', exact: true }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click()

@@ -8,7 +8,7 @@
 //
 // A release build carries its JavaScript, so it needs no Metro. The native part is compiled only
 // when its cached copy is missing; otherwise the current JavaScript is put into that copy.
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { startAndroid } from './smoke/android.mjs'
@@ -83,6 +83,20 @@ function partOf(flows, number, count) {
   return parts[number - 1].flows
 }
 
+/**
+ * Whether Android lost what Maestro typed in the flow `name`. Maestro puts a keyboard of its own in place for
+ * each Cyrillic text, and a slow Android may connect the field to it a second time just as the text comes. The
+ * text goes to the first connection, the field stays empty, and Maestro takes it for typed.
+ */
+function lostTyping(output, name) {
+  const log = join(name, 'logs/device-logcat.txt')
+  return readdirSync(output, { recursive: true })
+    .filter((path) => path.endsWith(join('/', log)))
+    .some((path) =>
+      readFileSync(join(output, path), 'utf8').includes('commitText on inactive InputConnection'),
+    )
+}
+
 async function flows() {
   const known = knownFlows().filter(({ account }) => !account)
   const unknown = names.find((name) => !known.some((flow) => flow.name === name))
@@ -109,22 +123,38 @@ async function flows() {
       )
       if (!wanted.length) continue
       const suffix = theme === 'dark' ? '-dark' : ''
+      /** Runs the flows and returns the ones that failed. */
+      const attempt = async (flows, output) => {
+        const broken = []
+        emptyDirectory(output)
+        await runTogether({
+          ...{ device, output, flows, given: stub?.given },
+          async prepare(flow) {
+            if (flow.sso) stub.begin()
+            await withSeed(flow, (seed) => device.reset({ theme, ca: flow.sso && stub.ca, seed }))
+            await device.open()
+          },
+          onDone({ name, took, failure }) {
+            const how = failure === null ? 'прошёл' : 'УПАЛ'
+            say(`${name}${suffix} ${how}${took ? `, ${took}` : ''}`)
+            if (failure === null) return
+            broken.push(flows.find((flow) => flow.name === name))
+            console.error(failure)
+          },
+        })
+        return broken
+      }
       const output = join(results, 'flows' + suffix)
-      emptyDirectory(output)
-      await runTogether({
-        ...{ device, output, flows: wanted, given: stub?.given },
-        async prepare(flow) {
-          if (flow.sso) stub.begin()
-          await withSeed(flow, (seed) => device.reset({ theme, ca: flow.sso && stub.ca, seed }))
-          await device.open()
-        },
-        onDone({ name, took, failure }) {
-          say(`${name}${suffix} ${failure === null ? 'прошёл' : 'УПАЛ'}${took ? `, ${took}` : ''}`)
-          if (failure === null) return
-          failed.push(name + suffix)
-          console.error(failure)
-        },
-      })
+      const broken = await attempt(wanted, output)
+      // Only what the log explains runs again.
+      const lostText = broken.filter(({ name }) => lostTyping(output, name))
+      for (const { name } of lostText)
+        console.log(
+          `::warning title=Потерян ввод Maestro::«${name}${suffix}»: Android не принял набранный текст, сценарий идёт ещё раз.`,
+        )
+      const brokenAgain = lostText.length ? await attempt(lostText, output + '-again') : []
+      for (const flow of broken)
+        if (!lostText.includes(flow) || brokenAgain.includes(flow)) failed.push(flow.name + suffix)
     }
   } finally {
     await recording?.stop()

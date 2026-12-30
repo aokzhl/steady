@@ -195,3 +195,27 @@ test('a note that came while the user typed is shown once they put theirs back',
   await pause()
   expect(writes).toEqual([])
 })
+
+test('a note written over the saved one takes its place, and what is typed since stays on the revision before', async () => {
+  const { keeper, writes, settled, pause } = setUp('Было')
+  keeper.change('С Mac')
+  await pause()
+  writes[0]!.end()
+  await settled()
+  // The typed note has reached Focus, and the other device, which has seen it, writes over it.
+  keeper.receive('С Mac', 2)
+  keeper.receive('С телефона', 3)
+  expect(keeper.state()).toEqual({ note: 'С телефона', status: 'saved', problem: null })
+
+  keeper.change('С телефона и с Mac')
+  await pause()
+  writes[1]!.end()
+  await settled()
+  keeper.receive('С телефона и с Mac', 4)
+  keeper.change('С телефона и с Mac дальше')
+  keeper.receive('Снова с телефона', 5)
+  expect(keeper.state().note).toBe('С телефона и с Mac дальше')
+  await pause()
+  // Focus has a later revision, so the typed note is kept with a conflict.
+  expect(writes[2]).toMatchObject({ note: 'С телефона и с Mac дальше', basedOn: 4 })
+})
