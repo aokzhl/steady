@@ -1,0 +1,104 @@
+appId: app.steady.mobile
+# The past chats: one that was begun on another device opens and goes on, another is deleted after a question, and the
+# way back from the list leads to the chat.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- tapOn:
+    id: past-chats-button
+- assertVisible: Прошлых чатов нет
+- takeScreenshot: assistant-past-empty
+- tapOn:
+    id: back-to-chat
+
+# Another device has begun two chats meanwhile; `writeOn` goes on in the last one.
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasChat
+      WITH: '["${ACCOUNT}", "choice"]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasChat
+      WITH: '["${ACCOUNT}", "answer"]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: ages
+      WITH: '["Что я не успел на этой неделе?", 1]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: ages
+      WITH: '["Запиши созвон с Аней", 40]'
+- tapOn:
+    id: past-chats-button
+- extendedWaitUntil:
+    visible: Что я не успел на этой неделе\?, Вчера
+    timeout: 10000
+- tapOn: Что я не успел на этой неделе\?, Вчера
+- extendedWaitUntil:
+    visible: Потом вторая
+    timeout: 10000
+
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["stopped"]'
+- tapOn:
+    id: assistant-message
+- waitForAnimationToEnd
+- inputText: Расскажи подробно
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Начну с начала.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Остановлено
+
+- tapOn:
+    id: past-chats-button
+- extendedWaitUntil:
+    visible: Что я не успел на этой неделе\?, Открыт сейчас
+    timeout: 10000
+- assertVisible: Запиши созвон с Аней, .*
+- takeScreenshot: assistant-past
+- tapOn: Удалить чат «Запиши созвон с Аней»
+- assertVisible: «Запиши созвон с Аней» исчезнет на всех устройствах.*
+- takeScreenshot: assistant-past-delete
+- tapOn:
+    id: ask-cancel
+- assertVisible: Запиши созвон с Аней, .*
+- tapOn: Удалить чат «Запиши созвон с Аней»
+- tapOn:
+    id: ask-confirm
+- extendedWaitUntil:
+    notVisible: Запиши созвон с Аней, .*
+    timeout: 10000
+- assertVisible: Что я не успел на этой неделе\?, Открыт сейчас
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: back-to-chat
+- assertVisible:
+    id: assistant-message
+- assertVisible: Остановлено

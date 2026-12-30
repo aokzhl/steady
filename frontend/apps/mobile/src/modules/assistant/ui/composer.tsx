@@ -1,4 +1,10 @@
-import { blockedReason, longestMessage, type AssistantChat } from '@steady/stores/assistant'
+import {
+  blockedReason,
+  longestMessage,
+  unopenedReason,
+  type AssistantChat,
+  type Blocked,
+} from '@steady/stores/assistant'
 import ArrowUp from 'lucide-react-native/icons/arrow-up'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import type { LucideIcon } from 'lucide-react-native'
@@ -35,36 +41,14 @@ type ComposerProps = { chat: AssistantChat; onSignIn: () => void }
  */
 export const Composer = observer(function Composer({ chat, onSignIn }: ComposerProps) {
   const colors = useColors()
-  const insets = useSafeAreaInsets()
   const { height, fontScale } = useWindowDimensions()
-  const typing = useKeyboardShown()
   const [focused, setFocused] = useState(false)
   const { blocked, isReplying } = chat
   const reason = blockedReason(chat)
   const line = said.lineHeight * Math.min(fontScale, largestLetters)
   return (
-    <View
-      style={{
-        paddingTop: spacing['space-2'],
-        paddingBottom: typing ? spacing['space-2'] : bottomRoom(insets.bottom),
-        paddingLeft: Math.max(insets.left, spacing['space-3']),
-        paddingRight: Math.max(insets.right, spacing['space-3']),
-      }}
-    >
-      {reason && (
-        <Reason icon={blocked === 'offline' ? WifiOff : CircleAlert} text={reason}>
-          {blocked === 'signIn' && (
-            <Action
-              label="Войти"
-              variant="secondary"
-              room="narrow"
-              centered
-              testID="assistant-sign-in"
-              onPress={onSignIn}
-            />
-          )}
-        </Reason>
-      )}
+    <ComposerFrame>
+      <Reason {...{ blocked, reason, onSignIn }} />
       <View
         style={{
           gap: spacing['space-1'],
@@ -126,9 +110,72 @@ export const Composer = observer(function Composer({ chat, onSignIn }: ComposerP
           )}
         </View>
       </View>
-    </View>
+    </ComposerFrame>
   )
 })
+
+type ReadOnlyBarProps = ComposerProps & { onTurnOn: () => void }
+
+/** In place of the field while a chat is read without the consent, and over it why the chat does not open. */
+export const ReadOnlyBar = observer(function ReadOnlyBar({
+  chat,
+  onTurnOn,
+  onSignIn,
+}: ReadOnlyBarProps) {
+  const colors = useColors()
+  const isLarge = useWindowDimensions().fontScale > largeLetters
+  return (
+    <ComposerFrame>
+      <Reason {...{ blocked: chat.blocked, reason: unopenedReason(chat), onSignIn }} />
+      <View
+        testID="assistant-read-only"
+        style={{
+          flexDirection: isLarge ? 'column' : 'row',
+          alignItems: isLarge ? 'flex-start' : 'center',
+          gap: spacing['space-3'],
+          paddingVertical: 10,
+          paddingLeft: 13,
+          paddingRight: 10,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 14,
+        }}
+      >
+        <Text
+          maxFontSizeMultiplier={largestLetters}
+          style={{ ...told, flexShrink: 1, flexGrow: 1, color: colors['muted-foreground'] }}
+        >
+          Ассистент отключён. Чтобы писать, нужно ваше согласие.
+        </Text>
+        <Action
+          label="Включить…"
+          variant="secondary"
+          centered={!isLarge}
+          testID="turn-on-to-write"
+          onPress={onTurnOn}
+        />
+      </View>
+    </ComposerFrame>
+  )
+})
+
+/** The end of the chat, over the keyboard or the edge of the screen. */
+const ComposerFrame = ({ children }: PropsWithChildren) => {
+  const insets = useSafeAreaInsets()
+  const typing = useKeyboardShown()
+  return (
+    <View
+      style={{
+        paddingTop: spacing['space-2'],
+        paddingBottom: typing ? spacing['space-2'] : bottomRoom(insets.bottom),
+        paddingLeft: Math.max(insets.left, spacing['space-3']),
+        paddingRight: Math.max(insets.right, spacing['space-3']),
+      }}
+    >
+      {children}
+    </View>
+  )
+}
 
 type RoundButtonProps = {
   label: string
@@ -175,11 +222,13 @@ const RoundButton = ({
   )
 }
 
-type ReasonProps = PropsWithChildren<{ icon: LucideIcon; text: string }>
+type ReasonProps = { blocked: Blocked | null; reason: string | null; onSignIn: () => void }
 
-const Reason = ({ icon: Icon, text, children }: ReasonProps) => {
+const Reason = ({ blocked, reason, onSignIn }: ReasonProps) => {
   const colors = useColors()
   const isLarge = useWindowDimensions().fontScale > largeLetters
+  if (reason === null) return null
+  const Icon = blocked === 'offline' ? WifiOff : CircleAlert
   const words = (
     <View style={{ flexDirection: 'row', gap: spacing['space-2'], flexGrow: 1, flexShrink: 1 }}>
       <Icon size={15} color={colors['priority-medium']} style={{ marginTop: 1 }} />
@@ -191,7 +240,7 @@ const Reason = ({ icon: Icon, text, children }: ReasonProps) => {
           color: colors['muted-foreground'],
         }}
       >
-        {text}
+        {reason}
       </Text>
     </View>
   )
@@ -206,7 +255,16 @@ const Reason = ({ icon: Icon, text, children }: ReasonProps) => {
       }}
     >
       {words}
-      {children}
+      {blocked === 'signIn' && (
+        <Action
+          label="Войти"
+          variant="secondary"
+          room="narrow"
+          centered
+          testID="assistant-sign-in"
+          onPress={onSignIn}
+        />
+      )}
     </View>
   )
 }

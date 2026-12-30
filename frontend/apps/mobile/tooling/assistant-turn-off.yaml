@@ -1,0 +1,155 @@
+appId: app.steady.mobile
+# «Ассистент» of the settings: why a guest and an account outside the beta have none, turning it off with and without
+# the chats, a chat that is only read without the consent, and one that another device has turned off.
+tags:
+  - assistant
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- scrollUntilVisible:
+    element: Доступно после входа в аккаунт
+- takeScreenshot: assistant-off-guest
+- tapOn:
+    id: nav-tasks
+- runScript:
+    file: assistant.js
+    env:
+      DO: setInBeta
+      WITH: '["${ACCOUNT}", false]'
+- runFlow:
+    file: parts/assistant-sign-in.yaml
+    env:
+      ASSISTANT_IS: away
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- scrollUntilVisible:
+    element: Пока доступен только участникам беты
+- takeScreenshot: assistant-off-beta
+- runScript:
+    file: assistant.js
+    env:
+      DO: setInBeta
+      WITH: '["${ACCOUNT}", true]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasChat
+      WITH: '["${ACCOUNT}", "proposal"]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasChat
+      WITH: '["${ACCOUNT}", "answer"]'
+- tapOn:
+    id: nav-tasks
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- scrollUntilVisible:
+    element: Включён
+- takeScreenshot: assistant-off-on
+
+- tapOn:
+    id: turn-assistant-off
+- assertVisible: Удалить историю чатов, 2 чата останутся в аккаунте
+- takeScreenshot: assistant-off-question
+- tapOn:
+    id: ask-confirm
+- extendedWaitUntil:
+    visible: Отключён
+    timeout: 10000
+- assertVisible: Ваши данные никуда не отправляются
+- takeScreenshot: assistant-off-off
+
+# The chats are there to read, and nothing in them sends or applies.
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Ассистенту нужны ваши задачи
+    timeout: 10000
+- tapOn:
+    id: past-chats-button
+- extendedWaitUntil:
+    visible: Завтра врач в 10.*
+    timeout: 10000
+- tapOn: Завтра врач в 10.*
+- extendedWaitUntil:
+    visible: Ничего не изменилось
+    timeout: 10000
+- assertVisible: Ассистент отключён\. Чтобы писать, нужно ваше согласие\.
+- assertNotVisible:
+    id: assistant-message
+- assertNotVisible:
+    id: apply-proposal
+- takeScreenshot: assistant-off-card
+- tapOn:
+    id: past-chats-button
+- tapOn: Что я не успел на этой неделе\?.*
+- extendedWaitUntil:
+    visible: Потом вторая
+    timeout: 10000
+- takeScreenshot: assistant-off-reading
+- tapOn:
+    id: close-assistant
+
+# «Включить…» of the settings asks for the consent over them.
+- tapOn:
+    id: turn-assistant-on
+- tapOn:
+    id: allow-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-message
+    timeout: 10000
+
+# Another device turns it off while the app is away.
+- runScript:
+    file: assistant.js
+    env:
+      DO: turnsOff
+      WITH: '["${ACCOUNT}"]'
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: Ассистенту нужны ваши задачи
+    timeout: 10000
+- tapOn:
+    id: allow-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-message
+    timeout: 10000
+- tapOn:
+    id: close-assistant
+
+- tapOn:
+    id: turn-assistant-off
+- tapOn:
+    id: delete-chats
+- assertVisible: Удалить историю чатов, 2 чата исчезнут, вернуть их нельзя
+- takeScreenshot: assistant-off-with-chats
+- tapOn:
+    id: ask-confirm
+- extendedWaitUntil:
+    visible: Отключён
+    timeout: 10000
+- tapOn:
+    id: nav-assistant
+- tapOn:
+    id: past-chats-button
+- assertVisible: Прошлых чатов нет
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+# Nothing was sent all the while.
+- assertTrue: ${output.assistant.length === 0}

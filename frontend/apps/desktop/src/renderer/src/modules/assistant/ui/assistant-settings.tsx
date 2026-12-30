@@ -1,16 +1,12 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { Command } from '@steady/stores'
-import { failureReason, type Assistant } from '@steady/stores/assistant'
-import { counted } from '@steady/task-sync/counted'
+import { chatsOutcome, failureReason, type Assistant } from '@steady/stores/assistant'
 import { useSidePanel } from '@/modules/side-panel'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { useAssistant } from '../model/assistant-context'
 import { AskDialog } from './ask-dialog'
-
-const vanishing = counted('чат исчезнет', 'чата исчезнут', 'чатов исчезнут')
-const staying = counted('чат останется', 'чата останутся', 'чатов останутся')
 
 type AssistantSettingsProps = {
   isGuest: boolean
@@ -115,13 +111,7 @@ const TurnOffDialog = observer(function TurnOffDialog({ assistant, onClose }: Tu
           />
           <label htmlFor={id}>
             Удалить историю чатов
-            {count !== null && (
-              <small>
-                {deletes
-                  ? `${vanishing(count)}, вернуть их нельзя`
-                  : `${staying(count)} в аккаунте`}
-              </small>
-            )}
+            {count !== null && <small>{chatsOutcome(count, deletes)}</small>}
           </label>
         </div>
       )}

@@ -194,6 +194,10 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     async setInBeta(account, isIn) {
       ;(await accountOf(account)).isInBeta = isIn
     },
+    /** Another device of the account turns the Assistant off, and the ones that are open hear nothing of it. */
+    async turnsOff(account) {
+      ;(await accountOf(account)).consent = null
+    },
     /** The text of the consent is another one from now on. */
     changesConsent: (added) => void (revision = added),
     /** The account has a chat from another device, with the whole recorded answer `name`; tells its id. */

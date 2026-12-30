@@ -21,6 +21,7 @@ import { observer } from 'mobx-react-lite'
 import { Children, Fragment, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { Keyboard, Pressable, Text, View } from 'react-native'
 import { accountStore } from '@/modules/account'
+import { AssistantSettings, useAssistant } from '@/modules/assistant'
 import { GeneralPlanSheet, useFocus } from '@/modules/focus'
 import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
@@ -41,8 +42,8 @@ export const settingsTitles: Record<SettingsPage, string> = {
 const themeIcons: Record<Theme, LucideIcon> = { light: Sun, dark: Moon, system: Monitor }
 
 /**
- * «Настройки»: the profile, the theme, the general settings of the pomodoro and the account. `onPage` goes to
- * a page of them, `onAccount` to the page of the account.
+ * «Настройки»: the profile, the theme, the general settings of the pomodoro, the account and the Assistant.
+ * `onPage` goes to a page of them, `onAccount` to the page of the account.
  */
 export const SettingsScreen = observer(function SettingsScreen({
   space,
@@ -129,6 +130,24 @@ const Avatar = ({ label }: { label: string }) => {
     </View>
   )
 }
+
+/** A part of the settings under its name. */
+const Section = ({ title, children }: PropsWithChildren<{ title: string }>) => (
+  <View style={{ gap: spacing['space-2'] }}>
+    <Text
+      accessibilityRole="header"
+      style={{
+        paddingHorizontal: 6,
+        color: useColors()['muted-foreground'],
+        fontSize: typography.label.size,
+        fontWeight: '600',
+      }}
+    >
+      {title}
+    </Text>
+    {children}
+  </View>
+)
 
 /** Rows on one surface, with a line between them. */
 const Card = ({ children }: PropsWithChildren) => {
@@ -240,6 +259,7 @@ const Main = observer(function Main({
 }) {
   const colors = useColors()
   const { settings } = useFocus()
+  const { isAvailable } = useAssistant()
   const [planning, setPlanning] = useState(false)
   const theme = themes.find(({ value }) => value === themeChoice.chosen)!.name
   return (
@@ -295,18 +315,7 @@ const Main = observer(function Main({
           onPress={() => setPlanning(true)}
         />
       </Card>
-      <View style={{ gap: spacing['space-2'] }}>
-        <Text
-          accessibilityRole="header"
-          style={{
-            paddingHorizontal: 6,
-            color: colors['muted-foreground'],
-            fontSize: typography.label.size,
-            fontWeight: '600',
-          }}
-        >
-          Аккаунт
-        </Text>
+      <Section title="Аккаунт">
         {!accountStore.ready ? null : email === null ? (
           <Card>
             <Row
@@ -339,7 +348,14 @@ const Main = observer(function Main({
             />
           </Card>
         )}
-      </View>
+      </Section>
+      {isAvailable && accountStore.ready && (
+        <Section title="Ассистент">
+          <Card>
+            <AssistantSettings isGuest={email === null} />
+          </Card>
+        </Section>
+      )}
       {planning && <GeneralPlanSheet onClose={() => setPlanning(false)} />}
     </>
   )

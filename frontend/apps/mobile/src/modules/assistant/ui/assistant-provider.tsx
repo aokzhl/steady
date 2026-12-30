@@ -1,6 +1,5 @@
 import type { PlaceStore } from '@steady/stores'
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react'
-import { assistantOrigin } from '../api/assistant-service'
 import { AssistantPlace, type AssistantDesk } from '../model/assistant-place'
 
 const AssistantContext = createContext<AssistantPlace | null>(null)
@@ -25,7 +24,7 @@ type AssistantProviderProps = PropsWithChildren<{
 export const AssistantProvider = ({ account, place, desk, children }: AssistantProviderProps) => {
   const [assistant] = useState(() => new AssistantPlace())
   useEffect(() => {
-    if (assistantOrigin === null || account === null || !place || !desk) return
+    if (!assistant.isAvailable || account === null || !place || !desk) return
     return assistant.follow({ account, place, desk })
   }, [assistant, account, place, desk])
   return <AssistantContext value={assistant}>{children}</AssistantContext>

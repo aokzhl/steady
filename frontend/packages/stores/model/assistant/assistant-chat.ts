@@ -122,6 +122,8 @@ export class AssistantChat {
   private seen: Seen | null | undefined
   /** The same if this device has asked for it, not another one or an earlier run. */
   private askedHere: string | null = null
+  /** The id of the last reply this device knows of. */
+  private lastReply: string | null = null
   /** The reply that is written now. */
   private feed: ReplyFeed | null = null
   /** How the replies that are not whole ended, by the messages they answer. */
@@ -318,6 +320,26 @@ export class AssistantChat {
     await this.read(unsent ? messageOf(unsent) : undefined)
   }
 
+  /**
+   * Shows what another device has added to the open chat, or that it has deleted it. Quietly: while anything goes on
+   * here, without a connection and when there is nothing new the chat stays as it is.
+   */
+  readonly catchUp = async () => {
+    const { id } = this
+    const { messages } = this.messages
+    const isIdle = () =>
+      !this.isEnded &&
+      this.reading === 'read' &&
+      !this.isReplying &&
+      !this.isSettling &&
+      this.unsent === null &&
+      this.messages.messages === messages
+    if (id === null || !isIdle()) return
+    const answer = await this.props.api.readChat(id)
+    if (answer.kind !== 'read' || !isIdle() || answer.chat?.lastReply.id === this.lastReply) return
+    this.show(answer.chat)
+  }
+
   readonly type = (draft: string) => {
     this.draft = draft
   }
@@ -500,6 +522,7 @@ export class AssistantChat {
         for (const { proposal, version } of told.splice(0)) void proposal.wasHeard(version)
       },
     })
+    this.lastReply = reply
     runInAction(() => (this.feed = feed))
   }
 
@@ -608,6 +631,7 @@ export class AssistantChat {
       return this.props.remember(null)
     }
     const { id, status } = chat.lastReply
+    this.lastReply = id
     const answered = lastAsked(messages)
     if (answered && (status === 'stopped' || status === 'interrupted'))
       this.endings.set(answered.id, status)

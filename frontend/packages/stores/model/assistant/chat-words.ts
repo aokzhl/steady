@@ -1,4 +1,5 @@
 import type { TaskListItem } from '@steady/task-sync'
+import { counted } from '@steady/task-sync/counted'
 import { pathLabel } from '@steady/task-sync/subtask'
 import type { Seen } from './assistant-api.ts'
 import type { AssistantChat, Blocked } from './assistant-chat.ts'
@@ -28,6 +29,21 @@ export function blockedReason({ blocked, limit }: Pick<AssistantChat, 'blocked' 
   if (blocked === null) return null
   return blocked === 'limit' ? limitReason(limit!, new Date()) : reasons[blocked]
 }
+
+/** Why a chat that is only read does not open; null when it does. */
+export function unopenedReason({ blocked, turns }: Pick<AssistantChat, 'blocked' | 'turns'>) {
+  if (blocked === null || turns.length > 0) return null
+  return blocked === 'signIn'
+    ? 'Сессия завершилась. Войдите снова, чтобы открыть чат.'
+    : 'Чат откроется, когда появится связь с Ассистентом.'
+}
+
+const vanishing = counted('чат исчезнет', 'чата исчезнут', 'чатов исчезнут')
+const staying = counted('чат останется', 'чата останутся', 'чатов останутся')
+
+/** What becomes of the past chats when the Assistant is turned off. */
+export const chatsOutcome = (count: number, isDeleted: boolean) =>
+  isDeleted ? `${vanishing(count)}, вернуть их нельзя` : `${staying(count)} в аккаунте`
 
 /** What the Assistant sees of the screen. */
 export const seenWords = ({ kind, name }: Seen) =>

@@ -14,6 +14,7 @@ export function IconButton({
   onPress,
   subtle = false,
   filled = false,
+  isOn,
   iconSize = subtle ? dimensions['icon-small'] - 2 : dimensions['icon-control'],
   disabled = false,
   testID,
@@ -26,6 +27,8 @@ export function IconButton({
   subtle?: boolean
   /** On a quiet surface, as the buttons beside it are drawn. */
   filled?: boolean
+  /** Whether what it shows is open, for a button that also closes it. */
+  isOn?: boolean
   iconSize?: number
   disabled?: boolean
   testID?: string
@@ -39,7 +42,7 @@ export function IconButton({
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, ...(isOn === undefined ? {} : { selected: isOn }) }}
       disabled={disabled}
       testID={testID}
       onPress={onPress}
@@ -50,11 +53,20 @@ export function IconButton({
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: 12,
-        backgroundColor: pressed ? colors.accent : filled ? colors.secondary : 'transparent',
+        backgroundColor: pressed
+          ? colors.accent
+          : isOn
+            ? colors.active
+            : filled
+              ? colors.secondary
+              : 'transparent',
         opacity: disabled ? 0.5 : 1,
       })}
     >
-      <Icon size={iconSize} color={subtle ? colors['muted-foreground'] : colors.foreground} />
+      <Icon
+        size={iconSize}
+        color={subtle && !isOn ? colors['muted-foreground'] : colors.foreground}
+      />
     </Press>
   )
 }

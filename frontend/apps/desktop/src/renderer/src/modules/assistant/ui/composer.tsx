@@ -5,6 +5,7 @@ import {
   blockedReason,
   longestMessage,
   seenWords,
+  unopenedReason,
   type AssistantChat,
 } from '@steady/stores/assistant'
 import { Button } from '@/shared/ui/button'
@@ -96,18 +97,12 @@ type ReadOnlyBarProps = { chat: AssistantChat; onTurnOn: () => void; onSignIn: (
 /** In place of the field while a chat is read without the consent, and over it why the chat does not open. */
 export const ReadOnlyBar = observer(function ReadOnlyBar(props: ReadOnlyBarProps) {
   const { chat, onTurnOn, onSignIn } = props
-  const { blocked, turns } = chat
+  const { blocked } = chat
+  const reason = unopenedReason(chat)
   return (
     <div className="assistant-composer">
-      {blocked && turns.length === 0 && (
-        <Reason
-          isOffline={blocked === 'offline'}
-          text={
-            blocked === 'signIn'
-              ? 'Сессия завершилась. Войдите снова, чтобы открыть чат.'
-              : 'Чат откроется, когда появится связь с Ассистентом.'
-          }
-        >
+      {reason && (
+        <Reason isOffline={blocked === 'offline'} text={reason}>
           {blocked === 'signIn' && <SignIn onSignIn={onSignIn} />}
         </Reason>
       )}
