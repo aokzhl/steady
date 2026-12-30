@@ -3,13 +3,10 @@ import type { ReferredTask } from '@steady/task-sync'
 import { pathLabel } from '@steady/task-sync/subtask'
 import { taskRowMeta } from '@steady/task-sync/task-row'
 import { observer } from 'mobx-react-lite'
-import { Text } from 'react-native'
 import { ProjectDot } from '@/modules/projects'
 import { useSpace } from '@/modules/space'
-import { useColors } from '@/shared/ui/theme'
 import { useReferred } from '../../model/use-referred'
 import { Card, CardTitle } from '../card'
-import { said } from '../chat-text'
 import { NoTask, TaskLink } from './task-link'
 
 type ShownTasksProps = {
@@ -36,7 +33,6 @@ export const ShownTasks = ({ shown, watchTasks }: ShownTasksProps) => {
 }
 
 const TaskRow = observer(function TaskRow({ task }: { task: ReferredTask['item'] }) {
-  const colors = useColors()
   const { today } = useSpace()
   const { scheduledOn: day, plannedTime: minutes, completed, completedAt, series } = task
   const { schedule } = taskRowMeta({ day, minutes, today, completed, completedAt, series })
@@ -47,9 +43,10 @@ const TaskRow = observer(function TaskRow({ task }: { task: ReferredTask['item']
       occurrence={task.id}
       label={`${title}, ${meta}`}
       mark={<ProjectDot color={task.project?.color ?? null} inbox={!task.project} />}
+      isBold
       meta={meta}
     >
-      <Text style={{ ...said, color: colors.foreground, fontWeight: '500' }}>{title}</Text>
+      {title}
     </TaskLink>
   )
 })

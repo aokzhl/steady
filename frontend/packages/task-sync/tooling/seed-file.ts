@@ -17,13 +17,23 @@ export function dayIn(days = 0) {
   return day.toLocaleDateString('sv')
 }
 
-/** The clock, which never gives one moment twice: tasks, projects and labels go by when they were created. */
+/**
+ * The clock, which never gives one moment twice: tasks, projects and labels go by when they were created. `goTo`
+ * moves it, for what has taken its time.
+ */
 function createClock() {
   let last = 0
-  return () => new Date((last = Math.max(Date.now(), last + 1)))
+  let moved = 0
+  return {
+    now: () => new Date((last = Math.max(Date.now() + moved, last + 1))),
+    goTo(moment: Date) {
+      moved = moment.getTime() - Date.now()
+      last = 0
+    },
+  }
 }
 
-type Fill = (tasks: TaskSpace) => Promise<void>
+type Fill = (tasks: TaskSpace, clock: Pick<ReturnType<typeof createClock>, 'goTo'>) => Promise<void>
 
 /**
  * Writes `tasks.sqlite` into the directory of the first argument, with the tasks `fill` adds, for a check that
@@ -32,7 +42,7 @@ type Fill = (tasks: TaskSpace) => Promise<void>
  */
 async function writeFile(
   schema: typeof guestTaskSchema | typeof taskSchema,
-  open: (database: PowerSyncDatabase) => TaskSpace,
+  open: (database: PowerSyncDatabase, now: () => Date) => TaskSpace,
   fill: Fill,
 ) {
   const dir = process.argv[2]
@@ -45,9 +55,10 @@ async function writeFile(
       implementation: { type: 'node:sqlite' },
     },
   })
-  const tasks = open(database)
+  const clock = createClock()
+  const tasks = open(database, clock.now)
   try {
-    await fill(tasks)
+    await fill(tasks, clock)
   } finally {
     await tasks.close()
   }
@@ -61,7 +72,7 @@ async function writeFile(
 export const writeGuestFile = (fill: Fill) =>
   writeFile(
     guestTaskSchema,
-    (database) => openGuestTasks({ database, newId: randomUUID, now: createClock() }),
+    (database, now) => openGuestTasks({ database, newId: randomUUID, now }),
     fill,
   )
 
@@ -69,9 +80,9 @@ export const writeGuestFile = (fill: Fill) =>
 export const writeAccountFile = (owner: string, fill: Fill) =>
   writeFile(
     taskSchema,
-    (database) =>
+    (database, now) =>
       openAccountTasks({
-        ...{ database, owner, newId: randomUUID, now: createClock() },
+        ...{ database, owner, newId: randomUUID, now },
         endpoint: 'https://steady.test/sync',
         issueSyncToken: async () => null,
         authorized: async () => null,

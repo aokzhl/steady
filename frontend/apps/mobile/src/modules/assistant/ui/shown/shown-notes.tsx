@@ -7,7 +7,6 @@ import { Text, View } from 'react-native'
 import { useColors } from '@/shared/ui/theme'
 import { useReferred } from '../../model/use-referred'
 import { Card } from '../card'
-import { said } from '../chat-text'
 import { NoTask, TaskLink } from './task-link'
 
 type ShownNotesProps = {
@@ -56,11 +55,9 @@ const NoteRow = ({ item, note, words }: ReferredTask & { words: string | null })
       mark={<FileText size={15} color={colors['muted-foreground']} />}
       meta={meta}
     >
-      <Text style={{ ...said, color: colors.foreground }}>
-        {before}
-        {found !== '' && <Text style={{ backgroundColor: colors['note-highlight'] }}>{found}</Text>}
-        {after}
-      </Text>
+      {before}
+      {found !== '' && <Text style={{ backgroundColor: colors['note-highlight'] }}>{found}</Text>}
+      {after}
     </TaskLink>
   )
 }

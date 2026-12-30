@@ -1,0 +1,181 @@
+appId: app.steady.mobile
+# The answers of the Assistant from the tasks of the account on both platforms: the icon of the details, what it sees
+# of the screen and what is hidden from it, the cards of tasks, of a note and of a report, a question with choices,
+# and a screen it opens. A task opens over the chat, which stays where it was.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+# From the details the chat sees their task.
+- tapOn: Записать идеи для следующей недели, Сегодня.*
+- takeScreenshot: assistant-details
+- tapOn:
+    id: task-assistant
+- extendedWaitUntil:
+    visible: 'Вижу: задача «Записать идеи для следующей недели»'
+    timeout: 15000
+- takeScreenshot: assistant-details-chat
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["stopped", "stopped"]'
+- tapOn:
+    id: assistant-message
+- inputText: Расскажи подробно
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Начну с начала.*
+    timeout: 10000
+- tapOn:
+    id: stop-reply
+- assertVisible: Остановлено
+# What is hidden goes no more, also with another try of the same message.
+- tapOn:
+    id: hide-seen
+- assertNotVisible: 'Вижу:.*'
+- tapOn:
+    id: retry-reply
+- extendedWaitUntil:
+    visible: Начну с начала.*
+    timeout: 10000
+- tapOn:
+    id: stop-reply
+- assertVisible: Остановлено
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- assertTrue: ${output.assistant[0].context.seen.name === 'Записать идеи для следующей недели'}
+- assertTrue: ${output.assistant.length === 2 && !output.assistant[1].context.seen}
+# The note the model finds later is the one of this task.
+- evalScript: ${output.ideas = JSON.stringify([output.assistant[0].context.seen.id])}
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${output.ideas}
+- tapOn:
+    id: close-assistant
+- assertVisible:
+    id: details-title
+- tapOn: Назад
+
+- tapOn:
+    id: nav-assistant
+- assertVisible: 'Вижу: Сегодня'
+- tapOn:
+    id: new-chat
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["search", "found", "notes", "report", "reported", "choice", "chosen", "screen"]'
+- tapOn: Что я не успел на этой неделе?
+- extendedWaitUntil:
+    visible: С начала недели.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Разобрать ответы анкеты, .*
+- assertVisible: Посмотреть лекцию, .*
+- takeScreenshot: assistant-tasks-found
+# A task opens over the chat, and «Назад» or the system back leads to its row, which is as it is now.
+- tapOn: Отправить прототип команде, .*
+- assertVisible:
+    id: details-title
+    text: Отправить прототип команде
+- takeScreenshot: assistant-task-over-chat
+- tapOn:
+    id: complete-task
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Назад
+- assertVisible: Отправить прототип команде, Выполнено.*
+- tapOn: Посмотреть лекцию, .*
+- tapOn:
+    id: delete-task
+- assertVisible: Посмотреть лекцию, Удалена
+
+- tapOn:
+    id: assistant-message
+- inputText: Где я писал про страховку машины?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Про страховку есть одна заметка.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: 'Проверить полис ОСАГО: заканчивается 12 декабря., Заметка задачи «Записать идеи для следующей недели»'
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- takeScreenshot: assistant-notes
+- tapOn: Проверить полис ОСАГО.*
+- assertVisible:
+    id: details-title
+    text: Записать идеи для следующей недели
+- tapOn: Назад
+
+- tapOn:
+    id: assistant-message
+- inputText: На что ушло время фокуса за неделю?
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Подготовить первый экран лендинга, 1 ч 15 мин
+    timeout: 10000
+- assertVisible: 2 ч 20 мин
+- assertVisible: Разобрать ответы анкеты, 15 мин
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- takeScreenshot: assistant-report
+
+- tapOn:
+    id: assistant-message
+- inputText: Запиши созвон с Аней
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: На какой день записать созвон с Аней\?
+    timeout: 10000
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- takeScreenshot: assistant-choices
+- tapOn: Завтра
+- extendedWaitUntil:
+    visible: Проверьте задачу.*
+    timeout: 10000
+- assertNotVisible: В понедельник
+
+# The screen comes in the place of the chat, and the chat sees it.
+- tapOn:
+    id: assistant-message
+- inputText: Открой отчёт
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    notVisible:
+      id: assistant-message
+    timeout: 10000
+- assertVisible: Активное время.*
+- takeScreenshot: assistant-opened-report
+- tapOn:
+    id: nav-assistant
+- assertVisible: 'Вижу: Отчёт'
+- assertVisible: Открываю «Отчёт».

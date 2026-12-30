@@ -37,7 +37,7 @@ export const SeenContext = observer(function SeenContext({
         testID="assistant-seen"
         numberOfLines={1}
         maxFontSizeMultiplier={largestLetters}
-        style={{ flexShrink: 1, color: colors['muted-foreground'], fontSize: 12, lineHeight: 17 }}
+        style={{ flexShrink: 1, color: colors['muted-foreground'], fontSize: 11.5, lineHeight: 17 }}
       >
         {seenWords(shown)}
       </Text>
