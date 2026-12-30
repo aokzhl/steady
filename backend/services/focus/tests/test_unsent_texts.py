@@ -272,6 +272,31 @@ def test_without_the_address_focus_works_and_keeps_rows_only_for_known_indexes(
         until(lambda: set(assistant.texts(owner)) == {"Позже"})
 
 
+@pytest.mark.parametrize(
+    ("url", "secret"),
+    [
+        ("http://:8001", SECRET),  # Railway knows no service of that name.
+        ("assistant:8001", SECRET),
+        ("http://127.0.0.1:1", SECRET),
+        (None, "пароль\nX-Other: 1"),
+        (None, "the secret of another"),
+    ],
+)
+def test_wrong_settings_of_the_assistant_hold_up_nothing(
+    database_url, key_endpoint, assistant, account, monkeypatch, caplog, url, secret
+):
+    owner, access = account
+    monkeypatch.setattr(assistant, "is_away", True)
+    if url:
+        monkeypatch.setenv("FOCUS_ASSISTANT_URL", url)
+    monkeypatch.setenv("FOCUS_ASSISTANT_SECRET", secret)
+    with TestClient(create_app(database_url)) as client:
+        until(lambda: "Texts are not sent" in caplog.text)
+        assert client.get("/health/ready").status_code == 200
+        sent_all(client, access, put("tasks", str(uuid4()), title="Задача"))
+    assert secret not in caplog.text
+
+
 def test_a_long_history_goes_in_several_requests(
     focus, assistant, account, monkeypatch
 ):

@@ -65,7 +65,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Адреса серверов
 
-Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Без адреса Ассистента (в production его пока нет, #343; пустая переменная убирает и известный) приложение работает как прежде, а кнопки и ⌘J нет.
+Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Пустой `STEADY_ASSISTANT_ORIGIN` убирает Ассистента: приложение работает как прежде, а кнопки и ⌘J нет. Как Ассистент работает в production – в [отдельном документе](assistant-production.md).
 
 ## Подпись Steady.app
 
@@ -79,7 +79,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Готовая мобильная сборка
 
-Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN`, `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` и `EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN` (пустая оставляет приложение без Ассистента): устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
+Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Адреса Ассистента в production у телефона пока нет: его подключает #368. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN`, `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` и `EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN` (пустая оставляет приложение без Ассистента): устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
 
 ```sh
 # Собрать iOS .app для симулятора

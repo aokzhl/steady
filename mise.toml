@@ -36,6 +36,10 @@ run = "docker compose -f infra/compose.yaml down"
 description = "Открыть Steady с Ассистентом на этом Mac, с настоящей моделью, если в .env есть ключ: [reset|expenses]"
 run = "bash tooling/try-assistant.sh"
 
+[tasks."assistant:production"]
+description = "Проверить Ассистента в собранном Steady.app с production и настоящей моделью, несколько центов: [stop]"
+run = "tooling/one-at-a-time.sh node --experimental-strip-types --no-warnings frontend/apps/desktop/tooling/assistant-production.mjs"
+
 [tasks."sso:check"]
 description = "Проверить сервис sso"
 dir = "backend/services/sso"
