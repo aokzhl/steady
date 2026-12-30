@@ -1,5 +1,5 @@
-import type { ActiveSession } from '@steady/task-sync'
-import { canUndoTimer, reverseOf, timerProblem } from '@steady/task-sync/proposal'
+import type { ActiveSession, TaskLabel } from '@steady/task-sync'
+import { canUndoTimer, reverseOf, takenNames, timerProblem } from '@steady/task-sync/proposal'
 import { knowsBefore } from './card-words.ts'
 import type { CardStatus, Proposal } from './proposal.ts'
 
@@ -28,4 +28,29 @@ export function cardStanding(
   if (change.action === 'start') return { ...standing, busy: session }
   const problem = timerProblem(change, session)
   return problem === null ? standing : { ...standing, status: 'stale', staleness: problem }
+}
+
+/**
+ * For each change of projects and labels in the card the one of `labels` that has its name already, null for none:
+ * until it is another name, or the change is left out, nothing is applied.
+ */
+export function takenInCard(
+  { entries }: Pick<Proposal, 'entries'>,
+  labels: readonly Pick<TaskLabel, 'id' | 'name'>[],
+): readonly (string | null)[] {
+  const changes = entries.map(({ entry: { id, action }, name, isChosen, isOffered }) => ({
+    ...{ id, action, name, isChosen: isChosen && isOffered },
+  }))
+  return takenNames(changes, labels).map((taken, index) =>
+    changes[index]!.isChosen ? taken : null,
+  )
+}
+
+/** The changes of projects and labels that a card has as it stands: all of them until it is decided. */
+export function shownEntries({ entries }: Pick<Proposal, 'entries'>, status: CardStatus) {
+  if (status === 'pending') return entries
+  const chosen = entries.filter(({ isChosen }) => isChosen)
+  if (status === 'applied') return chosen.filter(({ isOffered }) => isOffered)
+  // With nothing chosen a declined card still tells what was proposed.
+  return chosen.length > 0 ? chosen : entries
 }

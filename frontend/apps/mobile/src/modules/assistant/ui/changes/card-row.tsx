@@ -2,6 +2,7 @@ import { projectLabel } from '@steady/task-sync/project'
 import { repeatWords } from '@steady/task-sync/proposal'
 import type { Repeat } from '@steady/task-sync'
 import ArrowRight from 'lucide-react-native/icons/arrow-right'
+import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import { observer } from 'mobx-react-lite'
 import { useState, type PropsWithChildren, type ReactNode } from 'react'
 import { Platform, Text, useWindowDimensions, View } from 'react-native'
@@ -22,8 +23,8 @@ import { said, told } from '../chat-text'
 /** The room between the checkbox and the title. */
 const besideCheckbox = 10
 /** The title is as high as the checkbox beside it, and what is under it stands closer than that. */
-const titleRoom = (controlHeight - said.lineHeight) / 2
-const titleStyle = { ...said, fontWeight: '500' as const }
+export const titleRoom = (controlHeight - said.lineHeight) / 2
+export const titleStyle = { ...said, fontWeight: '500' as const }
 
 type CardRowProps = PropsWithChildren<{
   /** What the user chooses it by; null for a row that is only read. */
@@ -168,7 +169,8 @@ export const RowValue = ({ goes = false, children }: { goes?: boolean; children:
   )
 }
 
-const Becomes = () => <ArrowRight size={13} color={useColors()['muted-foreground']} />
+/** The arrow of «было → стало». */
+export const Becomes = () => <ArrowRight size={13} color={useColors()['muted-foreground']} />
 
 /** «Было → стало» of a value, in a `RowMeta`. */
 export const Turned = ({ was, now }: { was: string; now: ReactNode }) => (
@@ -204,7 +206,8 @@ export const TurnedTitle = ({ path, was, now }: TurnedTitleProps) => {
   )
 }
 
-const Marked = ({ children }: PropsWithChildren) => (
+/** A value with the mark it is told by. */
+export const Marked = ({ children }: PropsWithChildren) => (
   <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
     {children}
   </View>
@@ -253,3 +256,16 @@ export const RowSubtasks = ({ titles }: { titles: readonly string[] }) =>
       ))}
     </View>
   )
+
+/** Why nothing can be done with a row, or not until it is corrected. */
+export const RowProblem = ({ children }: { children: string }) => {
+  const colors = useColors()
+  return (
+    <View style={{ flexDirection: 'row', gap: 5, marginTop: 3 }}>
+      <CircleAlert size={12} color={colors['priority-medium']} style={{ marginTop: 3 }} />
+      <Text style={{ flex: 1, color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
+        {children}
+      </Text>
+    </View>
+  )
+}

@@ -1,11 +1,8 @@
 import type { CardStatus, Proposal, ProposedTaskItem } from '@steady/stores/assistant'
 import { pathLabel } from '@steady/task-sync/subtask'
-import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import { observer } from 'mobx-react-lite'
 import type { PropsWithChildren } from 'react'
-import { Text, View } from 'react-native'
-import { useColors } from '@/shared/ui/theme'
-import { CardRow, RowTitle, TurnedTitle } from './card-row'
+import { CardRow, RowProblem, RowTitle, TurnedTitle } from './card-row'
 
 // The rows of the cards that are of tasks which are there already.
 
@@ -51,16 +48,3 @@ export const TaskRow = observer(function TaskRow({
     </CardRow>
   )
 })
-
-/** Why nothing can be done with a task. */
-const RowProblem = ({ children }: { children: string }) => {
-  const colors = useColors()
-  return (
-    <View style={{ flexDirection: 'row', gap: 5, marginTop: 3 }}>
-      <CircleAlert size={12} color={colors['priority-medium']} style={{ marginTop: 3 }} />
-      <Text style={{ flex: 1, color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
-        {children}
-      </Text>
-    </View>
-  )
-}

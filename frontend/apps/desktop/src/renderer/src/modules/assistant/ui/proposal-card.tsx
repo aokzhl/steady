@@ -10,13 +10,14 @@ import {
   cardStanding,
   isDangerous,
   notesWarning,
+  takenInCard,
   type CardStanding,
   type Proposal,
 } from '@steady/stores/assistant'
-import { useSpace } from '@/modules/space'
+import { useLabels, useSpace } from '@/modules/space'
 import { Button } from '@/shared/ui/button'
 import { useAssistant } from '../model/assistant-context'
-import { ProposedCatalogRows, useTakenNames } from './proposed-catalog'
+import { ProposedCatalogRows } from './proposed-catalog'
 import { ProposedSubtasks, ProposedTaskRows } from './proposed-edits'
 import { RepeatBody } from './proposed-repeat'
 import { ProposedTasks } from './proposed-tasks'
@@ -60,10 +61,10 @@ export const ProposalCard = observer(function ProposalCard({
   const size = cardSize(proposal)
   const locked = cardProblem(change)
   const aside = cardAside(change)
-  const taken = useTakenNames(proposal)
+  const taken = takenInCard(proposal, useLabels().offered)
   const isDeletion = change.kind === 'delete'
   const deletes = isDangerous(change)
-  const isTaken = proposal.entries.some(({ isChosen }, index) => isChosen && taken[index] !== null)
+  const isTaken = taken.some((name) => name !== null)
   const card = useRef<HTMLElement>(null)
   const isPressed = useRef(false)
   /** The pressed button goes away with the decision, and the focus would go with it. */

@@ -8,11 +8,13 @@ const dayAfter = (day, count) =>
   new Date(Date.parse(day + 'T00:00:00Z') + count * 86_400_000).toISOString().slice(0, 10)
 
 /** What stands in the recordings for the days, the project and the label the client has told of, and for its tasks. */
-function namesOf({ today, projects, labels }, { task, found }) {
+function namesOf({ today, projects, labels, seen }, { task, found }) {
+  // Unless the check has named one, it is the task the chat was opened from.
+  const meant = task ?? (seen?.kind === 'task' ? seen.id : null)
   const weekDay = new Date(today + 'T00:00:00Z').getUTCDay()
   const next = (day) => dayAfter(today, ((day - weekDay + 6) % 7) + 1)
   return {
-    ...(task && { '{task}': task }),
+    ...(meant && { '{task}': meant }),
     '["{found}"]': JSON.stringify(found),
     ...{
       '{today}': today,

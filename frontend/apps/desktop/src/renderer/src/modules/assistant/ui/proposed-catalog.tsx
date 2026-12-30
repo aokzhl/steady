@@ -3,6 +3,7 @@ import { CircleAlert, Hash } from 'lucide-react'
 import { observer } from 'mobx-react-lite'
 import {
   catalogNames,
+  shownEntries,
   type CardStatus,
   type Proposal,
   type ProposedEntry,
@@ -15,32 +16,19 @@ import {
   givesName,
   isNewEntity,
   isOfLabel,
-  takenNames,
   takenProblem,
 } from '@steady/task-sync/proposal'
 import { ProjectDot } from '@/modules/projects'
-import { useLabels } from '@/modules/space'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { Choice } from './proposed-tasks'
 import { Turned } from './turned'
 
-/** For each change of the card the label that has its name already: until it is another one, nothing is applied. */
-export function useTakenNames({ entries }: Proposal): readonly (string | null)[] {
-  const labels = useLabels().offered
-  return takenNames(
-    entries.map(({ entry: { id, action }, name, isChosen, isOffered }) => ({
-      ...{ id, action, name, isChosen: isChosen && isOffered },
-    })),
-    labels,
-  )
-}
-
 type ProposedCatalogProps = {
   proposal: Proposal
   /** How the card shows it. */
   status: CardStatus
-  /** See `useTakenNames`. */
+  /** See `takenInCard`. */
   taken: readonly (string | null)[]
 }
 
@@ -52,22 +40,17 @@ export const ProposedCatalogRows = observer(function ProposedCatalogRows({
 }: ProposedCatalogProps) {
   const { entries, notes } = proposal
   const isOpen = status === 'pending'
-  const isAnyChosen = entries.some(({ isChosen }) => isChosen)
-  return entries.map(
-    (item, index) =>
-      // With nothing chosen a declined card still tells what was proposed.
-      (isOpen || item.isChosen || !isAnyChosen) && (
-        <EntryRow
-          key={item.entry.index}
-          item={item}
-          isOpen={isOpen}
-          isLeft={status !== 'applied'}
-          isAlone={entries.length === 1}
-          isAsked={notes.length > 0}
-          taken={isOpen ? taken[index]! : null}
-        />
-      ),
-  )
+  return shownEntries(proposal, status).map((item) => (
+    <EntryRow
+      key={item.entry.index}
+      item={item}
+      isOpen={isOpen}
+      isLeft={status !== 'applied'}
+      isAlone={entries.length === 1}
+      isAsked={notes.length > 0}
+      taken={isOpen ? taken[entries.indexOf(item)]! : null}
+    />
+  ))
 })
 
 type EntryRowProps = {
@@ -96,7 +79,7 @@ const EntryRow = observer(function EntryRow({
   const problemId = useId()
   const isLabel = isOfLabel(action)
   const isRenamed = givesName(action) && !isNewEntity(action)
-  const isTaken = taken !== null && isChosen
+  const isTaken = taken !== null
   const wrong = isTaken ? takenProblem(taken) : isLeft ? problem : null
   const written =
     isOpen && isOffered && givesName(action) ? (

@@ -34,7 +34,6 @@
 - **Чат, продолженный на другом устройстве,** догоняет `AssistantChat.catchUp`: после возвращения приложения, при открытии чата и при выходе из списка. Если новых ответов нет, на экране ничего не меняется. Mac его не вызывает.
 - **Доступ** – `ui/assistant-settings.tsx`, содержимое карточки «Ассистент» в «Настройках». «Включить…» открывает согласие поверх настроек, а когда чат закрывается, они заново спрашивают доступ и список. Без согласия на месте поля стоит `ReadOnlyBar` (`composer.tsx`).
 - **Вопрос перед необратимым** – `ui/ask-dialog.tsx`: в окне системы нет места галочке и причине отказа.
-- **Где продолжать:** карточки изменений – `catalog-card.tsx`, `repeat-card.tsx` (#367).
 
 Пакет не зависит от Electron, Node и React Native. Импорты проверяет `lint:boundaries`, глобальные имена Node – `tsconfig.json` пакета без их типов. Проверка пакета – `mise run assistant-client:check`. В его `service/` лежат `functions.ts`, `reading-functions.ts`, `editing-functions.ts` и `catalog-functions.ts`, о которых речь ниже.
 
@@ -140,7 +139,7 @@ search_notes ──> смысл + слова ──> модель ──> show_n
    - main: `decision` в `assistant-channels.ts`;
    - хранилище: что человек правит и что уходит в `apply`, – `Proposal` в `stores/model/assistant/proposal.ts`;
    - карточка: слова, общие для Mac и телефона, – в `stores/model/assistant/card-words.ts`; содержимое на Mac – рядом с `proposed-tasks.tsx`, `proposed-edits.tsx` и `proposed-tools.tsx`, на телефоне – новый файл в `ui/changes/`.
-4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку и найденные задачи (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
+4. Запишите поток для сценария: назовите его в `RECORDINGS` и выполните `mise run assistant:record`. Заглушка сценариев подставляет свои дни, проект, метку, найденные задачи и задачу, из которой открыли чат (`namesOf` в `frontend/tooling/assistant-fixture.mjs`, одной для Mac и телефона). Как управлять ею из сценария Maestro, сказано в [README](../README.md#проверка-на-симуляторе-и-эмуляторе).
 
 ## Доступ и прошлые чаты
 
