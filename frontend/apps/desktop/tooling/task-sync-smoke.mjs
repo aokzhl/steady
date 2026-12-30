@@ -81,7 +81,8 @@ const storedInFocus = (title) =>
 
 /**
  * Sends an operation to Focus with a session of A of its own, as a second device would. A function
- * makes the operation after the sign-in: the app may change the revision it names meanwhile.
+ * makes the operation after the sign-in: the app may change the revision it names meanwhile. On a slow
+ * machine it still may between the two, and then the operation is made anew, from what Focus has now.
  */
 async function sendFromAnotherDevice(operation) {
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
@@ -90,14 +91,18 @@ async function sendFromAnotherDevice(operation) {
     body: JSON.stringify({ email: accountA.email, password: env('STEADY_TEST_PASSWORD') }),
   })
   const { access_token: access } = await signIn.json()
-  const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
-    method: 'POST',
-    headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      operations: [typeof operation === 'function' ? operation() : operation],
-    }),
-  })
-  expect((await response.json()).outcomes).toMatchObject([{ status: 'applied' }])
+  const makesAnew = typeof operation === 'function'
+  let outcomes
+  for (let left = makesAnew ? 5 : 1; left > 0; left--) {
+    const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
+      body: JSON.stringify({ operations: [makesAnew ? operation() : operation] }),
+    })
+    ;({ outcomes } = await response.json())
+    if (outcomes?.[0]?.status !== 'conflict') break
+  }
+  expect(outcomes).toMatchObject([{ status: 'applied' }])
 }
 
 /** Marks or unmarks the titled task on another device. */
