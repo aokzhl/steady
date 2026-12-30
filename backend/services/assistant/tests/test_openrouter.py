@@ -46,7 +46,7 @@ def test_the_setting_names_the_model_and_only_fitting_providers_get_the_request(
     [asked] = router.asked
     assert asked["model"] == "somebody/good-model"
     assert asked["provider"] == {
-        "only": ["google-vertex", "amazon-bedrock"],
+        "only": ["deepinfra", "featherless"],
         "zdr": True,
         "data_collection": "deny",
         "require_parameters": True,

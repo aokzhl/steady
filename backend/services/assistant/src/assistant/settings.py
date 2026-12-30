@@ -99,7 +99,7 @@ def _providers(environ: Mapping[str, str], name: str, default: str) -> tuple[str
 
 def providers_from(environ: Mapping[str, str]) -> Providers:
     return Providers(
-        _providers(environ, "ASSISTANT_CHAT_PROVIDERS", "google-vertex,amazon-bedrock"),
+        _providers(environ, "ASSISTANT_CHAT_PROVIDERS", "deepinfra,featherless"),
         _providers(environ, "ASSISTANT_EMBEDDING_PROVIDERS", "cohere"),
     )
 

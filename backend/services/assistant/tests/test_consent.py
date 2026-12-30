@@ -27,17 +27,17 @@ def test_the_consent_names_what_is_sent_to_whom_and_that_nothing_changes_by_itse
     access = account.access()
     assert (access["in_beta"], access["consent_given"]) == (True, False)
     text = access["consent"]
-    assert text["recipients"] == ["OpenRouter", "Google", "Amazon", "Cohere"]
+    assert text["recipients"] == ["OpenRouter", "DeepInfra", "Featherless", "Cohere"]
     assert text["sent"] == (
         "Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс"
     )
     assert text["recipients_note"] == (
-        "OpenRouter, а через него – Google или Amazon для ответов и Cohere для поиска по заметкам. "
+        "OpenRouter, а через него – DeepInfra или Featherless для ответов и Cohere для поиска по заметкам. "
         "Используем только тех, кто не хранит данные"
     )
     assert text["summary"] == (
         "Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс "
-        "отправляются OpenRouter, Google, Amazon и Cohere"
+        "отправляются OpenRouter, DeepInfra, Featherless и Cohere"
     )
     assert text["changes"] == "Ничего без вашего нажатия"
 
@@ -120,6 +120,7 @@ def test_another_provider_in_the_settings_asks_everybody_again(
 
 
 def test_a_provider_of_both_models_is_named_once(serve, router, monkeypatch):
+    monkeypatch.setenv("ASSISTANT_CHAT_PROVIDERS", "google-vertex,amazon-bedrock")
     monkeypatch.setenv("ASSISTANT_EMBEDDING_PROVIDERS", "google-vertex")
     text = serve().account(consents=False).access()["consent"]
     assert text["recipients"] == ["OpenRouter", "Google", "Amazon"]

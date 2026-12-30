@@ -8,9 +8,8 @@ set -euo pipefail
 # STEADY_TRY_NAME gives another set of all of this beside the first one, with a STEADY_TRY_PORT of its own.
 email=try@steady.test
 password=steady-try
-# The temporary model, until #342 chooses one: calls functions by a schema, writes good Russian, costs little
-# and has providers that keep no data.
-model=anthropic/claude-haiku-5.5
+# Chosen by the comparison in docs/assistant.md. Another one needs its providers beside it: README, «Модель и лимиты».
+model=tencent/hy4.1-flash
 
 cd "$(dirname "$0")/.."
 name=${STEADY_TRY_NAME:-}

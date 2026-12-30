@@ -2,17 +2,17 @@
   "in_beta": true,
   "consent_given": false,
   "consent": {
-    "version": "280cf720a56a4abb",
+    "version": "9008c9ae0263a9fb",
     "recipients": [
       "OpenRouter",
-      "Google",
-      "Amazon",
+      "DeepInfra",
+      "Featherless",
       "Cohere"
     ],
     "purpose": "Чтобы отвечать и готовить изменения, он отправляет данные стороннему ИИ.",
     "sent": "Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс",
-    "recipients_note": "OpenRouter, а через него – Google или Amazon для ответов и Cohere для поиска по заметкам. Используем только тех, кто не хранит данные",
+    "recipients_note": "OpenRouter, а через него – DeepInfra или Featherless для ответов и Cohere для поиска по заметкам. Используем только тех, кто не хранит данные",
     "changes": "Ничего без вашего нажатия",
-    "summary": "Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс отправляются OpenRouter, Google, Amazon и Cohere"
+    "summary": "Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс отправляются OpenRouter, DeepInfra, Featherless и Cohere"
   }
 }

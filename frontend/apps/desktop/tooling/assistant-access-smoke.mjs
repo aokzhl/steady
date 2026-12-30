@@ -105,7 +105,7 @@ async function verifyConsent() {
     'Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс',
   )
   await expect(consent()).toContainText(
-    'OpenRouter, а через него – Google или Amazon для ответов и Cohere для поиска по заметкам',
+    'OpenRouter, а через него – DeepInfra или Featherless для ответов и Cohere для поиска по заметкам',
   )
   await expect(consent()).toContainText('Ничего без вашего нажатия')
   await expect(field()).toHaveCount(0)
@@ -168,7 +168,7 @@ async function verifyTurningOff() {
   await openSettings('Аккаунт')
   await expect(section()).toContainText('Включён')
   await expect(section()).toContainText(
-    'метки, результаты фокуса, дата, время и часовой пояс отправляются OpenRouter, Google, Amazon и Cohere',
+    'метки, результаты фокуса, дата, время и часовой пояс отправляются OpenRouter, DeepInfra, Featherless и Cohere',
   )
   const turnOff = section().getByRole('button', { name: 'Отключить…' })
   await turnOff.click()
