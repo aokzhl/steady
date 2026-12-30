@@ -1,0 +1,87 @@
+appId: app.steady.mobile
+# The repeat of a task by a card of the Assistant on both platforms: another rule and the end of a series, each taken
+# back, and a one-off task that begins to repeat. The chat is opened from the details, so the service hears of the task.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn: Прогулка перед работой, Сегодня.*
+- tapOn:
+    id: task-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Прогулки теперь только по вторникам и четвергам
+      ANSWERS: '["repeat", "decided"]'
+- assertVisible: 'Повтор: Каждый день, станет По вторникам и четвергам'
+- assertVisible: 'С какого дня: Сегодня, .*'
+- assertVisible: 'Прошлые дни, отметки, пропуски и переносы не изменятся'
+- takeScreenshot: assistant-repeat
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Изменено'
+- runFlow: parts/assistant-goes-on.yaml
+- takeScreenshot: assistant-repeat-applied
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.told = output.assistant[output.assistant.length - 1].tool_results[0].output}
+- assertTrue: ${output.told.repeated.title === 'Прогулка перед работой' && output.told.repeated.repeat.days.join() === '2,4'}
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Изменить'
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: С понедельника больше не гуляю
+      ANSWERS: '["repeat-end", "decided"]'
+- assertVisible: 'Повтор: Каждый день, станет Не повторяется'
+- assertVisible: 'С какого дня: Понедельник, .*'
+- assertVisible: 'Последний раз: Воскресенье, .*'
+- takeScreenshot: assistant-repeat-end
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Закончено'
+- runFlow: parts/assistant-goes-on.yaml
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.told = output.assistant[output.assistant.length - 1].tool_results[0].output}
+- assertTrue: ${output.told.repeated.repeat === null}
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Закончить'
+- tapOn:
+    id: close-assistant
+- tapOn: Назад
+- assertVisible: Прогулка перед работой, Сегодня, Каждый день
+
+- tapOn: Составить список покупок, Сегодня.*
+- tapOn:
+    id: task-assistant
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Список покупок составляю каждое воскресенье
+      ANSWERS: '["repeat-new", "decided"]'
+- assertVisible: 'Повтор: Не повторяется, станет По воскресеньям'
+- assertNotVisible: Прошлые дни.*
+- takeScreenshot: assistant-repeat-new
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Изменено'
+- runFlow: parts/assistant-goes-on.yaml
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Изменить'
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Изменено'
+- tapOn:
+    id: close-assistant
