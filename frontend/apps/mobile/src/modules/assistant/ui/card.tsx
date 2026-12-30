@@ -1,7 +1,7 @@
 import type { PropsWithChildren, ReactNode } from 'react'
-import { Text, View, type ViewProps } from 'react-native'
+import { Text, useWindowDimensions, View, type ViewProps } from 'react-native'
 import { spacing, useColors } from '@/shared/ui/theme'
-import { largestHeading, said, told } from './chat-text'
+import { largeLetters, largestHeading, said, told } from './chat-text'
 
 // The surface of every card in the chat, of a change as well as of an answer.
 
@@ -35,10 +35,13 @@ type CardTitleProps = PropsWithChildren<{
 
 export const CardTitle = ({ icon, size = null, children }: CardTitleProps) => {
   const colors = useColors()
+  const isLarge = useWindowDimensions().fontScale > largeLetters
   return (
     <View
       style={{
         flexDirection: 'row',
+        // Beside a long size large letters would break the title inside the word.
+        flexWrap: isLarge ? 'wrap' : 'nowrap',
         alignItems: 'center',
         gap: 7,
         paddingTop: 10,

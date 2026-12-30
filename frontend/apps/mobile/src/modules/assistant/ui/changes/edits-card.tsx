@@ -15,7 +15,7 @@ import { parsePlannedTime } from '@steady/task-sync/task-row'
 import { observer } from 'mobx-react-lite'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useLabels, useProjects, useSpace } from '@/modules/space'
-import { useColors } from '@/shared/ui/theme'
+import { largestValue, useColors } from '@/shared/ui/theme'
 import { largeLetters, told } from '../chat-text'
 import { RowMeta, RowProject, RowRepeat, RowValue, Turned } from './card-row'
 import { ChangeCard, type ProposalCardProps } from './change-card'
@@ -134,7 +134,14 @@ const ChangedValue = ({ label, before, after }: ReturnType<typeof editRows>[numb
   const colors = useColors()
   const { fontScale } = useWindowDimensions()
   const isLong = before !== null && (before.length > longValue || before.includes('\n'))
-  const now = <Text style={{ ...told, flexShrink: 1, color: colors.foreground }}>{after}</Text>
+  const now = (
+    <Text
+      maxFontSizeMultiplier={largestValue}
+      style={{ ...told, flexShrink: 1, color: colors.foreground }}
+    >
+      {after}
+    </Text>
+  )
   return (
     <View
       style={{
@@ -143,13 +150,21 @@ const ChangedValue = ({ label, before, after }: ReturnType<typeof editRows>[numb
         paddingTop: 3,
       }}
     >
-      <Text style={{ ...told, minWidth: 74, color: colors['muted-foreground'] }}>{label}</Text>
+      <Text
+        maxFontSizeMultiplier={largestValue}
+        style={{ ...told, minWidth: 74, color: colors['muted-foreground'] }}
+      >
+        {label}
+      </Text>
       {before === null ? (
         now
       ) : isLong ? (
         <>
           {/* All of a note that goes can be read. */}
-          <ScrollView nestedScrollEnabled style={{ maxHeight: 9 * told.lineHeight * fontScale }}>
+          <ScrollView
+            nestedScrollEnabled
+            style={{ maxHeight: 9 * told.lineHeight * Math.min(fontScale, largestValue) }}
+          >
             <RowValue goes>{before}</RowValue>
           </ScrollView>
           {now}
