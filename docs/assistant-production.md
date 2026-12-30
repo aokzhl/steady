@@ -1,0 +1,76 @@
+# Ассистент в production
+
+Как Ассистент устроен на Railway и как владельцу его выключить, сменить ключ или модель и пустить человека в бету. Причины решений – в [ADR-0016](adr/0016-assistant-service-and-client-actions.md), хостинг – в [ADR-0014](adr/0014-railway-with-own-postgres.md), все переменные – в [README](../README.md#модель-и-лимиты-ассистента).
+
+Команды запускаются из корня репозитория, где `railway status` называет проект `steady`. Ни одна не печатает секрет и не оставляет его в истории оболочки. `railway variable list` без `jq` печатает значения: так его не запускайте.
+
+## Что где
+
+| | |
+| --- | --- |
+| Сервис | `assistant` в [`.railway/railway.ts`](../.railway/railway.ts): Амстердам, до 512 МБ памяти. Перед выкладкой идут миграции, новая версия принимает запросы после `/health/ready` |
+| Порт 8000 | Для приложений, на него ведёт единственный публичный домен |
+| Порт 8001 | Для Focus, внутри проекта. Домена у него нет и быть не должно. Пока `ASSISTANT_INTERNAL_SECRET` не задан, его никто не слушает, и поиск по заметкам пуст |
+| База | `assistant` в общем PostgreSQL, роль `assistant`, расширение `vector` |
+| Секреты | `ASSISTANT_OPENROUTER_API_KEY` – скрытая (sealed). `ASSISTANT_DB_PASSWORD` – обычная, как пароли других ролей |
+
+Скрыта ли переменная, видно без значений:
+
+```sh
+railway variable list --service assistant --json | jq 'with_entries(select(.key | startswith("ASSISTANT"))) | map_values(. == null)'   # true – скрыта
+```
+
+## Выключить для всех
+
+**Сразу**, если что-то идёт не так. Модели больше ничего не уходит, задачи и синхронизация работают, а открытый заново чат говорит «Ассистент пока не отвечает». Чаты, согласия и список беты остаются.
+
+```sh
+railway down --service assistant --yes        # выключить
+railway redeploy --service assistant --yes    # вернуть
+```
+
+Слияние, которое меняет `backend/services/assistant` или сервис в `.railway/railway.ts`, запустит Ассистента снова.
+
+**Надолго** – убрать всех из беты, сервис при этом работает. Кнопка и ⌘J исчезают, в настройках – «Пока доступен только участникам беты». Поисковый индекс удаляется через несколько секунд, чаты остаются.
+
+```sh
+railway ssh --service assistant -- sh -c 'cd /app && PYTHONPATH=src /opt/venv/bin/python -m assistant.beta list'    # сохраните номера, чтобы вернуть людей
+railway ssh --service assistant -- sh -c 'cd /app && export PYTHONPATH=src && /opt/venv/bin/python -m assistant.beta list | cut -d" " -f1 | xargs -n1 /opt/venv/bin/python -m assistant.beta remove'
+```
+
+**Ключ утёк** – сначала выключите его на [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys), затем смените.
+
+## Бета
+
+```sh
+railway ssh --service sso -- sh -c 'cd /app && PYTHONPATH=src /opt/venv/bin/python -m sso.accounts --id somebody@example.com'    # номер аккаунта
+railway ssh --service assistant -- sh -c 'cd /app && PYTHONPATH=src /opt/venv/bin/python -m assistant.beta add 0b6f…'             # или remove
+```
+
+Действует со следующего запроса. Человек увидит кнопку, когда откроет Steady или настройки, и сначала Ассистент спросит согласие.
+
+Расходы по месяцам: `railway ssh --service assistant -- sh -c 'cd /app && PYTHONPATH=src /opt/venv/bin/python -m assistant.expenses'`.
+
+## Сменить ключ, модель, секреты
+
+**Ключ OpenRouter.** У production свой ключ, с месячным лимитом $20 (Reset: monthly) – это второй рубеж после лимита сервиса. В настройках аккаунта OpenRouter выключена запись запросов и включено «ZDR only». Скопируйте новый ключ и выполните:
+
+```sh
+pbpaste | tr -d '[:space:]' | railway variable set ASSISTANT_OPENROUTER_API_KEY --stdin --service assistant && pbcopy </dev/null
+```
+
+Перезапустится только Ассистент. Проверьте командой выше, что переменная осталась скрытой, иначе скройте её снова: сервис → Variables → ⋮ → Seal. Когда чат ответит, удалите старый ключ в OpenRouter.
+
+**Модель.** Сначала [сравните](assistant.md#проверить-модель-или-указания), затем измените `ASSISTANT_CHAT_MODEL` и `ASSISTANT_FALLBACK_MODEL` в `.railway/railway.ts` через pull request: слияние перезапустит только Ассистента. Модели другого провайдера нужны ещё `ASSISTANT_CHAT_PROVIDERS` или `ASSISTANT_FALLBACK_PROVIDERS` там же, и новый получатель данных спросит согласие у всех заново. Приложения не обновляются.
+
+Срочно то же делает `railway variable set ASSISTANT_CHAT_MODEL=… --service assistant`, но перенесите значение в `.railway/railway.ts`: файл владеет переменными, и следующее применение вернёт прежнее.
+
+**Пароль роли в базе.** Новый даёт тот же скрипт, что создаёт базу. Сразу после него перезапустите сервис: новые соединения со старым паролем не откроются.
+
+```sh
+infra/assistant/provision-production.sh && railway redeploy --service assistant --yes
+```
+
+## База с нуля
+
+PostgreSQL создаёт роли сам только на пустом томе, и Ассистента среди них нет: правка в `infra/postgres` перезапускает базу всех сервисов. Поэтому на новом томе до выкладки Ассистента запустите `infra/assistant/provision-production.sh`. Скрипт создаёт роль, базу и расширение, даёт роли новый пароль и записывает его в `ASSISTANT_DB_PASSWORD`. Без расширения миграция `0004` останавливает выкладку, остальные сервисы работают.
