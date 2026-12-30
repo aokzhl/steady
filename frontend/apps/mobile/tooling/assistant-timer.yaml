@@ -18,10 +18,10 @@ tags:
     env:
       PHRASE: Запусти секундомер
       ANSWERS: '["timer-free", "decided"]'
-      CARD: Начать
 - assertVisible: Без задачи
 - takeScreenshot: assistant-timer-free
-- doubleTapOn: Начать
+- doubleTapOn:
+    id: apply-proposal
 - assertVisible: Запущено
 - assertNotVisible: Отменить
 - runFlow: parts/assistant-goes-on.yaml
@@ -39,6 +39,8 @@ tags:
 # A session without a task is in its module: it comes in the place of the chat and of the details under it.
 - tapOn:
     id: session-indicator
+    childOf:
+      id: assistant
 - assertVisible:
     id: focus-dial
     text: Секундомер, .*
@@ -54,11 +56,11 @@ tags:
     env:
       PHRASE: Запусти помодоро на лендинг
       ANSWERS: '["timer-start", "decided"]'
-      CARD: Начать
 - assertVisible: 4 × 25 мин · отдых 5 / 15 мин
 - assertVisible: Студия
 - takeScreenshot: assistant-timer-start
-- tapOn: Начать
+- tapOn:
+    id: apply-proposal
 - tapOn:
     text: Allow|Разрешить
     optional: true
@@ -71,6 +73,8 @@ tags:
 # The pomodoro of a task opens over the chat, which stays.
 - tapOn:
     id: session-indicator
+    childOf:
+      id: assistant
 - assertVisible:
     id: focus-dial
 - takeScreenshot: assistant-timer-focus
@@ -79,9 +83,8 @@ tags:
 - assertVisible: Запущено
 
 # The system ends the app, and the session goes on.
-- killApp
-- launchApp:
-    stopApp: false
+- stopApp
+- launchApp
 - extendedWaitUntil:
     visible:
       id: nav-assistant
@@ -100,19 +103,21 @@ tags:
     env:
       PHRASE: Поставь на паузу
       ANSWERS: '["timer-pause", "decided"]'
-      CARD: Поставить на паузу
 - takeScreenshot: assistant-timer-pause
-- tapOn: Поставить на паузу
+- tapOn:
+    id: apply-proposal
 - runFlow: parts/assistant-goes-on.yaml
 - assertVisible:
     id: session-indicator
     text: .*, на паузе
-- tapOn: Отменить
+- tapOn:
+    id: undo-proposal
 - assertVisible: Поставить на паузу
 - assertVisible:
     id: session-indicator
     text: .*, идёт
-- tapOn: Поставить на паузу
+- tapOn:
+    id: apply-proposal
 - assertVisible: Отменить
 
 - runFlow:
@@ -120,9 +125,9 @@ tags:
     env:
       PHRASE: Продолжай
       ANSWERS: '["timer-resume", "decided"]'
-      CARD: Продолжить
 - takeScreenshot: assistant-timer-resume
-- tapOn: Продолжить
+- tapOn:
+    id: apply-proposal
 - assertVisible: Продолжено
 - assertVisible: Отменить
 - runFlow: parts/assistant-goes-on.yaml
@@ -133,16 +138,17 @@ tags:
     env:
       PHRASE: Запусти секундомер
       ANSWERS: '["timer-free", "decided"]'
-      CARD: К текущей задаче
 - assertVisible: Уже идёт помодоро «Подготовить первый экран лендинга»\. Остановите эту сессию, чтобы начать новую\.
 - assertNotVisible: Начать
 - takeScreenshot: assistant-timer-busy
-- tapOn: К текущей задаче
+- tapOn:
+    id: open-session-task
 - assertVisible:
     id: details-title
     text: Подготовить первый экран лендинга
 - tapOn: Назад
-- tapOn: Не надо
+- tapOn:
+    id: decline-proposal
 - assertVisible: Ничего не изменилось
 - runFlow: parts/assistant-goes-on.yaml
 
@@ -152,13 +158,17 @@ tags:
     env:
       PHRASE: Останови
       ANSWERS: '["timer-stop"]'
-      CARD: Остановить
 - assertVisible: Время сохранится в отчёте
 - takeScreenshot: assistant-timer-stop
 - tapOn:
     id: session-indicator
+    childOf:
+      id: assistant
+# Android tells Maestro of the module under the chat too, which has the same button.
 - tapOn:
     id: stop-session
+    childOf:
+      id: full-focus
 - assertVisible: Эта сессия уже закончилась
 - assertNotVisible: Обновить
 - assertNotVisible:
@@ -170,16 +180,16 @@ tags:
     env:
       PHRASE: Запусти помодоро на лендинг
       ANSWERS: '["timer-start", "decided"]'
-      CARD: Начать
-- tapOn: Начать
+- tapOn:
+    id: apply-proposal
 - runFlow: parts/assistant-goes-on.yaml
 - runFlow:
     file: parts/assistant-ask.yaml
     env:
       PHRASE: Останови
       ANSWERS: '["timer-stop", "decided"]'
-      CARD: Остановить
-- tapOn: Остановить
+- tapOn:
+    id: apply-proposal
 - assertVisible: Остановлено
 - assertNotVisible: Отменить
 - assertNotVisible:

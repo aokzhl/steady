@@ -1,5 +1,5 @@
 appId: app.steady.mobile
-# Sends PHRASE in a new chat, which the recordings ANSWERS answer, and waits for a card with the button or the text CARD.
+# Sends PHRASE in a new chat, which the recordings ANSWERS answer, and waits for its card.
 ---
 - tapOn:
     id: new-chat
@@ -18,7 +18,8 @@ appId: app.steady.mobile
 - tapOn:
     id: send-message
 - extendedWaitUntil:
-    visible: ${CARD}
+    visible:
+      id: proposal
     timeout: 10000
 # The finger on the talk takes the keyboard away.
 - swipe:

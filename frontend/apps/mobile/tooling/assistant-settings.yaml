@@ -28,17 +28,16 @@ tags:
     env:
       PHRASE: Меня зовут Анна, тема тёмная, помодоро по 50 минут с отдыхом 10
       ANSWERS: '["settings", "decided"]'
-      CARD: Изменить
 - assertVisible: 'Имя профиля: Не указано, станет Анна'
 - assertVisible: 'Тема: Светлая, станет Тёмная'
 - assertVisible: 'Рабочий интервал: 25 мин, станет 50 мин'
 - assertVisible: 'Короткий отдых: 5 мин, станет 10 мин'
 - takeScreenshot: assistant-settings-card
 
-- tapOn: Изменить
-- killApp
-- launchApp:
-    stopApp: false
+- tapOn:
+    id: apply-proposal
+- stopApp
+- launchApp
 - extendedWaitUntil:
     visible:
       id: nav-assistant
@@ -54,7 +53,8 @@ tags:
     when:
       visible: Изменить
     commands:
-      - tapOn: Изменить
+      - tapOn:
+          id: apply-proposal
 - assertVisible: Изменено
 - runFlow: parts/assistant-goes-on.yaml
 - takeScreenshot: assistant-settings-applied
@@ -80,7 +80,8 @@ tags:
 - assertVisible: 'Параметры помодоро: 4 × 50 мин'
 - tapOn:
     id: nav-assistant
-- tapOn: Отменить
+- tapOn:
+    id: undo-proposal
 - assertVisible: Изменить
 - tapOn:
     id: close-assistant
@@ -103,8 +104,8 @@ tags:
     env:
       PHRASE: Запусти помодоро на лендинг
       ANSWERS: '["timer-start", "decided"]'
-      CARD: Начать
-- tapOn: Начать
+- tapOn:
+    id: apply-proposal
 - tapOn:
     text: Allow|Разрешить
     optional: true
