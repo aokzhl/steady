@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { createTask, deliveryNote, focusSql, today } from './sync-stand.mjs'
+import { taskPatch } from './task-editing-sync.mjs'
 
 const row = (page, title) =>
   page.getByRole('main').getByRole('button', { name: title, exact: true })
@@ -53,9 +54,10 @@ async function choose(page, change) {
 
 /**
  * `openToday(network)` opens the app signed in to A, online or without any service, after closing
- * the one before; `changeTask` and `send` make a change as another device of A.
+ * the one before; `changeTask` and `send` make a change as another device of A, and `signInElsewhere` gives
+ * one that is signed in already.
  */
-export async function checkTaskPlanning({ openToday, changeTask, send }) {
+export async function checkTaskPlanning({ openToday, changeTask, send, signInElsewhere }) {
   let page = await openToday('online')
   await openList(page, 'Сегодня')
   const title = 'План аккаунта'
@@ -126,37 +128,41 @@ export async function checkTaskPlanning({ openToday, changeTask, send }) {
   expect(planned(task)).toBe(`${today} 600`)
 
   // Nor is a note that comes while the user types: the typed one stays here with the conflict.
-  await note(page).click()
-  await page.keyboard.press('Meta+a')
-  let arrived = false
-  const typing = (async () => {
-    for (const part of ['С ', 'M', 'a', 'c', ' и ', 'дальше']) {
-      await page.keyboard.type(part)
-      await page.waitForTimeout(300)
-    }
-    // On a slow machine the other note is still on its way: a pause here would save the typed one first.
-    while (!arrived) {
-      await page.keyboard.type('!')
-      await page.keyboard.press('Backspace')
-      await page.waitForTimeout(200)
-    }
-  })()
-  // Together: a failure of the one must not leave the other to end the whole run.
-  await Promise.all([
-    changeTask(task, { note: 'С телефона' }).finally(() => (arrived = true)),
-    typing,
-  ])
+  const sendElsewhere = await signInElsewhere()
+  let typed = 'С Mac'
+  for (let left = 5; ; left--) {
+    typed += ' и дальше'
+    const change = taskPatch(task, { note: 'С телефона' })
+    await note(page).click()
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.type('С ')
+    const sent = sendElsewhere(change)
+    const typing = (async () => {
+      for (const part of ['M', 'a', 'c', ...typed.slice('С Mac'.length).split(/(?= )/)]) {
+        await page.keyboard.type(part)
+        await page.waitForTimeout(300)
+      }
+    })()
+    // Together: a failure of the one must not leave the other to end the whole run.
+    const [status] = await Promise.all([sent, typing])
+    // Applied to the revision this Mac began to type on, it is a conflict however slow the Mac is.
+    if (status === 'applied') break
+    // The typed note was saved first and has nothing to conflict with: both begin anew, with another text.
+    expect(status).toBe('conflict')
+    expect(left).toBeGreaterThan(1)
+    await eventually(() => noteInFocus(task)).toBe(typed)
+  }
   await eventually(async () =>
     (await details(page).getByText('Конфликт: на сервере другая заметка').count()) > 0
       ? 'conflict'
       : noteInFocus(task),
   ).toBe('conflict')
-  await expect(note(page)).toHaveText('С Mac и дальше')
+  await expect(note(page)).toHaveText(typed)
   expect(noteInFocus(task)).toBe('С телефона')
   page = await openToday('offline')
   await openList(page, 'Все задачи')
   await row(page, title).click()
-  await expect(note(page)).toHaveText('С Mac и дальше')
+  await expect(note(page)).toHaveText(typed)
   await expect(chip(page)).toHaveAccessibleName('Расписание: 24 дек. 2030')
   await expect(details(page).getByText(/^Конфликт: /)).toHaveCount(2)
   await openList(page, 'Сегодня')

@@ -131,6 +131,8 @@ async function verifyPastChats(env) {
   await expect(field()).toBeFocused()
 
   await ask(question, 'answer')
+  // Only then the service has the question.
+  await expect(replies()).toHaveText('На этой неделе остались')
   service.writeOn()
   await expect(replies().getByRole('listitem')).toHaveCount(4)
   service.ages(question, 1)
