@@ -17,17 +17,17 @@ tags:
 - tapOn:
     id: back-to-chat
 
-# Another device has begun two chats meanwhile.
-- runScript:
-    file: assistant.js
-    env:
-      DO: hasChat
-      WITH: '["${ACCOUNT}", "answer"]'
+# Another device has begun two chats meanwhile; `writeOn` goes on in the last one.
 - runScript:
     file: assistant.js
     env:
       DO: hasChat
       WITH: '["${ACCOUNT}", "choice"]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasChat
+      WITH: '["${ACCOUNT}", "answer"]'
 - runScript:
     file: assistant.js
     env:
