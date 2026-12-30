@@ -100,6 +100,10 @@ export default defineRailway(() => {
       FOCUS_DATABASE_URL: database("focus", "focus"),
       FOCUS_ISSUER: "${{sso.SSO_ISSUER}}",
       FOCUS_JWKS_URL: "${{sso.SSO_ISSUER}}/.well-known/jwks.json",
+      // Port 8001 of the Assistant is only for Focus and has no public domain. Without the Assistant, or with
+      // a wrong address or secret, Focus keeps the texts and works as before.
+      FOCUS_ASSISTANT_URL: "http://${{assistant.RAILWAY_PRIVATE_DOMAIN}}:8001",
+      FOCUS_ASSISTANT_SECRET: preserve(),
     },
   });
 
@@ -126,6 +130,7 @@ export default defineRailway(() => {
       ASSISTANT_ISSUER: "${{sso.SSO_ISSUER}}",
       ASSISTANT_JWKS_URL: "${{sso.SSO_ISSUER}}/.well-known/jwks.json",
       ASSISTANT_OPENROUTER_API_KEY: preserve(),
+      ASSISTANT_INTERNAL_SECRET: preserve(),
       // The models of the comparison in docs/assistant.md. Their providers are the defaults of the service.
       ASSISTANT_CHAT_MODEL: "mistralai/mistral-5-flash",
       ASSISTANT_FALLBACK_MODEL: "deepseek/deepseek-v4.1-flash-1214",

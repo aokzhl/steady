@@ -9,10 +9,12 @@
 | | |
 | --- | --- |
 | Сервис | `assistant` в [`.railway/railway.ts`](../.railway/railway.ts): Амстердам, до 512 МБ памяти. Перед выкладкой идут миграции, новая версия принимает запросы после `/health/ready` |
-| Порт 8000 | Для приложений, на него ведёт единственный публичный домен |
-| Порт 8001 | Для Focus, внутри проекта. Домена у него нет и быть не должно. Пока `ASSISTANT_INTERNAL_SECRET` не задан, его никто не слушает, и поиск по заметкам пуст |
+| Порт 8000 | Для приложений, на него ведёт единственный публичный домен. Адрес приложения берут из `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`) |
+| Порт 8001 | Для Focus, внутри проекта. Домена у него нет и быть не должно. Без `ASSISTANT_INTERNAL_SECRET` его никто не слушает |
 | База | `assistant` в общем PostgreSQL, роль `assistant`, расширение `vector` |
-| Секреты | `ASSISTANT_OPENROUTER_API_KEY` – скрытая (sealed). `ASSISTANT_DB_PASSWORD` – обычная, как пароли других ролей |
+| Секреты | `ASSISTANT_OPENROUTER_API_KEY`, `ASSISTANT_INTERNAL_SECRET` и его копия `FOCUS_ASSISTANT_SECRET` у Focus – скрытые (sealed). `ASSISTANT_DB_PASSWORD` – обычная, как пароли других ролей |
+
+Focus от Ассистента не зависит: если сервиса нет, адрес или секрет неверны, он работает как обычно, а номера изменённых задач ждут в `unsent_texts`. В журнале Focus об этом одна строка, `Texts are not sent: …`, и ни слова из заметок.
 
 Скрыта ли переменная, видно без значений:
 
@@ -65,6 +67,14 @@ pbpaste | tr -d '[:space:]' | railway variable set ASSISTANT_OPENROUTER_API_KEY 
 
 Срочно то же делает `railway variable set ASSISTANT_CHAT_MODEL=… --service assistant`, но перенесите значение в `.railway/railway.ts`: файл владеет переменными, и следующее применение вернёт прежнее.
 
+**Секрет Focus и Ассистента.** Между двумя перезапусками Focus получает отказ, тексты ждут и уходят после.
+
+```sh
+(secret=$(openssl rand -hex 32)
+ printf %s "$secret" | railway variable set ASSISTANT_INTERNAL_SECRET --stdin --service assistant
+ printf %s "$secret" | railway variable set FOCUS_ASSISTANT_SECRET --stdin --service focus)
+```
+
 **Пароль роли в базе.** Новый даёт тот же скрипт, что создаёт базу. Сразу после него перезапустите сервис: новые соединения со старым паролем не откроются.
 
 ```sh
@@ -74,3 +84,20 @@ infra/assistant/provision-production.sh && railway redeploy --service assistant 
 ## База с нуля
 
 PostgreSQL создаёт роли сам только на пустом томе, и Ассистента среди них нет: правка в `infra/postgres` перезапускает базу всех сервисов. Поэтому на новом томе до выкладки Ассистента запустите `infra/assistant/provision-production.sh`. Сервис `assistant` на Railway к этому времени должен быть, хотя бы пустой (`railway add --service assistant`): туда записывается пароль. Скрипт создаёт роль, базу и расширение, даёт роли новый пароль и записывает его в `ASSISTANT_DB_PASSWORD`. Если он прервался, запустите ещё раз. Без расширения миграция `0004` останавливает выкладку, остальные сервисы работают.
+
+## Проверить в собранном Steady.app
+
+Сценарий собирает приложение и входит в production с двух новых «Mac» под отдельным аккаунтом `assistant-check@steady.test` и проходит согласие, задачи из текста, перенос с отменой, поиск по смыслу и отключение. Отвечает настоящая модель, прогон стоит меньше цента. В другой аккаунт он не входит, потому что удаляет в своём все задачи. Обычный Steady на этом Mac и его данные не затронуты.
+
+```sh
+# Временный аккаунт: пароль лежит в файле, который читаете только вы, и удаляется вместе с ним
+(umask 077; openssl rand -hex 16 >~/.steady-check)
+account=$(railway ssh --service sso -- sh -c 'cd /app && PYTHONPATH=src /opt/venv/bin/python -m sso.accounts --password-stdin assistant-check@steady.test' <~/.steady-check); echo "$account"
+railway ssh --service assistant -- sh -c "cd /app && PYTHONPATH=src /opt/venv/bin/python -m assistant.beta add $account"
+
+mise run assistant:production         # около двух минут
+mise run assistant:production stop    # ещё и без Ассистента: сценарий скажет, когда выключить сервис и когда вернуть
+
+# Удалить аккаунт со всеми данными. Запись о расходах остаётся: её считает лимит месяца
+infra/assistant/forget-check-account.sh && rm ~/.steady-check
+```

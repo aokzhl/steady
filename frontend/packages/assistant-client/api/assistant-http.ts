@@ -45,7 +45,19 @@ export type Answer<T> = { data: T } | { refused: number | 'unreadable'; limit?: 
  */
 export type Fetch = (request: Request) => Promise<Response>
 
-/** The routes of the service, each for a token of the account. Without a network they throw. */
+const refusal = z.object({ detail: z.string() })
+
+/**
+ * The refusal of a request. The service always says why; a 404 without that is of what stands before it, as Railway
+ * answers for a stopped service, and tells nothing of a chat: the service was not reached.
+ */
+function refusedOf({ status }: Response, error: unknown): { refused: number } {
+  if (status === 404 && !refusal.safeParse(error).success)
+    throw new Error('Something else has answered in place of the Assistant')
+  return { refused: status }
+}
+
+/** The routes of the service, each for a token of the account. Without the network or the service they throw. */
 export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
   const http = createClient<paths>({
     baseUrl,
@@ -53,8 +65,8 @@ export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
     fetch,
   })
   const authorized = (token: string) => ({ Authorization: 'Bearer ' + token })
-  const accessOf = (response: Response, data: unknown): Answer<Access> => {
-    if (!response.ok) return { refused: response.status }
+  const accessOf = (response: Response, data: unknown, error: unknown): Answer<Access> => {
+    if (!response.ok) return refusedOf(response, error)
     const parsed = access.safeParse(data)
     if (!parsed.success) return { refused: 'unreadable' }
     const { in_beta: isInBeta, consent_given: isGiven, consent } = parsed.data
@@ -67,38 +79,38 @@ export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
     }
   }
   /** Of a request with nothing to read in its answer. */
-  const doneOf = (response: Response): Answer<null> =>
-    response.ok ? { data: null } : { refused: response.status }
+  const doneOf = (response: Response, error: unknown): Answer<null> =>
+    response.ok ? { data: null } : refusedOf(response, error)
   return {
     async readAccess(token: string) {
-      const { data, response } = await http.GET('/access', {
+      const { data, error, response } = await http.GET('/access', {
         headers: authorized(token),
         signal: AbortSignal.timeout(20_000),
       })
-      return accessOf(response, data)
+      return accessOf(response, data, error)
     },
     async giveConsent(token: string, version: string) {
-      const { data, response } = await http.PUT('/consent', {
+      const { data, error, response } = await http.PUT('/consent', {
         ...{ headers: authorized(token), body: { version } },
         signal: AbortSignal.timeout(20_000),
       })
-      return accessOf(response, data)
+      return accessOf(response, data, error)
     },
     async withdrawConsent(token: string, deleteChats: boolean) {
-      const { response } = await http.DELETE('/consent', {
+      const { error, response } = await http.DELETE('/consent', {
         params: { query: { delete_chats: deleteChats } },
         headers: authorized(token),
         // It waits for the replies that are being written to end.
         signal: AbortSignal.timeout(20_000),
       })
-      return doneOf(response)
+      return doneOf(response, error)
     },
     async listChats(token: string): Promise<Answer<PastChat[]>> {
-      const { data, response } = await http.GET('/chats', {
+      const { data, error, response } = await http.GET('/chats', {
         headers: authorized(token),
         signal: AbortSignal.timeout(20_000),
       })
-      if (!response.ok) return { refused: response.status }
+      if (!response.ok) return refusedOf(response, error)
       const parsed = pastChats.safeParse(data)
       if (!parsed.success) return { refused: 'unreadable' }
       return {
@@ -108,20 +120,20 @@ export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
       }
     },
     async deleteChat(token: string, chat: string) {
-      const { response } = await http.DELETE('/chats/{chat_id}', {
+      const { error, response } = await http.DELETE('/chats/{chat_id}', {
         params: { path: { chat_id: chat } },
         headers: authorized(token),
         signal: AbortSignal.timeout(20_000),
       })
-      return doneOf(response)
+      return doneOf(response, error)
     },
     async readChat(token: string, chat: string): Promise<Answer<StoredChat>> {
-      const { data, response } = await http.GET('/chats/{chat_id}', {
+      const { data, error, response } = await http.GET('/chats/{chat_id}', {
         params: { path: { chat_id: chat } },
         headers: authorized(token),
         signal: AbortSignal.timeout(20_000),
       })
-      if (!response.ok) return { refused: response.status }
+      if (!response.ok) return refusedOf(response, error)
       const parsed = storedChat.safeParse(data)
       if (!parsed.success) return { refused: 'unreadable' }
       const { messages, last_reply: lastReply } = parsed.data
@@ -151,7 +163,7 @@ export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
         const of = limit.detail === 'daily_messages' ? 'day' : 'month'
         return { refused: 429, limit: { of, until: limit.answers_again_at } } as const
       }
-      return streamOf(response, data)
+      return streamOf(response, data, error)
     },
     async followReply(
       token: string,
@@ -160,28 +172,31 @@ export function createAssistantHttp(baseUrl: string, fetch: Fetch) {
       after: number,
       signal: AbortSignal,
     ) {
-      const { data, response } = await http.GET('/chats/{chat_id}/replies/{reply_id}/events', {
-        params: { path: { chat_id: chat, reply_id: reply }, query: { after } },
-        headers: authorized(token),
-        ...{ parseAs: 'stream', signal },
-      })
-      return streamOf(response, data)
+      const { data, error, response } = await http.GET(
+        '/chats/{chat_id}/replies/{reply_id}/events',
+        {
+          params: { path: { chat_id: chat, reply_id: reply }, query: { after } },
+          headers: authorized(token),
+          ...{ parseAs: 'stream', signal },
+        },
+      )
+      return streamOf(response, data, error)
     },
     async stopReply(token: string, chat: string, reply: string): Promise<Answer<null>> {
-      const { response } = await http.POST('/chats/{chat_id}/replies/{reply_id}/stop', {
+      const { error, response } = await http.POST('/chats/{chat_id}/replies/{reply_id}/stop', {
         params: { path: { chat_id: chat, reply_id: reply } },
         headers: authorized(token),
         signal: AbortSignal.timeout(10_000),
       })
-      return doneOf(response)
+      return doneOf(response, error)
     },
   }
 }
 
 type Bytes = ReadableStream<Uint8Array>
 
-function streamOf(response: Response, data: unknown): Answer<Bytes> {
-  if (!response.ok) return { refused: response.status }
+function streamOf(response: Response, data: unknown, error: unknown): Answer<Bytes> {
+  if (!response.ok) return refusedOf(response, error)
   return { data: data as Bytes }
 }
 
