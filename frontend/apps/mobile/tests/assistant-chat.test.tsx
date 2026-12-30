@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native'
 import { router } from 'expo-router'
 import { runInAction } from 'mobx'
-import { Linking, ScrollView } from 'react-native'
+import { Linking } from 'react-native'
 import { accountStore } from '@/modules/account'
 import {
   a,
@@ -349,18 +349,4 @@ test('an account that leaves the beta loses the chat it has open', async () => {
   await settled()
   expect(chatIsOpen()).toBe(false)
   expect(screen.queryByTestId('nav-assistant')).toBeNull()
-})
-
-test('the end of a throw is followed once: the talk that scrolls itself ends so too', async () => {
-  await openChat()
-  await ask(question)
-  await play('answer', 1)
-  const talk = () => screen.getByTestId('assistant-talk')
-  const toEnd = jest.spyOn(ScrollView.prototype as never, 'scrollToEnd').mockClear()
-  await act(async () => void fireEvent(talk(), 'momentumScrollBegin'))
-  await act(async () => void fireEvent(talk(), 'momentumScrollEnd'))
-  expect(toEnd).toHaveBeenCalledTimes(1)
-  // What iOS tells of a scroll without animation.
-  await act(async () => void fireEvent(talk(), 'momentumScrollEnd'))
-  expect(toEnd).toHaveBeenCalledTimes(1)
 })

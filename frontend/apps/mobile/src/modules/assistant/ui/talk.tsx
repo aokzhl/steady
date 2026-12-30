@@ -10,7 +10,6 @@ import Sparkles from 'lucide-react-native/icons/sparkles'
 import { observer } from 'mobx-react-lite'
 import { useCallback, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import {
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -55,16 +54,16 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
     },
     [reveal],
   )
-  const toEnd = () => {
+  const follow = () => {
+    if (typedIn.current?.current) return reveal(typedIn.current)
     // What an empty chat says is read from its beginning.
     if (turns.length > 0 && follows.current && !isHeld.current && !glides.current)
       region.current?.scrollToEnd({ animated: false })
   }
-  const followEnd = () => {
-    if (typedIn.current?.current) return reveal(typedIn.current)
-    toEnd()
-    // Android scrolls before the content is as high as it has told, so a card that has come would stay below.
-    if (Platform.OS === 'android') requestAnimationFrame(toEnd)
+  function followEnd() {
+    follow()
+    // A slow Android may scroll before it has drawn what has come, and then to the end that was there before it.
+    requestAnimationFrame(() => follow())
   }
   const asked = turns.at(-1)?.asked.id
   useLayoutEffect(() => {
@@ -98,7 +97,7 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           glides.current = true
         }}
         onMomentumScrollEnd={() => {
-          // On iOS `followEnd` ends so too: to answer that would never stop, and no tap would reach a card.
+          // iOS tells it of its own scroll to the end too, which would go on and on.
           if (!glides.current) return
           glides.current = false
           followEnd()
