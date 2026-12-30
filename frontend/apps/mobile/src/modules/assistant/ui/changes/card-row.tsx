@@ -135,8 +135,8 @@ export const TypedTitle = ({ label = 'Название', value, maxLength, onCha
 }
 
 /**
- * The line under a title: the values in it go to the next one when there is no room. With a `ValuePick` in it, which is
- * higher than its text, it is `picked`.
+ * The line under a title: the values in it go to the next one when there is no room. Under a `TypedTitle` and with a
+ * `ValuePick` in it, each higher than its text, it is `picked`.
  */
 export const RowMeta = ({ picked = false, children }: PropsWithChildren<{ picked?: boolean }>) => (
   <View

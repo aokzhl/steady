@@ -5,12 +5,12 @@ import {
   editedValues,
   editRows,
   isOfSeries,
+  offeredDays,
   plannedLabel,
   withChosenDay,
 } from '@steady/task-sync/proposal'
 import { newRule } from '@steady/task-sync/recurrence'
 import type { SeriesPlace } from '@steady/task-sync/series'
-import { addDays } from '@steady/task-sync/task-list'
 import { parsePlannedTime } from '@steady/task-sync/task-row'
 import { observer } from 'mobx-react-lite'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
@@ -57,15 +57,20 @@ const ChangedTask = observer(function ChangedTask({ item, status }: ChangedTaskP
 
 /** What an occurrence of a series is of, for «Расписание»; null for a task of its own. */
 function seriesPlace({ day, week, repeat, time }: TaskValues): SeriesPlace | null {
-  const on = week ?? day
-  if (repeat === null || on === null) return null
-  const rule = newRule(on, repeat, time === null ? null : parsePlannedTime(time))
-  return { period: week === null ? 'day' : 'week', on, rule }
+  const minutes = time === null ? null : parsePlannedTime(time)
+  // A week stays one, also when its series has ended or is of a rule this version cannot read.
+  if (week !== null)
+    return { period: 'week', on: week, rule: newRule(week, repeat ?? { kind: 'weekly' }, minutes) }
+  return repeat && day !== null
+    ? { period: 'day', on: day, rule: newRule(day, repeat, minutes) }
+    : null
 }
 
-/** Whether a card offers `day` no more: one of a series goes only on, unless its whole week has passed. */
-const isPassed = (day: string | null, { repeat, week }: TaskValues, today: string) =>
-  repeat !== null && day !== null && day < today && (week === null || addDays(week, 6) >= today)
+/** Whether a card has `day` for an occurrence of a series, as on the Mac: no day that has passed. */
+function isOffered(day: string | null, before: TaskValues, today: string) {
+  if (before.week !== null) return offeredDays(before, today, []).some((each) => each.day === day)
+  return before.repeat === null || day === null || day >= today
+}
 
 type PlannedDayProps = { edited: EditedTask; item: ProposedTaskItem; isOpen: boolean }
 
@@ -95,7 +100,7 @@ const PlannedDay = observer(function PlannedDay({ edited, item, isOpen }: Planne
             series={seriesPlace(before)}
             schedule={{ day: after.day, plannedTime, repeat: before.repeat }}
             save={async ({ day }) => {
-              if (isPassed(day, before, today)) return 'Этот день уже прошёл. Выберите другой.'
+              if (!isOffered(day, before, today)) return 'Этот день уже прошёл. Выберите другой.'
               item.change({ day })
               return null
             }}

@@ -51,20 +51,16 @@ export const TaskRow = observer(function TaskRow({
   )
 })
 
-const NewTitle = ({ was, now }: { was: string; now: string }) => (
-  <>
-    <Text
-      style={{
-        color: useColors()['muted-foreground'],
-        fontWeight: '400',
-        textDecorationLine: 'line-through',
-      }}
-    >
-      {was}
-    </Text>
-    {` → ${now}`}
-  </>
-)
+const NewTitle = ({ was, now }: { was: string; now: string }) => {
+  const past = { color: useColors()['muted-foreground'], fontWeight: '400' as const }
+  return (
+    <>
+      <Text style={{ ...past, textDecorationLine: 'line-through' }}>{was}</Text>
+      <Text style={past}>{' → '}</Text>
+      {now}
+    </>
+  )
+}
 
 /** Why nothing can be done with a task. */
 const RowProblem = ({ children }: { children: string }) => {

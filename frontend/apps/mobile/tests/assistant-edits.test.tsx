@@ -173,6 +173,18 @@ test('a day of a series takes only another day, and one of a week only a day of 
   })
 })
 
+test('a week keeps to its days after its series has ended', async () => {
+  await openEdits(() => [
+    edited('Полив', { day: '2027-01-01' }, { day: '2026-12-29', week: '2026-12-28' }),
+  ])
+  await pressIn(0, 'schedule-pick')
+  await tap('day-2027-01-05')
+  expect(screen.getByTestId('series-note')).toHaveTextContent(/на день его недели/)
+  await tap('day-2026-12-30')
+  await tap('save-schedule')
+  expect(rowOf(0).getByRole('button', { name: 'День: 30 дек.' })).toBeOnTheScreen()
+})
+
 test('every other value is told as it was and as it will be', async () => {
   const note = 'Первая строка\nВторая строка'
   await openEdits(() => [
@@ -335,6 +347,14 @@ test('a deletion proposed after a note was read names it, and nothing is chosen 
   expect(lastDecision()).toMatchObject({ change: { tasks: ['Письмо'] } })
 })
 
+/** «Что я не успел»: the search for the tasks, and what the answer to it shows. */
+async function askForTasks() {
+  await ask(recording('search').asked)
+  const answer = serviceOf(a.id).last().reply
+  await play('search', 1)
+  await play('found', 1, Infinity, answer)
+}
+
 test('under the last card with an overdue task a button asks to move all of them', async () => {
   const has = (scheduledOn: string) =>
     device.files.set(file, [
@@ -350,11 +370,7 @@ test('under the last card with an overdue task a button asks to move all of them
     isLast: true,
   })
   await openChat()
-  await ask(recording('search').asked)
-  const answer = serviceOf(a.id).last().reply
-  await play('search', 1)
-  await play('found', 1, Infinity, answer)
-  await settled()
+  await askForTasks()
   expect(screen.getByTestId('shown-tasks')).toBeOnTheScreen()
   expect(screen.queryByTestId('move-overdue')).toBeNull()
   await act(async () => {
@@ -366,5 +382,23 @@ test('under the last card with an overdue task a button asks to move all of them
   expect(serviceOf(a.id).last().asked).toMatchObject({
     message: { text: 'Перенеси всё просроченное на понедельник' },
   })
+  expect(screen.queryByTestId('move-overdue')).toBeNull()
+})
+
+test('the button gives way to a card that follows in the same answer', async () => {
+  device.files.set(file, [
+    {
+      ...{ id: 'occurrence-0', taskId: 'task-0', title: 'Анкета', completed: false },
+      ...{ delivery: { state: 'confirmed' }, scheduledOn: '2026-12-18', plannedTime: null },
+      completedAt: null,
+    },
+  ])
+  // The first call shows the tasks already, and the second proposes a change of them.
+  gives('find_tasks', { shows: { kind: 'tasks', title: 'Не закрыто', tasks: ['task-0'] } })
+  proposes('show_tasks', () => ({ kind: 'edit', tasks: [moved('Анкета')] }))
+  await openChat()
+  await askForTasks()
+  expect(screen.getByTestId('shown-tasks')).toBeOnTheScreen()
+  expect(apply()).toHaveAccessibleName('Перенести')
   expect(screen.queryByTestId('move-overdue')).toBeNull()
 })

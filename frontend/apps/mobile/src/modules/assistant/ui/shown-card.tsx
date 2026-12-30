@@ -11,6 +11,8 @@ type ShownCardProps = {
   shown: ShownResult | AskedChoice
   /** What the answer says before it: the model may have asked its question there already. */
   before: string
+  /** Whether another card of the answer follows, with a question of its own. */
+  hasCardAfter: boolean
   isLast: boolean
 }
 
@@ -19,12 +21,14 @@ export const ShownCard = observer(function ShownCard({
   chat,
   shown,
   before,
+  hasCardAfter,
   isLast,
 }: ShownCardProps) {
   const { watchTasks } = chat
   const onAsk = isLast && !chat.isReadOnly ? chat.send : null
   const isReady = isLast && chat.isReady
-  if (shown.kind === 'tasks') return <ShownTasks {...{ shown, watchTasks, onAsk, isReady }} />
+  if (shown.kind === 'tasks')
+    return <ShownTasks {...{ shown, watchTasks, isReady }} onAsk={hasCardAfter ? null : onAsk} />
   if (shown.kind === 'notes') return <ShownNotes shown={shown} watchTasks={watchTasks} />
   if (shown.kind === 'report') return <ShownReport report={shown.report} />
   return <Choices asked={shown} before={before} onChoose={onAsk} isReady={isReady} />
