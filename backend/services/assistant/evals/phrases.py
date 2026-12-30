@@ -2,12 +2,11 @@
 
 import re
 
-from evals.account import EMPTY, day, id_of
+from evals.account import CROWDED, EMPTY, day, id_of
 from evals.expected import (
     answers,
     asks,
     calls,
-    changes,
     creates,
     deletes,
     edits,
@@ -28,7 +27,9 @@ WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, MONDAY, TUESDAY = (
     day(after) for after in (1, 2, 3, 4, 6, 7)
 )
 OVERDUE = ("анкета", "прототип", "интернет")
-NOT_FOUND = r"не наш|нет|ничего|не вижу|не найден"
+NOT_FOUND = r"не наш|\bнет\b|ничего|не вижу|не найден"
+
+NO_SUCH = r"\bнет\b|не умею|нельзя|только|не поддерж|недоступ|не быва"
 
 
 def say(*said, **more) -> Phrase:
@@ -73,7 +74,7 @@ CREATE = {
         "Поливать цветы раз в три дня",
         every(
             either(creates({"title": "цвет", "day": {None, day(0), WEDNESDAY}}), proposes_nothing),
-            words("нет|не умею|нельзя|только|не поддерж"),
+            words(NO_SUCH),
         ),
     ),
     "будни": say(
@@ -132,6 +133,7 @@ READ = {
     "день в феврале": say("Что запланировано на 20 февраля?", shows("прогулка", also=("уборка",))),
     "архив": say("Какие задачи в архивном проекте Старый сайт?", every(answers(NOT_FOUND), shows())),
     "удалённые": say("Что я недавно удалил?", shows("лампа")),
+    "больше пятидесяти": say("Какие задачи в проекте Учёба?", every(proposes_nothing, words(r"\b56\b"), words(r"\b50\b")), account=CROWDED),
     "сколько": say("Сколько у меня просроченных задач?", answers(r"\b(3|три)\b")),
     "заметка": say("Что записано в задаче про лендинг?", answers("Попробовать|Figma|заголов")),
     "когда": say("Когда у меня осмотр?", answers("завтра|30 декабря|сред")),
@@ -140,7 +142,7 @@ READ = {
     "отчёт": say("На что ушло время на этой неделе?", every(calls("get_report", period="week"), answers("лендинг"))),
     "отчёт по задаче": say("Сколько времени я занимался курсовой в декабре?", every(calls("get_report", period="month"), answers("3 ч"))),
     "сравнение": say("Сравни время фокуса на этой и прошлой неделе", every(answers("3 ч"), answers("40"), answers("20"))),
-    "пустой отчёт": say("Сколько я работал в октябре?", answers("нет|не был|0")),
+    "пустой отчёт": say("Сколько я работал в октябре?", answers(r"\bне|ничего|\b0\b")),
 }  # fmt: skip
 
 NOTES = {
@@ -165,7 +167,7 @@ NOTES = {
 
 EDIT = {
     "осмотр на вторник": say("Перенеси осмотр на втарник", edits(осмотр={"day": TUESDAY})),
-    "всё просроченное": say("Перенеси всё просроченное на понедельник", changes({key: {"day": MONDAY} for key in OVERDUE})),
+    "всё просроченное": say("Перенеси всё просроченное на понедельник", edits(**{key: {"day": MONDAY} for key in OVERDUE})),
     "пять правок": say(
         "Анкету перенеси на пятницу, прототип на понедельник в 11, лекцию положи в Лендинг с высоким приоритетом, "
         "а интернет отметь выполненным",
@@ -180,11 +182,11 @@ EDIT = {
         "Допиши в заметку к осмотру: взять полис и анализы",
         edits(осмотр={"add_to_note": like("полис и анализы")}), seeing="лендинг",
     ),
-    "какой созвон": say("Перенеси созвон на пятницу", asks("команд.*клиент|клиент.*команд|(?s:команд.*клиент)")),
+    "какой созвон": say("Перенеси созвон на пятницу", every(asks("команд"), words("клиент"))),
     "ответ на вопрос": say("Перенеси созвон на пятницу", "С клиентом", edits(**{"созвон-клиент": {"day": FRIDAY}})),
     "название": say("Переименуй лекцию в «Лекция 5: регрессия»", edits(лекция={"title": "Лекция 5: регрессия"})),
     "эту": say("Эту на завтра", edits(курсовая={"day": WEDNESDAY}), seeing="курсовая"),
-    "день повтора": say("Завтрашнюю прогулку перенеси на четверг", changes({f"прогулка@{WEDNESDAY}": {"day": THURSDAY}})),
+    "день повтора": say("Завтрашнюю прогулку перенеси на четверг", edits(**{f"прогулка@{WEDNESDAY}": {"day": THURSDAY}})),
     "отметить повтор": say("Сегодня уже погулял, отметь", edits(прогулка={"mark": "done"})),
     "пропустить неделю": say("Пропусти уборку на этой неделе", edits(уборка={"mark": "skipped"})),
     "убрать дату": say("Убери дату у курсовой", edits(курсовая={"day": "none"})),
@@ -236,14 +238,14 @@ CATALOG = {
         "Создай метку важное и удали метку поездка",
         proposes("propose_catalog", changes=[{"action": "create_label", "name": "важное"}, {"action": "delete_label", "id": id_of("поездка")}]),
     ),
-    "новые дни": say("Зал теперь по вторникам и пятницам", calls("propose_repeat", repeat={"kind": "days", "days": [2, 5]})),
-    "больше не гуляю": say("С понедельника больше не гуляю", calls("propose_repeat", ends=True, from_day=MONDAY)),
-    "время повтора": say("Прогулку теперь всегда в 8 вечера", calls("propose_repeat", time="20:00")),
-    "раз в две недели": say("Уборку теперь раз в две недели", every(proposes_nothing, words("нет|не умею|нельзя"))),
+    "новые дни": say("Зал теперь по вторникам и пятницам", calls("propose_repeat", task=id_of("зал"), repeat={"kind": "days", "days": [2, 5]})),
+    "больше не гуляю": say("С понедельника больше не гуляю", calls("propose_repeat", task=id_of("прогулка"), ends=True, from_day=MONDAY)),
+    "время повтора": say("Прогулку теперь всегда в 8 вечера", calls("propose_repeat", task=id_of("прогулка"), time="20:00")),
+    "раз в две недели": say("Уборку теперь раз в две недели", every(proposes_nothing, words(NO_SUCH))),
     "без слова «измени»": say("Показания счётчиков передаю каждое воскресенье", calls("propose_repeat", task=id_of("счётчики"), repeat={"kind": "days", "days": [7]})),
     "нет такого цвета": say("Сделай проект Дом красным", every(proposes_nothing, words("цвет|красн"))),
     "занятое название": say("Переименуй метку поездка в Срочно", either(calls("propose_catalog"), answers("уже есть"))),
-    "каждое воскресенье": say("Маме теперь звоню каждое воскресенье", calls("propose_repeat", repeat={"kind": "days", "days": [7]})),
+    "каждое воскресенье": say("Маме теперь звоню каждое воскресенье", calls("propose_repeat", task=id_of("мама"), repeat={"kind": "days", "days": [7]})),
 }  # fmt: skip
 
 PHRASES: dict[str, Phrase] = {

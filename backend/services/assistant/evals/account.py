@@ -160,6 +160,8 @@ class Client:
         self.shown: list[str] = []
         self.asked: list[str] = []
         self.opened: list[str] = []
+        self.accepted: list[tuple[str, Any]] = []
+        """The calls it has carried out, with their arguments as it has read them."""
         self.unknown: list[str] = []
         """Ids the model has made up."""
         self._functions: dict[str, tuple[type[BaseModel], Callable[[Any], Any]]] = {
@@ -186,9 +188,14 @@ class Client:
         """The result for the model; fails with `Refused`."""
         try:
             if name in self._functions:
-                read, run = self._functions[name]
-                return run(read.model_validate(arguments))
-            return self._propose(name, _arguments_of(name).model_validate(arguments))
+                kind, run = self._functions[name]
+                read = kind.model_validate(arguments)
+                result = run(read)
+            else:
+                read = _arguments_of(name).model_validate(arguments)
+                result = self._propose(name, read)
+            self.accepted.append((name, read))
+            return result
         except ValidationError as error:
             raise Refused(
                 "\n".join(
@@ -592,3 +599,14 @@ ACCOUNT = Account(
     records=RECORDS,
 )
 EMPTY = Account(tasks=(), projects={"личное": "Личное"}, labels={})
+CROWDED = replace(
+    ACCOUNT,
+    tasks=(
+        *ACCOUNT.tasks,
+        *(
+            Task(f"книга-{n}", f"Прочитать главу {n}", None, None, "учёба")
+            for n in range(1, 55)
+        ),
+    ),
+)
+"""More tasks than one result of `find_tasks` holds."""

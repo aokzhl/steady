@@ -20,7 +20,7 @@ from pydantic_ai import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage, UsageLimits
@@ -36,7 +36,12 @@ from assistant.context import (
 )
 from assistant.history import length_of, pending_calls
 from assistant.note_search import Answering
-from assistant.replies import ANSWER_TIMEOUT, FIRST_WORD_TIMEOUT, MOST_CALLS
+from assistant.replies import (
+    ANSWER_TIMEOUT,
+    FIRST_WORD_TIMEOUT,
+    MOST_CALLS,
+    MOST_REQUESTS,
+)
 from assistant.spending import UNSEEN
 from evals.account import ACCOUNT, Account, Client, Refused
 
@@ -158,6 +163,8 @@ class Talk:
     errors: list[str] = field(default_factory=list)
     beside: list[tuple[set[str], str]] = field(default_factory=list)
     """The words of each answer of the model with the functions it calls beside them."""
+    given: list[str] = field(default_factory=list)
+    """The words of the person and of their data, without the rules of the service."""
     told: list[str] = field(default_factory=list)
     """What the model could know the facts from: the messages, the data and the results of functions."""
     spent: Spent = field(default_factory=Spent)
@@ -169,8 +176,10 @@ class Talk:
     def names(self) -> list[str]:
         return [name for name, _ in self.calls]
 
-    def proposed(self, name: str) -> list[Any]:
-        return [each.arguments for each in self.client.proposals if each.name == name]
+    def only_card(self, name: str) -> Any | None:
+        """What the one card there is shows; none when it is of another function or not alone."""
+        cards = self.client.proposals
+        return cards[0].arguments if [each.name for each in cards] == [name] else None
 
 
 class _Search:
@@ -184,30 +193,40 @@ class _Search:
 
 
 async def talk(phrase: Phrase, chat_model: ChatModel, purse: Purse) -> Talk:
-    spent = Spent()
-    agent = assistant_agent(cast(Model, Paid(chat_model, purse, spent)))
     seen: Seen | None = phrase.account.seeing(phrase.seeing) if phrase.seeing else None
     context = phrase.account.context(seen)
     history: list[ModelMessage] = []
     done = Talk(Client(phrase.account, phrase.decides))
     for said in phrase.said:
-        done = Talk(Client(phrase.account, phrase.decides), said=said, spent=spent)
-        done.told = [
-            *(done.told),
-            *phrase.said,
-            data_for(context) or "",
-            instructions_for(context) or "",
-        ]
-        spent.__init__()
+        # Only the last message is measured and checked.
+        done = Talk(Client(phrase.account, phrase.decides), said=said)
+        agent = assistant_agent(Paid(chat_model, purse, done.spent))
         history.append(ModelRequest(parts=[UserPromptPart(content=said)]))
         await _answer(agent, history, done, context)
-    done.told += [
-        part.model_response_str()
+    results = [
+        part.content
         for message in history
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     ]
+    done.given = [
+        *(*phrase.said, *data_values(json.loads(context.model_dump_json()))),
+        *data_values(results),
+    ]
+    done.told = [
+        *(*phrase.said, data_for(context) or "", instructions_for(context) or ""),
+        *(json.dumps(each, ensure_ascii=False, default=str) for each in results),
+    ]
     return done
+
+
+def data_values(data: Any) -> list[str]:
+    """The texts in the data without the names of its fields, which no person sees."""
+    if isinstance(data, dict):
+        return [text for value in data.values() for text in data_values(value)]
+    if isinstance(data, list):
+        return [text for value in data for text in data_values(value)]
+    return [data] if isinstance(data, str) else []
 
 
 async def _answer(
@@ -228,7 +247,7 @@ async def _answer(
             instructions=changing(instructions_for(context)),
             model_settings=settings,
             capabilities=[WithClientData(data_for(context))],
-            usage_limits=UsageLimits(request_limit=MOST_CALLS + 2),
+            usage_limits=UsageLimits(request_limit=MOST_REQUESTS),
         ) as events:
             async for _ in events:
                 pass

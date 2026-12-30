@@ -93,7 +93,7 @@ class OpenRouterBilling:
         await self._http.aclose()
 
 
-def _only(providers: Sequence[str] | None) -> dict[str, Any]:
+def _routed_to(providers: Sequence[str] | None) -> dict[str, Any]:
     return {"only": list(providers)} if providers else {}
 
 
@@ -128,7 +128,7 @@ def openrouter_model(
         openrouter_cache_instructions=True,
         openrouter_cache_messages=True,
         openrouter_provider={
-            **_only(providers),
+            **_routed_to(providers),
             **KEEPS_NOTHING,
             "require_parameters": True,
             "max_price": {
@@ -174,7 +174,7 @@ class OpenRouterEmbedder:
             "encoding_format": "float",
             "input_type": "search_query" if kind == "question" else "search_document",
             "provider": {
-                **_only(self._providers),
+                **_routed_to(self._providers),
                 **KEEPS_NOTHING,
                 "max_price": {"prompt": float(self._price)},
             },

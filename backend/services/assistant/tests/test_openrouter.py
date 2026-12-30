@@ -110,6 +110,26 @@ def test_what_the_model_thinks_is_not_for_the_person_but_it_gets_it_back(
     assert "Let me think" in str(router.asked[1]["messages"])
 
 
+def test_a_reply_stopped_while_the_model_thinks_leaves_nothing(
+    serve, router, monkeypatch
+):
+    monkeypatch.setenv("ASSISTANT_CHAT_MODEL", "anthropic/good-model")
+    thought = {"type": "reasoning.text", "text": "Let me think", "index": 0}
+    router.answers = [
+        Answer([{"reasoning_details": [thought]}, Gate()]),
+        Answer([words("Да")]),
+    ]
+    chat = serve().chat()
+    asked = message("Найди")
+    with chat.asking(asked) as response:
+        assert "start" in types_of([next(read_events(response))])
+        until(lambda: bool(router.asked))
+        chat.stop(asked["id"])
+    assert [said["role"] for said in chat.read()["messages"]] == ["user"]
+    chat.say("Ещё")
+    assert "Let me think" not in str(router.asked[1]["messages"])
+
+
 def test_without_a_fitting_provider_the_person_sees_an_error(serve, router, caplog):
     router.answers = [Answer([], refused=(404, "No endpoints found")), Answer([])]
     chat = serve().chat()

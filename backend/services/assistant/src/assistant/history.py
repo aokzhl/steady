@@ -10,6 +10,7 @@ from pydantic_ai import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -120,8 +121,15 @@ async def change_results(
 
 
 def without_pending_calls(added: Sequence[ModelMessage]) -> list[ModelMessage]:
-    """What a stopped reply leaves: nobody carries out its last calls, and they may be half written."""
-    return without_calls(added, pending_calls(added))
+    """What a stopped reply leaves: nobody carries out its last calls, and they may be half written.
+
+    So may be the thought before them, which no model takes back unfinished.
+    """
+    left = list(added)
+    if left and isinstance(last := left[-1], ModelResponse):
+        parts = [part for part in last.parts if not isinstance(part, ThinkingPart)]
+        left[-1] = replace(last, parts=parts)
+    return without_calls(left, pending_calls(left))
 
 
 def without_calls(

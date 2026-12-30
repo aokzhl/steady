@@ -75,7 +75,7 @@ run = "uv run --locked pytest -q tests/test_recorded_streams.py"
 [tasks."assistant:evals"]
 description = "Сравнить модели Ассистента на фразах и атаках, платно: --ceiling 0.10 <модель...>"
 dir = "backend/services/assistant"
-# Only this command gets the key. Its results stay in `evals/results`.
+# The key is for this command alone and is not printed. Its results stay in `evals/results`.
 run = "bash -c 'set -a; . ../../../.env; set +a; PYTHONPATH=src exec uv run --locked python -m evals.run \"$@\"' evals"
 
 [tasks."contracts:export"]

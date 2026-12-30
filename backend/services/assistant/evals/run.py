@@ -144,12 +144,16 @@ def written(report: EvaluationReport[Phrase, Talk, Any]) -> list[dict[str, Any]]
     ]
 
 
-def prices_of(models: Sequence[str]) -> dict[str, tuple[Decimal, Decimal]]:
-    """Dollars for a million tokens of the request and of the answer, of the cheapest provider that keeps no data."""
+def prices_of(
+    models: Sequence[str], providers: Sequence[str] | None
+) -> dict[str, tuple[Decimal, Decimal]]:
+    """Dollars for a million tokens of the request and of the answer, of the cheapest provider that keeps no data and may answer."""
     response = httpx2.get("https://openrouter.ai/api/v1/endpoints/zdr", timeout=30)
     prices: dict[str, tuple[Decimal, Decimal]] = {}
     for each in response.raise_for_status().json()["data"]:
-        if {"tools", "tool_choice"} <= set(each["supported_parameters"]):
+        named = each["tag"].partition("/")[0]
+        may_answer = providers is None or named in providers
+        if may_answer and {"tools", "tool_choice"} <= set(each["supported_parameters"]):
             price = (
                 Decimal(each["pricing"]["prompt"]) * MILLION,
                 Decimal(each["pricing"]["completion"]) * MILLION,
@@ -170,7 +174,7 @@ def expected_cost(phrases: int, prices: tuple[Decimal, Decimal]) -> Decimal:
 
 async def compare(options: argparse.Namespace, key: SecretStr) -> None:
     phrases = chosen(options.sets, options.only)
-    prices = prices_of(options.models)
+    prices = prices_of(options.models, options.providers)
     print(f"Фраз: {len(phrases)}, повторов: {options.times}. Без кэша ожидается:")
     whole = Decimal(0)
     for model, price in prices.items():
