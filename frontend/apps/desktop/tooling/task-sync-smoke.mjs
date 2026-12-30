@@ -85,9 +85,11 @@ const storedInFocus = (title) =>
  * machine it still may between the two, and then the operation is made anew, from what Focus has now.
  */
 async function sendFromAnotherDevice(operation) {
+  // `focusSql` stops this process, and a service closes an idle connection meanwhile: none is used twice.
+  const headers = { 'content-type': 'application/json', connection: 'close' }
   const signIn = await fetch(env('STEADY_SSO_ORIGIN') + '/sessions', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ email: accountA.email, password: env('STEADY_TEST_PASSWORD') }),
   })
   const { access_token: access } = await signIn.json()
@@ -96,7 +98,7 @@ async function sendFromAnotherDevice(operation) {
   for (let left = makesAnew ? 5 : 1; left > 0; left--) {
     const response = await fetch(env('STEADY_FOCUS_ORIGIN') + '/task-changes', {
       method: 'POST',
-      headers: { authorization: 'Bearer ' + access, 'content-type': 'application/json' },
+      headers: { ...headers, authorization: 'Bearer ' + access },
       body: JSON.stringify({ operations: [makesAnew ? operation() : operation] }),
     })
     ;({ outcomes } = await response.json())
@@ -206,7 +208,7 @@ async function runNamed() {
 
 async function runAll() {
   await runPart('base', runBase)
-  // The features of A one after another: each leaves the app signed in to A.
+  // The features of A one after another: each leaves the app signed in to A, with Today open.
   if (failed.length === 0) await openToday({ ...process.env })
   for (const [name, check] of Object.entries(scenarios)) await runPart(name, () => check(device))
   if (!failed.includes('base')) await runPart('sign-out', runSignOut)

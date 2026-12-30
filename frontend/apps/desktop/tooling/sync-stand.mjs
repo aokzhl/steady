@@ -60,6 +60,12 @@ export async function signInToday(page, email, password) {
   return page.getByRole('region', { name: 'Задачи на сегодня' })
 }
 
+/**
+ * How long a reply of the Assistant may take: the service stores each piece of it in a transaction of its own
+ * before it sends it, and in CI PostgreSQL runs in a virtual machine, where that took over 5 seconds.
+ */
+export const replyTime = 30_000
+
 /** Adds the titled task for today from the quick add line, which saves it on Enter. */
 export async function createTask(page, title) {
   const line = page.getByLabel('Новая задача')
