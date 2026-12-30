@@ -67,7 +67,15 @@ const OpenPanel = observer(function OpenPanel({
   useEffect(() => {
     back.current = focusBack
   })
-  useEffect(() => void chat.open(), [chat])
+  useEffect(() => {
+    if (isListShown) return
+    void chat.open()
+    // Another device may have gone on with it, also while this window was behind the others.
+    const catchUp = () => void chat.catchUp()
+    catchUp()
+    window.addEventListener('focus', catchUp)
+    return () => window.removeEventListener('focus', catchUp)
+  }, [chat, isListShown])
   useEffect(() => {
     // Another device or the team may have changed the access.
     void assistant.refresh()

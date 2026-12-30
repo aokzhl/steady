@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite'
 import {
   goesTooWords,
   ofAllDays,
+  shownTasks,
   type CardStatus,
   type Proposal,
   type ProposedTaskItem,
@@ -38,12 +39,8 @@ export const ProposedTaskRows = observer(function ProposedTaskRows({
   proposal,
   status,
 }: ProposedPartsProps) {
-  const isOpen = status === 'pending'
-  const { tasks } = proposal
-  const chosen = tasks.filter(({ isChosen }) => isChosen)
-  // With nothing chosen a declined card still tells what was proposed.
-  return (isOpen || chosen.length === 0 ? tasks : chosen).map((item) => (
-    <TaskRow key={item.task.task} item={item} isOpen={isOpen} isLeft={status !== 'applied'} />
+  return shownTasks(proposal, status).map((item) => (
+    <TaskRow key={item.task.task} item={item} isOpen={status === 'pending'} />
   ))
 })
 
@@ -51,11 +48,9 @@ type TaskRowProps = {
   item: ProposedTaskItem
   /** Whether the person can choose. */
   isOpen: boolean
-  /** Whether what is in the way of the task still matters. */
-  isLeft: boolean
 }
 
-const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps) {
+const TaskRow = observer(function TaskRow({ item, isOpen }: TaskRowProps) {
   const { task, isChosen, isOffered, change } = item
   const { title, parent, before, problem } = task
   const edited = 'edit' in task ? { ...task, edit: withChosenDay(task, item.day) } : null
@@ -92,7 +87,7 @@ const TaskRow = observer(function TaskRow({ item, isOpen, isLeft }: TaskRowProps
         </div>
         {edited && <OtherValues edited={edited} />}
         {!edited && before && <GoesToo {...before} />}
-        {isLeft && problem !== null && (
+        {problem !== null && (
           <p className="assistant-row-problem">
             <CircleAlert aria-hidden />
             {problem}

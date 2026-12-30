@@ -1,4 +1,9 @@
-import { ofAllDays, type CardStatus, type ProposedTaskItem } from '@steady/stores/assistant'
+import {
+  ofAllDays,
+  shownTasks,
+  type CardStatus,
+  type ProposedTaskItem,
+} from '@steady/stores/assistant'
 import type { EditedTask, TaskValues } from '@steady/task-sync'
 import { projectLabel } from '@steady/task-sync/project'
 import {
@@ -20,7 +25,7 @@ import { largeLetters, told } from '../chat-text'
 import { RowMeta, RowProject, RowRepeat, RowValue, Turned } from './card-row'
 import { ChangeCard, type ProposalCardProps } from './change-card'
 import { DayPick } from './day-pick'
-import { shownTasks, TaskRow } from './task-row'
+import { TaskRow } from './task-row'
 
 /** «Перенос» or «Изменения»: what each task has now and what it gets. */
 export const EditsCard = observer(function EditsCard(props: ProposalCardProps) {

@@ -1,10 +1,9 @@
+import { productionOrigins } from '@steady/native-session'
 import { fetch as nativeFetch } from 'expo/fetch'
 import { Platform } from 'react-native'
 
 const host = Platform.OS === 'android' ? '10.0.2.2' : 'localhost'
-// The phones meet the Assistant of production with #368, once their cards are built: null becomes
-// `productionOrigins.assistant` then.
-const known = __DEV__ ? `https://${host}:8004` : null
+const known = __DEV__ ? `https://${host}:8004` : productionOrigins.assistant
 /** Null when this build does not know where the Assistant is; an empty one leaves the app without it. */
 export const assistantOrigin = (process.env.EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN ?? known) || null
 

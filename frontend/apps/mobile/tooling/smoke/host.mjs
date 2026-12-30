@@ -1,4 +1,4 @@
-// Processes, locks and paths shared by the parts of `mise run mobile:smoke`.
+// Processes, locks and paths shared by the parts of `mise run mobile:smoke` and the commands beside it.
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -138,6 +138,12 @@ export function tryLock(name) {
     if (error.message.includes('locked')) return null
     throw error
   }
+}
+
+/** Brings the dependencies up to the checkout, which may have moved since the last install. */
+export function installDependencies() {
+  const install = ['--dir', 'frontend', 'install', '--frozen-lockfile', '--prefer-offline']
+  return run('pnpm', install, { env: { ...process.env, CI: '1' } })
 }
 
 /** Points the tools at Xcode and the Android SDK, whatever the shell has. */

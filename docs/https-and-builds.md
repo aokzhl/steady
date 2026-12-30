@@ -65,7 +65,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Адреса серверов
 
-Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Исключение – `assistant:production`, у неё там [свой аккаунт](assistant-production.md#проверить-в-собранном-steadyapp). Пустой `STEADY_ASSISTANT_ORIGIN` убирает Ассистента: приложение работает как прежде, а кнопки и ⌘J нет. Как Ассистент работает в production – в [отдельном документе](assistant-production.md).
+Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Исключение – `assistant:production` и `assistant:phone`, у них там [свой аккаунт](assistant-production.md#проверить-в-собранном-steadyapp). Пустой `STEADY_ASSISTANT_ORIGIN` убирает Ассистента: приложение работает как прежде, а кнопки и ⌘J нет. Как Ассистент работает в production – в [отдельном документе](assistant-production.md).
 
 ## Подпись Steady.app
 
@@ -79,9 +79,12 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Готовая мобильная сборка
 
-Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Адреса Ассистента в production у телефона пока нет: его подключает #368. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN`, `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` и `EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN` (пустая оставляет приложение без Ассистента): устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
+Релизная сборка подключается к production (`productionOrigins` в `@steady/native-session`), сборка для разработки – к сервисам на этом компьютере. Другие адреса Expo читает во время сборки из `EXPO_PUBLIC_STEADY_SSO_ORIGIN`, `EXPO_PUBLIC_STEADY_FOCUS_ORIGIN`, `EXPO_PUBLIC_STEADY_SYNC_ORIGIN` и `EXPO_PUBLIC_STEADY_ASSISTANT_ORIGIN` (пустая оставляет приложение без Ассистента): устройство должно открывать их по HTTPS. Запускайте команды из корня репозитория.
 
 ```sh
+# Собрать и поставить на iPhone, подключённый кабелем или по той же Wi-Fi
+mise run mobile:iphone
+
 # Собрать iOS .app для симулятора
 mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
   --device generic --no-bundler --output test-results/release/ios-build
@@ -90,14 +93,16 @@ mise exec -- pnpm --dir frontend/apps/mobile ios --configuration Release \
 mise exec -- pnpm --dir frontend/apps/mobile android --variant release --no-bundler
 ```
 
-Сборка для физического iPhone компилирует нативные модули PowerSync и op-sqlite под `iphoneos`. После `expo prebuild` подставьте команду разработчика Apple:
+### Настоящий iPhone
 
-```sh
-mise exec -- pnpm --dir frontend/apps/mobile exec expo prebuild --platform ios
-mise exec -- xcodebuild -workspace frontend/apps/mobile/ios/Steady.xcworkspace -scheme Steady \
-  -configuration Release -destination generic/platform=iOS \
-  DEVELOPMENT_TEAM=<TEAM_ID> -allowProvisioningUpdates build
-```
+`mise run mobile:iphone` собирает релизную сборку, проверяет, что она знает адреса production, ставит её на iPhone и печатает, до какого числа действует подпись. Задачи и вход на телефоне остаются. `mise run mobile:iphone build` только собирает, телефон не нужен.
+
+- Нужны Xcode с вашим Apple ID и сертификат [Apple Development](#подпись-steadyapp). Команду Apple скрипт берёт из сертификата, другую задаёт `STEADY_APPLE_TEAM`.
+- Телефон должен быть разблокирован, с включённым «Режимом разработчика»: «Настройки» → «Конфиденциальность и безопасность».
+- С бесплатным Apple ID приложение запускается **семь дней**, потом iOS его не открывает. Запустите команду ещё раз: данные не пропадут.
+- Если iOS не доверяет разработчику: «Настройки» → «Основные» → «VPN и управление устройством» → ваш Apple ID → «Доверять».
+
+### Android с другими адресами
 
 При смене адресов API для Android пересоберите JS-бандл через Gradle командой ниже, подставив нужные адреса. `--rerun` принудительно обновляет бандл. Для тестирования локальных сервисов Compose по HTTP на `127.0.0.1` используйте `adb reverse` и эмулятор Android 17 (API 37). В примере указан `arm64-v8a`. Для другого эмулятора возьмите архитектуру из `adb -s emulator-5554 shell getprop ro.product.cpu.abi`.
 

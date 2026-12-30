@@ -1,4 +1,4 @@
-// Builds the native app for one platform. A build is reused while its Expo Fingerprint stays the same; CI
+// Builds the native app for one platform. A build for the smokes is reused while its Expo Fingerprint stays the same; CI
 // keeps its release build by the same fingerprint (release-smoke.mjs).
 import {
   copyFileSync,
@@ -52,32 +52,60 @@ async function prebuild(platform, log) {
   )
 }
 
-async function buildIos(output, log, configuration) {
+/** Compiles the iOS app into `derived`; `settings` tell Xcode for what. */
+async function compileIos({ derived, log, configuration, settings }) {
   await prebuild('ios', log)
   const cwd = join(mobile, 'ios')
-  const derived = join(output, 'derived')
   await run('pod', ['install'], { cwd, log })
   await run(
     'xcodebuild',
-    // Xcode takes options in pairs.
+    // Most options of Xcode are pairs.
     [
       ...['-workspace', 'Steady.xcworkspace'],
       ...['-scheme', 'Steady'],
       ...['-configuration', configuration],
-      ...['-sdk', 'iphonesimulator'],
-      ...['-destination', 'generic/platform=iOS Simulator'],
       ...['-derivedDataPath', derived],
-      `ARCHS=${arm ? 'arm64' : 'x86_64'}`,
+      ...settings,
       'COMPILER_INDEX_STORE_ENABLE=NO',
       'build',
     ],
     { cwd, log },
   )
+}
+
+async function buildIos(output, log, configuration) {
+  const derived = join(output, 'derived')
+  const settings = [
+    ...['-sdk', 'iphonesimulator'],
+    ...['-destination', 'generic/platform=iOS Simulator'],
+    `ARCHS=${arm ? 'arm64' : 'x86_64'}`,
+  ]
+  await compileIos({ derived, log, configuration, settings })
   renameSync(
     join(derived, `Build/Products/${configuration}-iphonesimulator`, product.ios),
     join(output, product.ios),
   )
   rmSync(derived, { recursive: true })
+}
+
+/**
+ * Builds the release app for a real iPhone, signed by the Apple team `team`, and returns its path in the cache.
+ * Xcode gets the profile for it from Apple.
+ */
+export async function buildForIphone({ team, log }) {
+  const output = join(cache, 'iphone')
+  const derived = join(output, 'derived')
+  rmSync(output, { recursive: true, force: true })
+  const settings = [
+    ...['-destination', 'generic/platform=iOS'],
+    '-allowProvisioningUpdates',
+    `DEVELOPMENT_TEAM=${team}`,
+  ]
+  await compileIos({ derived, log, configuration: 'Release', settings })
+  const app = join(output, product.ios)
+  renameSync(join(derived, 'Build/Products/Release-iphoneos', product.ios), app)
+  rmSync(derived, { recursive: true })
+  return app
 }
 
 async function buildAndroid(output, log, configuration) {

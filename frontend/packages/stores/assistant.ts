@@ -59,6 +59,7 @@ export {
 export {
   cardStanding,
   shownEntries,
+  shownTasks,
   takenInCard,
   type CardStanding,
 } from './model/assistant/card-standing.ts'

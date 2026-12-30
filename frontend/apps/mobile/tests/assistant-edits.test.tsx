@@ -249,6 +249,16 @@ test('a card out of date applies nothing, and «Обновить» brings the ta
   expect(card().getByText('Перенесено: 1')).toBeOnTheScreen()
 })
 
+test('what could not be applied is not among what was', async () => {
+  const problem = 'Задача в архивном проекте.'
+  await openEdits(() => [moved('Анкета'), moved('Лекция', { problem })])
+  expect(rowOf(1).getByText(problem)).toBeOnTheScreen()
+  await decide('apply-proposal')
+  expect(card().getByText('Перенесено: 1')).toBeOnTheScreen()
+  expect(screen.getAllByTestId('proposal-row')).toHaveLength(1)
+  expect(rowOf(0).getByText('Анкета')).toBeOnTheScreen()
+})
+
 test('the steps of a task are corrected and added under their new names', async () => {
   const titles = ['Ссылки', 'Видео', 'Чат']
   proposes('propose_subtasks', () => ({ kind: 'subtasks', parent: cardTask('Прототип'), titles }))

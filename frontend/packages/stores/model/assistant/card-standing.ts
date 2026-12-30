@@ -46,11 +46,22 @@ export function takenInCard(
   )
 }
 
-/** The changes of projects and labels that a card has as it stands: all of them until it is decided. */
-export function shownEntries({ entries }: Pick<Proposal, 'entries'>, status: CardStatus) {
-  if (status === 'pending') return entries
-  const chosen = entries.filter(({ isChosen }) => isChosen)
+/** The rows that a card has as it stands: all of them until it is decided. */
+function shownOf<Row extends { isChosen: boolean; isOffered: boolean }>(
+  rows: readonly Row[],
+  status: CardStatus,
+) {
+  if (status === 'pending') return rows
+  const chosen = rows.filter(({ isChosen }) => isChosen)
   if (status === 'applied') return chosen.filter(({ isOffered }) => isOffered)
   // With nothing chosen a declined card still tells what was proposed.
-  return chosen.length > 0 ? chosen : entries
+  return chosen.length > 0 ? chosen : rows
 }
+
+/** The changes of projects and labels that a card shows. */
+export const shownEntries = ({ entries }: Pick<Proposal, 'entries'>, status: CardStatus) =>
+  shownOf(entries, status)
+
+/** The tasks that a card changes or deletes, as it shows them. */
+export const shownTasks = ({ tasks }: Pick<Proposal, 'tasks'>, status: CardStatus) =>
+  shownOf(tasks, status)

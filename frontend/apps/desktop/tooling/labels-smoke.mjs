@@ -307,6 +307,8 @@ try {
   await rename('чтение', 'книги')
   await expect(link('книги')).toBeFocused()
   await rename('книги', 'чтение')
+  // The focus comes back once it is saved, and would leave the next menu.
+  await expect(link('чтение')).toBeFocused()
   await labels().getByRole('button', { name: 'Закрыть' }).click()
   await expect(labels().getByRole('alert')).toHaveCount(0)
 

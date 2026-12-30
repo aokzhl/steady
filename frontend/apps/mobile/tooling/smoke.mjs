@@ -39,6 +39,7 @@ import {
 } from './smoke/flows.mjs'
 import {
   cache,
+  installDependencies,
   mobile,
   prepareToolchains,
   root,
@@ -144,9 +145,7 @@ async function main() {
     throw new Error('Сценарии с тегами account и sso запускайте отдельно: сервер у них разный.')
   }
   await prepareToolchains(platforms)
-  // The checkout may have moved since the last install.
-  const install = ['--dir', 'frontend', 'install', '--frozen-lockfile', '--prefer-offline']
-  await run('pnpm', install, { env: { ...process.env, CI: '1' } })
+  await installDependencies()
   if (needsStand) {
     for (const service of ['sso', 'focus']) {
       await run('uv', ['sync', '--locked', '--project', `backend/services/${service}`])

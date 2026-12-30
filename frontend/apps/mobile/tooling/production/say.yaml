@@ -1,0 +1,20 @@
+appId: app.steady.mobile
+# Sends PHRASE in the open chat and waits for the end of the reply.
+---
+- tapOn:
+    id: assistant-message
+- waitForAnimationToEnd
+- inputText: ${PHRASE}
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible:
+      id: stop-reply
+    timeout: 5000
+    optional: true
+- runFlow: settled.yaml
+# The finger on the talk takes the keyboard away.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 30%
+- waitForAnimationToEnd

@@ -1,0 +1,8 @@
+appId: app.steady.mobile
+# The reply that was left in the middle is there to its end.
+---
+- extendedWaitUntil:
+    visible: 90\.
+    timeout: 60000
+- runFlow: settled.yaml
+- assertNotVisible: Ответ оборвался.*

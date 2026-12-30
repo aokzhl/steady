@@ -40,6 +40,10 @@ run = "bash tooling/try-assistant.sh"
 description = "Проверить Ассистента в собранном Steady.app с production и настоящей моделью, меньше цента: [stop]"
 run = "tooling/one-at-a-time.sh node --experimental-strip-types --no-warnings frontend/apps/desktop/tooling/assistant-production.mjs"
 
+[tasks."assistant:phone"]
+description = "Проверить Ассистента с production на симуляторе iPhone и Mac с одним аккаунтом, около цента: [outside]"
+run = "tooling/one-at-a-time.sh node --experimental-strip-types --no-warnings frontend/apps/mobile/tooling/assistant-phone.mjs"
+
 [tasks."sso:check"]
 description = "Проверить сервис sso"
 dir = "backend/services/sso"
@@ -163,6 +167,10 @@ run = "pnpm ios"
 description = "Собрать и открыть Steady на эмуляторе Android"
 dir = "frontend/apps/mobile"
 run = "pnpm android"
+
+[tasks."mobile:iphone"]
+description = "Собрать Steady для production и поставить на подключённый iPhone: [build] только собирает"
+run = "tooling/one-at-a-time.sh node --experimental-strip-types --no-warnings frontend/apps/mobile/tooling/iphone.mjs"
 
 [tasks."mobile:smoke"]
 description = "Прогнать сценарии Maestro: [ios|android] [light] [dark] [сценарий...]"

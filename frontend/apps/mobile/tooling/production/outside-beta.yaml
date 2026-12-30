@@ -1,0 +1,21 @@
+appId: app.steady.mobile
+# An account of production that is not in the beta: no button of the Assistant, and the settings tell why.
+---
+- runFlow:
+    file: ../parts/assistant-sign-in.yaml
+    env:
+      ASSISTANT_IS: away
+- tapOn:
+    id: nav-more
+- tapOn:
+    id: nav-settings
+- scrollUntilVisible:
+    element: Пока доступен только участникам беты
+- takeScreenshot: outside-settings
+- assertNotVisible:
+    id: nav-assistant
+- tapOn:
+    id: nav-tasks
+- assertNotVisible:
+    id: nav-assistant
+- takeScreenshot: outside-tasks

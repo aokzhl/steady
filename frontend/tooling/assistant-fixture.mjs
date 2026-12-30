@@ -180,6 +180,17 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     for (const { tell } of [...listeners]) tell()
   }
   const lastReply = () => [...chats.values()].at(-1).replies.at(-1)
+  const chatThatBegins = (text) =>
+    [...chats].find(([, { replies }]) => replies[0].message.text === text)
+  /** Another device of `owner` asks in `chat`, and gets the whole recorded answer `name`. */
+  async function askElsewhere(owner, chat, name) {
+    const { asked: text } = await read(name)
+    next.unshift(name)
+    const today = new Date().toLocaleDateString('sv')
+    const context = { today, projects: [], labels: [] }
+    const message = { id: randomUUID(), text }
+    goOn(await start(owner, chat, { id: randomUUID(), message, context }))
+  }
 
   return {
     ...{ asked, stopped, followed },
@@ -203,22 +214,17 @@ export function createAssistantFixture({ isInBeta = true, isConsentGiven = true 
     /** The account has a chat from another device, with the whole recorded answer `name`; tells its id. */
     async hasChat(account, name) {
       const chat = randomUUID()
-      const { asked: text } = await read(name)
-      next.unshift(name)
-      const today = new Date().toLocaleDateString('sv')
-      const context = { today, projects: [], labels: [] }
-      goOn(
-        await start(account, chat, {
-          id: randomUUID(),
-          message: { id: randomUUID(), text },
-          context,
-        }),
-      )
+      await askElsewhere(account, chat, name)
       return chat
+    },
+    /** Another device goes on with the chat that begins with `text`, and the ones that show it hear nothing of it. */
+    async goesOn(text, name) {
+      const [chat, { owner }] = chatThatBegins(text)
+      await askElsewhere(owner, chat, name)
     },
     /** The chat that begins with `text` was last used `days` ago. */
     ages(text, days) {
-      const kept = [...chats.values()].find(({ replies }) => replies[0].message.text === text)
+      const [, kept] = chatThatBegins(text)
       kept.usedAt -= days * 86_400_000
     },
     /** The model writes the rest of the last reply, whether or not anybody listens. */
