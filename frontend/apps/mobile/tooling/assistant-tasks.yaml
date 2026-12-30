@@ -26,26 +26,36 @@ tags:
 - assertVisible: по понедельникам
 - takeScreenshot: assistant-create
 
-# The keyboard does not cover the title that is typed, also the lowest one.
+# The keyboard does not cover the title that is typed, also the lowest one. The words are Latin: other letters
+# Maestro types on Android with a keyboard of its own, which takes the focus away.
 - tapOn:
     id: proposal-title
     index: 2
 - eraseText: 10
-- inputText: Плавание
+- inputText: Swim
 - assertVisible:
     id: proposal-title
-    text: Плавание
+    text: Swim
+- waitForAnimationToEnd
 - takeScreenshot: assistant-create-typing
 - pressKey: Enter
+- waitForAnimationToEnd
 - tapOn:
     id: proposal-title
     index: 0
-- inputText: ' сегодня'
+- waitForAnimationToEnd
+- inputText: ' 24'
+- waitForAnimationToEnd
 - pressKey: Enter
+- waitForAnimationToEnd
 
 # «Расписание» and the choice of a project are those of any task.
 - tapOn: 'День: Завтра, 10:00'
-- tapOn: Сегодня
+# The list under the chat has the same word.
+- tapOn:
+    text: Сегодня
+    childOf:
+      id: schedule
 - tapOn:
     id: schedule-time
 - tapOn: '18:00'
@@ -95,12 +105,12 @@ tags:
 - assertTrue: ${output.assistant.length === 2 && output.assistant[1].tool_results[0].output.tasks.length === 2}
 - assertTrue: ${output.assistant[1].tool_results[0].output.tasks[0].time === '18:00'}
 - assertTrue: ${output.assistant[1].tool_results[0].output.tasks[0].project === null}
-- assertTrue: ${output.assistant[1].tool_results[0].output.tasks[1].title === 'Плавание'}
+- assertTrue: ${output.assistant[1].tool_results[0].output.tasks[1].title === 'Swim'}
 
 # With one of them done «Отменить» takes nothing away, and tells why.
 - tapOn:
     id: close-assistant
-- assertVisible: Сходить к врачу сегодня, Сегодня, 18:00.*
+- assertVisible: Сходить к врачу 24, Сегодня, 18:00.*
 - tapOn:
     id: task-checkbox
     index: 0
