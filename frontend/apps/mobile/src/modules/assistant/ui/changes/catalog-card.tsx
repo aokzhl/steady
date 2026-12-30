@@ -15,20 +15,21 @@ import {
   isOfLabel,
   takenProblem,
 } from '@steady/task-sync/proposal'
-import ArrowRight from 'lucide-react-native/icons/arrow-right'
-import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import Hash from 'lucide-react-native/icons/hash'
 import { observer } from 'mobx-react-lite'
 import type { PropsWithChildren, ReactNode } from 'react'
-import { Text, useWindowDimensions, View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { ColorPick, ProjectDot } from '@/modules/projects'
 import { useLabels } from '@/modules/space'
+import { GoneText } from '@/shared/ui/struck-text'
 import { useColors } from '@/shared/ui/theme'
 import { said } from '../chat-text'
 import {
+  Becomes,
   CardRow,
   Marked,
   RowMeta,
+  RowProblem,
   RowTitle,
   RowValue,
   titleRoom,
@@ -141,19 +142,13 @@ const Name = ({ mark, was, isTyped, children }: NameProps) => {
       <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 7 }}>
         {was !== undefined && (
           <>
-            <Text
-              style={{
-                ...titleStyle,
-                flexShrink: 1,
-                paddingTop: titleRoom,
-                color: colors['muted-foreground'],
-                textDecorationLine: 'line-through',
-              }}
-            >
-              {was}
-            </Text>
+            <View style={{ flexShrink: 1, paddingTop: titleRoom }}>
+              <GoneText style={{ ...titleStyle, color: colors['muted-foreground'] }}>
+                {was}
+              </GoneText>
+            </View>
             <View style={besideLine}>
-              <ArrowRight size={14} color={colors['muted-foreground']} />
+              <Becomes />
             </View>
           </>
         )}
@@ -173,13 +168,12 @@ type ColorProps = {
 const Color = observer(function Color({ item, isOpen }: ColorProps) {
   const { color, change } = item
   const { before } = item.entry
-  const muted = useColors()['muted-foreground']
   return (
     <>
       {before && (
         <>
           <Swatch color={before.color} goes />
-          <ArrowRight size={13} color={muted} />
+          <Becomes />
         </>
       )}
       {isOpen ? (
@@ -197,16 +191,3 @@ const Swatch = ({ color, goes = false }: { color: ProjectColor | null; goes?: bo
     <RowValue goes={goes}>{projectColorName(color)}</RowValue>
   </Marked>
 )
-
-/** Why nothing can be done with a change, or not until it is corrected. */
-const RowProblem = ({ children }: { children: string }) => {
-  const colors = useColors()
-  return (
-    <View accessibilityRole="alert" style={{ flexDirection: 'row', gap: 5, marginTop: 3 }}>
-      <CircleAlert size={12} color={colors['priority-medium']} style={{ marginTop: 3 }} />
-      <Text style={{ flex: 1, color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
-        {children}
-      </Text>
-    </View>
-  )
-}

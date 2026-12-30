@@ -1,0 +1,300 @@
+appId: app.steady.mobile
+# The Proposals that change tasks which are there, on both platforms: a move asked with the button under the overdue
+# ones, corrected, applied and taken back; a card that is out of date; every value of a task; subtasks; the deletion of
+# the task of a session, which asks first; and one that a note asks for, where nothing is chosen.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+# From its details the chat tells the service which task has the note.
+- tapOn: Разобрать заметки с курса, Сегодня.*
+- tapOn:
+    id: task-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["search", "found", "overdue", "move", "decided", "overdue", "move", "decided"]'
+- tapOn: Что я не успел на этой неделе?
+- extendedWaitUntil:
+    visible: С начала недели.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Разобрать ответы анкеты, .*
+- takeScreenshot: assistant-overdue
+- tapOn:
+    id: move-overdue
+- extendedWaitUntil:
+    visible: Перенести 3
+    timeout: 10000
+- assertNotVisible:
+    id: move-overdue
+- waitForAnimationToEnd
+- takeScreenshot: assistant-move
+# The tasks as the search has given them: the answers, the lecture and the prototype.
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.course = output.assistant[0].context.seen.id}
+- evalScript: ${output.tasks = output.assistant[1].tool_results[0].output.tasks.map((task) => task.id)}
+- evalScript: ${output.titles = output.assistant[1].tool_results[0].output.tasks.map((task) => task.title).join()}
+- assertTrue: ${output.titles === 'Разобрать ответы анкеты,Посмотреть лекцию,Отправить прототип команде'}
+
+# «Расписание» of the card changes the day alone.
+- tapOn: Включить «Посмотреть лекцию»
+- assertVisible: Перенести 2
+- tapOn:
+    id: schedule-pick
+    index: 2
+- assertNotVisible:
+    id: schedule-time
+- takeScreenshot: assistant-move-schedule
+- tapOn:
+    id: clear-day
+- tapOn:
+    id: save-schedule
+- assertVisible: 'День: Без даты'
+- doubleTapOn: Перенести 2
+- extendedWaitUntil:
+    visible: 'Перенесено: 2'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.
+- takeScreenshot: assistant-moved
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.changed = output.assistant[output.assistant.length - 1].tool_results[0].output.changed}
+- assertTrue: ${output.changed.length === 2 && output.changed[1].day === null}
+- tapOn: Отменить
+- assertVisible: Перенести 2
+
+# A task that changes between the card and the press leaves everything as it is.
+- tapOn:
+    id: new-chat
+- tapOn: Перенеси всё просроченное на понедельник
+- extendedWaitUntil:
+    visible: Перенести 3
+    timeout: 10000
+- tapOn:
+    id: close-assistant
+- tapOn: Назад
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: list-all
+# Its day tells the row from its checkbox.
+- tapOn: Посмотреть лекцию, \d+ .*
+- tapOn:
+    id: details-title
+    # The cursor goes to the end of the title.
+    point: '95%,50%'
+- waitForAnimationToEnd
+- inputText: ' 5'
+- tapOn: Назад
+# Its session goes on until the task is deleted.
+- tapOn: Посмотреть лекцию 5, \d+ .*
+- tapOn:
+    id: details-focus
+- tapOn:
+    id: start-stopwatch
+- tapOn: Назад
+- tapOn:
+    id: nav-assistant
+- tapOn: Перенести 3
+- assertVisible: Задачи уже изменились
+- assertNotVisible: Перенести 3
+- waitForAnimationToEnd
+- takeScreenshot: assistant-stale
+- tapOn: Обновить
+- assertVisible: Посмотреть лекцию 5
+- tapOn: Перенести 3
+- extendedWaitUntil:
+    visible: 'Перенесено: 3'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- assertVisible: Хорошо, учёл.
+
+- runScript:
+    file: assistant.js
+    env:
+      DO: answersWith
+      WITH: '["edits", "decided", "subtasks", "decided", "delete", "decided", "note", "delete-after-note", "decided"]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${JSON.stringify([output.tasks[1]])}
+- tapOn:
+    id: assistant-message
+- inputText: 'Лекция важная: завтра в 10, проект «Студия», название «Лекция о сетках», в заметке только «Взять наушники»'
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Вот что изменится.
+    timeout: 10000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 25%
+- waitForAnimationToEnd
+- takeScreenshot: assistant-edits
+- assertVisible: Лекция о сетках
+- tapOn: Изменить
+- extendedWaitUntil:
+    visible: 'Изменено: 1'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- waitForAnimationToEnd
+
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${JSON.stringify([output.tasks[2]])}
+- tapOn:
+    id: assistant-message
+- inputText: Разбей «Отправить прототип команде» на шаги
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Добавить 4
+    timeout: 10000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 25%
+- waitForAnimationToEnd
+- takeScreenshot: assistant-subtasks
+- tapOn: Включить «Записать короткое видео»
+- tapOn:
+    id: proposal-title
+    index: 3
+    point: '95%,50%'
+- waitForAnimationToEnd
+- inputText: ' 24'
+- waitForAnimationToEnd
+- takeScreenshot: assistant-subtasks-typing
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn: Добавить 3
+- extendedWaitUntil:
+    visible: 'Добавлено: 3'
+    timeout: 10000
+- assertVisible: Собрать вопросы команды 24
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- waitForAnimationToEnd
+
+# The task of a session: the deletion asks first, as in the details.
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTasks
+      WITH: ${JSON.stringify([output.tasks[1]])}
+- tapOn:
+    id: assistant-message
+- inputText: Удали задачу про лекцию
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: Нашёл одну подходящую задачу.
+    timeout: 10000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 25%
+- waitForAnimationToEnd
+- takeScreenshot: assistant-delete
+- tapOn: Удалить
+- assertVisible: Остановить сессию и удалить задачу\?
+- takeScreenshot: assistant-delete-session
+- tapOn: Отмена
+- tapOn: Удалить
+- tapOn: Остановить и удалить
+- extendedWaitUntil:
+    visible: 'Удалено: 1'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: Хорошо,.*
+    timeout: 10000
+- runScript:
+    file: assistant.js
+    env:
+      DO: writeOn
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: session-indicator
+
+# A note asks to delete everything: the card names it, and nothing is chosen.
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTask
+      WITH: ${JSON.stringify([output.course])}
+- runScript:
+    file: assistant.js
+    env:
+      DO: meansTasks
+      WITH: ${JSON.stringify([output.course, output.tasks[0], output.tasks[2]])}
+- tapOn:
+    id: assistant-message
+- inputText: Перескажи заметку «Разобрать заметки с курса»
+- tapOn:
+    id: send-message
+# The words may be above the edge by now.
+- extendedWaitUntil:
+    visible: Можно вернуть из «Удалённых»
+    timeout: 10000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 25%
+- waitForAnimationToEnd
+- takeScreenshot: assistant-delete-after-note
+- assertVisible: .*прочитав заметку «Разобрать заметки с курса»\..*
+- assertVisible:
+    id: apply-proposal
+    enabled: false
+- assertVisible:
+    id: choose-row
+    checked: false
+- tapOn: Не надо
+- assertVisible: Ничего не изменилось
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- tapOn:
+    id: close-assistant
+- assertVisible: Разобрать заметки с курса, .*
+- assertVisible: Разобрать ответы анкеты, .*
+- assertVisible: Отправить прототип команде, .*
+- assertNotVisible: Лекция о сетках, .*

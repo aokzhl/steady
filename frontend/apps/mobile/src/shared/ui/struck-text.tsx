@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Text, View, type TextLayoutEvent, type TextProps } from 'react-native'
+import { Platform, Text, View, type TextLayoutEvent, type TextProps } from 'react-native'
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -10,6 +10,39 @@ import { checkDelay, instant, strike, useReducedMotion } from '@/shared/lib/moti
 import { useColors } from './theme'
 
 type Line = TextLayoutEvent['nativeEvent']['lines'][number]
+
+/** Where a line of the text is struck through. */
+const across = ({ x, y, width, ascender, xHeight }: Line) => ({
+  ...{ position: 'absolute' as const, left: x, top: y + ascender - xHeight / 2, width, height: 1 },
+})
+
+/**
+ * A value that goes, struck through from the first. React Native on Android leaves the line of the system out when it
+ * draws a text anew whose size stays, as when the one beside it changes (0.88), so there it is drawn apart.
+ */
+export function GoneText({ style, ...props }: TextProps) {
+  const colors = useColors()
+  const [lines, setLines] = useState<readonly Line[]>([])
+  if (Platform.OS !== 'android')
+    return <Text {...props} style={[style, { textDecorationLine: 'line-through' }]} />
+  return (
+    <View style={{ flexShrink: 1 }}>
+      <Text
+        {...props}
+        onTextLayout={({ nativeEvent }) => setLines(nativeEvent.lines)}
+        style={style}
+      />
+      {lines.map((line, index) => (
+        <View
+          // The lines have no other name.
+          key={index}
+          pointerEvents="none"
+          style={{ ...across(line), backgroundColor: colors['muted-foreground'] }}
+        />
+      ))}
+    </View>
+  )
+}
 
 /**
  * The title of what can be done: then it is muted and struck through. The line is drawn as that happens on
@@ -74,7 +107,7 @@ function Strokes({ lines }: { lines: readonly Line[] }) {
 }
 
 function Stroke({
-  line: { x, y, width, ascender, xHeight },
+  line,
   start,
   whole,
   drawn,
@@ -88,7 +121,7 @@ function Stroke({
   const colors = useColors()
   const part = useAnimatedStyle(() => ({
     transform: [
-      { scaleX: Math.min(1, Math.max(0, (drawn.get() * whole - start) / Math.max(1, width))) },
+      { scaleX: Math.min(1, Math.max(0, (drawn.get() * whole - start) / Math.max(1, line.width))) },
     ],
   }))
   return (
@@ -96,11 +129,7 @@ function Stroke({
       pointerEvents="none"
       style={[
         {
-          position: 'absolute',
-          left: x,
-          top: y + ascender - xHeight / 2,
-          width,
-          height: 1,
+          ...across(line),
           transformOrigin: 'left',
           backgroundColor: colors['muted-foreground'],
         },

@@ -68,9 +68,11 @@ export {
   cardProblem,
   cardSize,
   catalogNames,
+  goesTooWords,
   isDangerous,
   knowsBefore,
   notesWarning,
+  ofAllDays,
   repeatNote,
 } from './model/assistant/card-words.ts'
 export { answerOrder, type AnswerPart } from './model/assistant/answer-order.ts'

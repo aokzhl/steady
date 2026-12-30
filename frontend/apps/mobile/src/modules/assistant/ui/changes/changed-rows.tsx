@@ -1,5 +1,6 @@
 import ArrowRight from 'lucide-react-native/icons/arrow-right'
 import { Text, useWindowDimensions, View } from 'react-native'
+import { GoneText } from '@/shared/ui/struck-text'
 import { useColors } from '@/shared/ui/theme'
 import { cardPadding } from '../card'
 import { largeLetters, told } from '../chat-text'
@@ -39,9 +40,7 @@ export const ChangedRows = ({ rows }: ChangedRowsProps) => {
           >
             {before !== null && (
               <>
-                <Text style={{ ...muted, flexShrink: 1, textDecorationLine: 'line-through' }}>
-                  {before}
-                </Text>
+                <GoneText style={{ ...muted, flexShrink: 1 }}>{before}</GoneText>
                 <ArrowRight size={12} color={colors['muted-foreground']} />
               </>
             )}

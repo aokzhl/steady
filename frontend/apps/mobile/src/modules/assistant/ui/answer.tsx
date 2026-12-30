@@ -25,6 +25,9 @@ export const Answer = observer(function Answer({ chat, answer, isLast }: AnswerP
       .slice(0, index)
       .map((part) => (part.type === 'text' ? part.text : ''))
       .join('')
+  /** A card that follows has a question of its own. */
+  const hasCardAfter = (index: number) =>
+    parts.slice(index + 1).some((part) => 'toolCallId' in part)
   const kinds = parts.map((part): AnswerPart => {
     // An empty one says nothing yet.
     if (part.type === 'text') return part.text.trim() === '' ? 'other' : 'text'
@@ -39,7 +42,14 @@ export const Answer = observer(function Answer({ chat, answer, isLast }: AnswerP
       return <ProposalCard key={index} proposal={proposal} isReadOnly={chat.isReadOnly} />
     const shown = shownIn(part)
     return (
-      shown && <ShownCard key={index} {...{ chat, shown, isLast }} before={wordsBefore(index)} />
+      shown && (
+        <ShownCard
+          key={index}
+          {...{ chat, shown, isLast }}
+          before={wordsBefore(index)}
+          hasCardAfter={hasCardAfter(index)}
+        />
+      )
     )
   })
 })
