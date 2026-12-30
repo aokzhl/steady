@@ -26,6 +26,7 @@ class ConsentText:
     purpose: str
     sent: str
     recipients_note: str
+    """Under «Кому»: who gets the data and when, and what Steady keeps itself."""
     changes: str
     summary: str
     """All of it in a line, for the settings."""
