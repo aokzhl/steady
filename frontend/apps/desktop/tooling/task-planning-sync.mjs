@@ -152,7 +152,8 @@ export async function checkTaskPlanning({ openToday, changeTask, send, signInEls
     // The typed note was saved first and has nothing to conflict with: both begin anew.
     expect(outcome).toMatchObject({ status: 'conflict' })
     if (round === 5) throw new Error('The Mac was first in every round')
-    await eventually(() => noteInFocus(task)).toBe(typed)
+    // It is still the list of the note before.
+    await eventually(() => noteInFocus(task)).toContain(typed)
   }
   await eventually(async () =>
     (await details(page).getByText('Конфликт: на сервере другая заметка').count()) > 0

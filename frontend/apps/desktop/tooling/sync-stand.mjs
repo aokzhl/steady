@@ -17,26 +17,15 @@ export const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
   .map((part) => String(part).padStart(2, '0'))
   .join('-')
 
-export function focusSql(sql) {
-  return execFileSync('docker', [
-    'exec',
-    env('STEADY_POSTGRES_CONTAINER'),
-    'psql',
-    '-X',
-    '-q',
-    '-tA',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'focus',
-    '-d',
-    'focus',
-    '-c',
-    sql,
-  ])
+/** Asks the database of one service, whose role has the same name. */
+function ask(service, sql) {
+  const psql = ['psql', '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1', '-U', service, '-d', service]
+  return execFileSync('docker', ['exec', env('STEADY_POSTGRES_CONTAINER'), ...psql, '-c', sql])
     .toString()
     .trim()
 }
+export const focusSql = (sql) => ask('focus', sql)
+export const assistantSql = (sql) => ask('assistant', sql)
 
 /** Whether Focus holds the occurrence of the titled task as completed: `true`, `false` or ''. */
 export const completedInFocus = (title) =>
