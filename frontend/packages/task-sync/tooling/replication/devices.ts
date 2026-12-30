@@ -248,7 +248,7 @@ export async function openDevices(link: DeviceLink, dir: string) {
 
   const syncTokenA = await mac.syncToken()
   const focusAccount = await fetch(stand.focus + '/account', {
-    headers: { authorization: 'Bearer ' + syncTokenA?.token },
+    headers: { authorization: 'Bearer ' + syncTokenA?.token, connection: 'close' },
   })
   assert.equal(focusAccount.status, 401, 'Focus must not accept a sync token')
 

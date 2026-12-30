@@ -1,7 +1,7 @@
 // The search of the notes (#341) in the packaged app on the stand: a note goes from Steady.app over PowerSync and
 // Focus to the index of the Assistant, is found by its meaning and only by its account. Run by `task-sync-smoke.mjs`.
 import { expect } from '@playwright/test'
-import { env, signInToday } from './sync-stand.mjs'
+import { env, replyTime, signInToday } from './sync-stand.mjs'
 
 const question = 'Где я писал про страховку машины?'
 const title = 'Документы'
@@ -28,6 +28,7 @@ async function ask(page) {
   await field.press('Enter')
   await expect(answer(page)).toHaveText(
     /^(Про страховку есть заметка|Такой заметки не нашёл)\.\s*$/,
+    { timeout: replyTime },
   )
   await expect(field).toBeEnabled()
 }
@@ -60,8 +61,8 @@ export async function checkNotes({ openToday, signOut, signIn }) {
   await expect(found(page)).toHaveCount(0)
   await signOut(page)
   await signIn(page)
-  // The note opened its task in «Все задачи», where a series done today shows its next day: the account
-  // comes back to that list, and the scenarios after this one look for their tasks in Today.
+  // Opening the note took the account to «Все задачи», and a sign-in returns there. The scenarios after this
+  // one look for their tasks in Today: in «Все задачи» a series done today shows its next day.
   await page
     .getByRole('complementary', { name: 'Списки и проекты' })
     .getByRole('button', { name: 'Сегодня', exact: true })

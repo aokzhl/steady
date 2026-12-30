@@ -64,11 +64,13 @@ export async function checkGuestImport({ openToday, signOut, accountA }) {
   expect(focusSql(`SELECT count(*) FROM tasks WHERE title LIKE 'Гостевое%'`)).toBe('0')
   await signOut(page)
   await expect(completion(page, letter)).toBeVisible()
-  // From the file, which was opened anew: the mark was not only shown.
+  // The file of the guest was closed and opened again: the mark is saved, not only shown.
   await expect(completion(page, reading)).toBeChecked()
   await signIn()
   await guestImport(page).getByRole('button', { name: 'Перенести', exact: true }).click()
   await expect(guestImport(page)).toHaveCount(0, { timeout: 30_000 })
+  // Another list would show the next day of the series, which is not done.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Сегодня')
   await expect(completion(page, letter)).not.toBeChecked()
   await expect(completion(page, reading)).toBeChecked()
   // The session stays with the guest.
