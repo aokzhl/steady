@@ -1,0 +1,27 @@
+appId: app.steady.mobile
+# Sends PHRASE in a new chat, which the recordings ANSWERS answer, and waits for a card with the button or the text CARD.
+---
+- tapOn:
+    id: new-chat
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 10000
+- runScript:
+    file: ../assistant.js
+    env:
+      DO: answersWith
+      WITH: ${ANSWERS}
+- tapOn:
+    id: assistant-message
+- waitForAnimationToEnd
+- inputText: ${PHRASE}
+- tapOn:
+    id: send-message
+- extendedWaitUntil:
+    visible: ${CARD}
+    timeout: 10000
+# The finger on the talk takes the keyboard away.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 25%
+- waitForAnimationToEnd
