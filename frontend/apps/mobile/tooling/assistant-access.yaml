@@ -21,6 +21,7 @@ tags:
     timeout: 15000
 - assertNotVisible:
     id: assistant-message
+- assertVisible: .*названия и заметки всех задач отправляются сразу после разрешения и при каждой правке. Чаты хранятся на сервере Steady, пока вы их не удалите
 - takeScreenshot: assistant-consent
 - tapOn:
     id: not-now
