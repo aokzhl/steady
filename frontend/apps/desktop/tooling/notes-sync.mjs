@@ -44,7 +44,10 @@ export async function checkNotes({ openToday, signOut, signIn }) {
   // It goes over Focus, and the index takes a moment.
   await expect(async () => {
     await ask(page)
-    await expect(found(page)).toContainText('Полис ОСАГО до 12 декабря', { timeout: 1000 })
+    await expect(answer(page)).toHaveText('Про страховку есть заметка.', { timeout: 1000 })
+    // Its card comes after the last word. To ask again before that would only begin the wait anew.
+    await expect(found(page)).toBeVisible({ timeout: replyTime })
+    await expect(found(page)).toContainText('Полис ОСАГО до 12 декабря')
   }).toPass({ timeout: 60_000 })
   await expect(found(page).locator('mark')).toHaveText('Полис ОСАГО')
   await found(page)
