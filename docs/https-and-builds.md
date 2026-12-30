@@ -65,7 +65,7 @@ PYTHONPATH=src uv run python -m sso.accounts test@example.test
 
 ## Адреса серверов
 
-Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Пустой `STEADY_ASSISTANT_ORIGIN` убирает Ассистента: приложение работает как прежде, а кнопки и ⌘J нет. Как Ассистент работает в production – в [отдельном документе](assistant-production.md).
+Упакованный Steady.app подключается к production, запуск через `mise run desktop:dev` – к сервисам на этом компьютере. Адреса production лежат в `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`). Другие задают `STEADY_SSO_ORIGIN`, `STEADY_FOCUS_ORIGIN`, `STEADY_SYNC_ORIGIN` и `STEADY_ASSISTANT_ORIGIN` при запуске; проверки без первых трёх не начинаются, чтобы не писать в production. Исключение – `assistant:production`, у неё там [свой аккаунт](assistant-production.md#проверить-в-собранном-steadyapp). Пустой `STEADY_ASSISTANT_ORIGIN` убирает Ассистента: приложение работает как прежде, а кнопки и ⌘J нет. Как Ассистент работает в production – в [отдельном документе](assistant-production.md).
 
 ## Подпись Steady.app
 

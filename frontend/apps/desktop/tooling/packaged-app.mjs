@@ -141,7 +141,7 @@ export async function openPackagedApp(scratch, env, { moves = false, production 
       `--user-data-dir=${join(scratch, 'profile')}`,
     ],
     // The checked app stays behind the apps the developer works in.
-    // Only the checks that name an address have the Assistant: never the one of production.
+    // Only the checks that name an address have the Assistant, and only the one of production has that one.
     {
       cwd: scratch,
       env: {

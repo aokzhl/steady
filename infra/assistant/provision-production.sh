@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Creates the role, the database and the extension of the Assistant in the PostgreSQL of Railway, and gives the
 # role a new password, which goes to ASSISTANT_DB_PASSWORD of the service and is not shown. By hand, once before
-# the first deployment of the service, and again on an empty volume: docs/assistant-production.md. Run again, it
-# only changes the password; the service takes the new one with its next deployment.
+# the first deployment of the service, and again on an empty volume: docs/assistant-production.md. The service has to
+# be there, if only empty. Run again, also after a run that broke off, it only changes the password; the service
+# takes the new one with its next deployment.
 # Arguments go to each call of the Railway CLI, such as --project and --environment.
 set -euo pipefail
 cd "$(dirname "$0")"

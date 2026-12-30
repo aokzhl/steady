@@ -1,10 +1,11 @@
-// The Assistant of production in the packaged Steady.app (#343), with the real model, for a few cents:
+// The Assistant of production in the packaged Steady.app (#343), with the real model, for less than a cent:
 //   mise run assistant:production         the consent, tasks from a text, a move with «Отменить», a note by its
 //                                         meaning, a second Mac, turning it off
 //   mise run assistant:production stop    the same, and before the end it waits until somebody stops the service and
 //                                         starts it again, and checks that the tasks go on meanwhile
 // It signs in to a test account of its own, whose tasks it deletes. How to make and remove the account:
-// docs/assistant-production.md. With the addresses of a stand in STEADY_*_ORIGIN it runs there instead.
+// docs/assistant-production.md. With the addresses of a stand in STEADY_*_ORIGIN, all four of them, it runs there
+// instead, and STEADY_CHECK_PASSWORD_FILE names another file with the password.
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,11 +17,12 @@ import { localToday, storedItems } from './stored-space.mjs'
 // The only one it ever signs in to: it deletes all tasks of the account.
 const email = 'assistant-check@steady.test'
 const passwordFile = process.env.STEADY_CHECK_PASSWORD_FILE ?? join(homedir(), '.steady-check')
-const isStopped = process.argv[2] === 'stop'
-const names = ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN']
-const isStand = names.some((name) => process.env[name])
+const checksStop = process.argv[2] === 'stop'
+const origins = ['SSO', 'FOCUS', 'SYNC', 'ASSISTANT'].map((name) => `STEADY_${name}_ORIGIN`)
+const isStand = origins.some((name) => process.env[name])
+const missing = origins.filter((name) => isStand && !process.env[name])
+if (missing.length > 0) throw new Error('A stand needs ' + missing.join(', ') + ' too')
 const assistant = isStand ? process.env.STEADY_ASSISTANT_ORIGIN : productionOrigins.assistant
-if (!assistant) throw new Error('The apps do not know the address of the Assistant yet')
 const password = (await readFile(passwordFile, 'utf8')).trim()
 
 const today = localToday()
@@ -51,7 +53,18 @@ async function openMac() {
   await form.getByLabel('Пароль').fill(password)
   await form.getByRole('button', { name: 'Войти' }).click()
   await expect(form).toBeHidden(slow)
-  await expect(page.getByRole('region', { name: 'Задачи на сегодня' })).toBeVisible(slow)
+  // Before that the account looks as if it had no tasks.
+  await page.evaluate(async () => {
+    const { scope } = await window.steady.getAccountContext()
+    await new Promise((resolve) => {
+      const stop = window.steady.watchFirstLoad(scope, (load) => {
+        if (load !== 'loaded') return
+        // It may tell at once, before `stop` is there.
+        setTimeout(() => stop())
+        resolve()
+      })
+    })
+  })
   return page
 }
 
@@ -167,13 +180,19 @@ const answers = () =>
     (response) => response.ok,
     () => false,
   )
-const until = (isUp) => expect.poll(answers, { timeout: 15 * 60_000, intervals: [3000] }).toBe(isUp)
+/** Waits until the service is up or down; one request that got lost does not say that it is down. */
+const until = (isUp) =>
+  expect
+    .poll(async () => [await answers(), await answers()], {
+      ...{ timeout: 15 * 60_000, intervals: [3000] },
+    })
+    .toEqual([isUp, isUp])
 
 /**
  * The tasks go on without the service, and what they say meanwhile is found once it is back. The app that starts
- * meanwhile keeps the chat it had open. Returns the page of that start.
+ * meanwhile keeps the chat it had open, where `asked` was asked. Returns the page of that start.
  */
-async function withoutService(page, other) {
+async function withoutService(page, other, asked) {
   say('ОСТАНОВИТЕ Ассистента. Жду до 15 минут…')
   await until(false)
   say('Ассистент не отвечает, проверяю задачи')
@@ -194,7 +213,7 @@ async function withoutService(page, other) {
   say('Задачи идут в обе стороны, Steady после перезапуска говорит, что Ассистент не отвечает')
   say('ЗАПУСТИТЕ Ассистента. Жду до 15 минут…')
   await until(true)
-  await expect(panel(page)).toContainText('Где я писал про страховку?', slow)
+  await expect(panel(page)).toContainText(asked, slow)
   await expect(panel(page)).not.toContainText('Ассистент пока не отвечает')
   await findNote(page, note)
   say('Ассистент вернулся: прежний чат на месте, заметка, написанная без него, найдена')
@@ -239,11 +258,12 @@ try {
   }
   await writeNote(page, note)
   await findNote(page, note)
-  if (isStopped) page = await withoutService(page, other)
+  if (checksStop) page = await withoutService(page, other, note.question)
   await turnOff(page)
   await deleteTasks(page, other)
   say('Готово')
 } finally {
-  for (const app of apps.values()) await app.close()
+  const closed = await Promise.allSettled([...apps.values()].map((app) => app.close()))
+  for (const { reason } of closed) if (reason) console.error(reason)
   for (const scratch of apps.keys()) await rm(scratch, { recursive: true, force: true })
 }
