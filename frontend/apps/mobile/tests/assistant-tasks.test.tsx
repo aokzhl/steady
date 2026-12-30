@@ -198,6 +198,13 @@ test('a title decided about while it is typed in lets the talk follow the answer
   // Once more with the next frame, when what has come is drawn for certain.
   await act(async () => void (await jest.advanceTimersByTimeAsync(20)))
   expect(toEnd).toHaveBeenCalledTimes(2)
+  // iOS tells of the end of that scroll as of one that was thrown: only the finger's own one is followed.
+  const talk = screen.getByTestId('assistant-talk')
+  await act(async () => void fireEvent(talk, 'momentumScrollEnd'))
+  expect(toEnd).toHaveBeenCalledTimes(2)
+  await act(async () => void fireEvent(talk, 'momentumScrollBegin'))
+  await act(async () => void fireEvent(talk, 'momentumScrollEnd'))
+  expect(toEnd).toHaveBeenCalledTimes(3)
 })
 
 test('«Отменить» brings the card back as it was corrected, and tells why it cannot', async () => {

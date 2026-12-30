@@ -97,6 +97,8 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
           glides.current = true
         }}
         onMomentumScrollEnd={() => {
+          // iOS tells it of its own scroll to the end too, which would go on and on.
+          if (!glides.current) return
           glides.current = false
           followEnd()
         }}
