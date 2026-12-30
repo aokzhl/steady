@@ -52,10 +52,10 @@ async function prebuild(platform, log) {
   )
 }
 
-async function buildIos(output, log, configuration) {
+/** Compiles the iOS app into `derived`; `target` are the options and settings of Xcode that tell for what. */
+async function compileIos({ derived, log, configuration, target }) {
   await prebuild('ios', log)
   const cwd = join(mobile, 'ios')
-  const derived = join(output, 'derived')
   await run('pod', ['install'], { cwd, log })
   await run(
     'xcodebuild',
@@ -64,20 +64,48 @@ async function buildIos(output, log, configuration) {
       ...['-workspace', 'Steady.xcworkspace'],
       ...['-scheme', 'Steady'],
       ...['-configuration', configuration],
-      ...['-sdk', 'iphonesimulator'],
-      ...['-destination', 'generic/platform=iOS Simulator'],
       ...['-derivedDataPath', derived],
-      `ARCHS=${arm ? 'arm64' : 'x86_64'}`,
+      ...target,
       'COMPILER_INDEX_STORE_ENABLE=NO',
       'build',
     ],
     { cwd, log },
   )
+}
+
+async function buildIos(output, log, configuration) {
+  const derived = join(output, 'derived')
+  const target = [
+    ...['-sdk', 'iphonesimulator'],
+    ...['-destination', 'generic/platform=iOS Simulator'],
+    `ARCHS=${arm ? 'arm64' : 'x86_64'}`,
+  ]
+  await compileIos({ derived, log, configuration, target })
   renameSync(
     join(derived, `Build/Products/${configuration}-iphonesimulator`, product.ios),
     join(output, product.ios),
   )
   rmSync(derived, { recursive: true })
+}
+
+/**
+ * Builds the release app for a real iPhone, signed by the Apple team `team`, and returns its path in the cache.
+ * Xcode gets the profile for it from Apple.
+ */
+export async function buildForIphone({ team, log }) {
+  const output = join(cache, 'iphone')
+  const derived = join(output, 'derived')
+  rmSync(output, { recursive: true, force: true })
+  const target = [
+    ...['-destination', 'generic/platform=iOS'],
+    '-allowProvisioningUpdates',
+    `DEVELOPMENT_TEAM=${team}`,
+  ]
+  await compileIos({ derived, log, configuration: 'Release', target })
+  const app = join(output, product.ios)
+  renameSync(join(derived, 'Build/Products/Release-iphoneos', product.ios), app)
+  rmSync(derived, { recursive: true })
+  return app
 }
 
 async function buildAndroid(output, log, configuration) {
