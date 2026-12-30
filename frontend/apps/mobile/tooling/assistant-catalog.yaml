@@ -1,0 +1,234 @@
+appId: app.steady.mobile
+# Projects and labels by the cards of the Assistant on both platforms: a new project corrected in its card and taken
+# back, the archive in place of a deletion, a label with a taken name, one renamed elsewhere while its card waits, one
+# that is deleted and comes back, and several changes of which one is left out.
+tags:
+  - assistant
+---
+- runFlow: parts/assistant-sign-in.yaml
+- tapOn:
+    id: nav-assistant
+- extendedWaitUntil:
+    visible: Чем помочь?
+    timeout: 15000
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Создай жёлтый проект «Ремонт»
+      ANSWERS: '["project-create", "decided"]'
+- assertVisible: 'Цвет: Жёлтый'
+- takeScreenshot: assistant-project-create
+# The words are Latin: other letters Maestro types on Android with a keyboard of its own.
+- tapOn:
+    id: proposal-title
+- waitForAnimationToEnd
+- eraseText: 6
+- inputText: Dacha
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: color-pick
+- takeScreenshot: assistant-project-create-color
+- tapOn: Бирюзовый
+- assertVisible: 'Цвет: Бирюзовый'
+- doubleTapOn:
+    id: apply-proposal
+- assertVisible: 'Создано'
+- runFlow: parts/assistant-goes-on.yaml
+- takeScreenshot: assistant-project-created
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.told = output.assistant[output.assistant.length - 1].tool_results[0].output}
+- assertTrue: ${output.told.catalog.length === 1 && output.told.catalog[0].name === 'Dacha' && output.told.catalog[0].color === 'teal'}
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Проект убран в архив'
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Создано'
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Переименуй «Студию» в «Мастерскую»
+      ANSWERS: '["project-rename", "decided"]'
+- assertVisible: '2 задачи'
+- takeScreenshot: assistant-project-rename
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Переименовано'
+- runFlow: parts/assistant-goes-on.yaml
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Переименовать'
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Сделай «Студию» фиолетовой
+      ANSWERS: '["project-color", "decided"]'
+- assertVisible: 'Цвет: Фиолетовый'
+- takeScreenshot: assistant-project-color
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Изменено'
+- runFlow: parts/assistant-goes-on.yaml
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Цвет: Фиолетовый'
+
+# There is no deletion of a project: the archive is offered in its place.
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Удали проект «Студия»
+      ANSWERS: '["project-archive", "decided"]'
+- assertVisible: '2 задачи скроются из общих списков и календаря'
+- takeScreenshot: assistant-project-archive
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Убрано в архив'
+- runFlow: parts/assistant-goes-on.yaml
+- tapOn:
+    id: close-assistant
+- assertNotVisible: Собрать макет.*
+- tapOn:
+    id: nav-assistant
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Верни «Студию» из архива
+      ANSWERS: '["project-restore", "decided"]'
+- takeScreenshot: assistant-project-restore
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Восстановлено'
+- runFlow: parts/assistant-goes-on.yaml
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Создай метку «Важное»
+      ANSWERS: '["label-taken", "decided"]'
+- assertVisible: 'Метка «важное» уже есть. Выберите другое название.'
+- assertVisible:
+    id: apply-proposal
+    enabled: false
+- takeScreenshot: assistant-label-taken
+- tapOn:
+    id: proposal-title
+- waitForAnimationToEnd
+- eraseText: 6
+- inputText: now
+- pressKey: Enter
+- waitForAnimationToEnd
+- assertNotVisible: Метка «важное» уже есть.*
+- takeScreenshot: assistant-label-create
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Создано'
+- runFlow: parts/assistant-goes-on.yaml
+
+# The label gets another name while its card waits.
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Переименуй метку «важное» в «срочное»
+      ANSWERS: '["label-rename", "decided"]'
+- assertVisible: '1 задача'
+- takeScreenshot: assistant-label-rename
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: open-lists
+- tapOn:
+    id: label
+    text: важное.*
+- tapOn:
+    id: label-menu
+- tapOn: Переименовать
+- assertVisible:
+    id: typed-name
+- waitForAnimationToEnd
+- eraseText: 6
+- inputText: main
+- pressKey: Enter
+- assertVisible: '#main'
+- tapOn:
+    id: nav-assistant
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Проекты и метки уже изменились'
+- assertNotVisible:
+    id: apply-proposal
+- takeScreenshot: assistant-label-stale
+- tapOn:
+    id: refresh-proposal
+- assertVisible: 'main'
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Переименовано'
+- runFlow: parts/assistant-goes-on.yaml
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Удали метку «чтение»
+      ANSWERS: '["label-delete", "decided"]'
+- assertVisible: 'Снимется с 2 задач, сами задачи останутся'
+- takeScreenshot: assistant-label-delete
+- tapOn:
+    id: apply-proposal
+- assertVisible: 'Удалено'
+- runFlow: parts/assistant-goes-on.yaml
+- tapOn:
+    id: undo-proposal
+- assertVisible: 'Удалить'
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: open-lists
+- assertVisible:
+    id: label
+    text: чтение.*
+- assertVisible:
+    id: label
+    text: срочное.*
+- tapOn:
+    id: list-today
+- tapOn:
+    id: nav-assistant
+
+- runFlow:
+    file: parts/assistant-ask.yaml
+    env:
+      PHRASE: Создай проект «Ремонт» и метку «срочно», «Обучение» убери в архив
+      ANSWERS: '["catalog-many", "decided"]'
+- assertVisible: 'Применить 3'
+- takeScreenshot: assistant-catalog-many
+- tapOn: Включить «Ремонт»
+- tapOn: Применить 2
+- assertVisible: 'Применено: 2'
+- runFlow: parts/assistant-goes-on.yaml
+- takeScreenshot: assistant-catalog-applied
+- runScript:
+    file: assistant.js
+    env:
+      DO: asked
+- evalScript: ${output.told = output.assistant[output.assistant.length - 1].tool_results[0].output}
+- assertTrue: ${output.told.catalog.map(({ action }) => action).join() === 'create_label,archive_project'}
+- tapOn:
+    id: close-assistant
+- tapOn:
+    id: open-lists
+- assertVisible:
+    id: label
+    text: срочно
+- assertNotVisible:
+    id: project
+    text: Обучение.*
+- assertNotVisible:
+    id: project
+    text: Ремонт.*

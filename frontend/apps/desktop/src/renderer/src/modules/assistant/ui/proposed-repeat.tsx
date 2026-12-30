@@ -1,4 +1,5 @@
 import { observer } from 'mobx-react-lite'
+import { repeatNote } from '@steady/stores/assistant'
 import type { ProposedRepeat } from '@steady/task-sync'
 import { repeatRows } from '@steady/task-sync/proposal'
 import { useSpace } from '@/modules/space'
@@ -9,6 +10,7 @@ import { ChangedRows } from './proposed-tools'
 export const RepeatBody = observer(function RepeatBody({ change }: { change: ProposedRepeat }) {
   const { title, project, before } = change
   const { today } = useSpace()
+  const note = repeatNote(change)
   return (
     <>
       <div className="assistant-row">
@@ -24,9 +26,7 @@ export const RepeatBody = observer(function RepeatBody({ change }: { change: Pro
         </div>
       </div>
       <ChangedRows rows={repeatRows(change, today)} />
-      {change.turn !== 'starts' && (
-        <p className="assistant-note">Прошлые дни, отметки, пропуски и переносы не изменятся</p>
-      )}
+      {note !== null && <p className="assistant-note">{note}</p>}
     </>
   )
 })
