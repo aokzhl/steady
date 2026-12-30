@@ -1,6 +1,6 @@
 -- Creates the role and the database of the Assistant for Compose and the stand. Safe to run again.
 -- Apart from infra/postgres: Railway rebuilds and restarts the production PostgreSQL when that folder changes.
--- Production gets them by hand (#343), the extension included: only a superuser may create it.
+-- Production gets them by hand from provision-production.sh, the extension included: only a superuser may create it.
 SELECT pg_advisory_lock(hashtext('steady:provision-services'));
 
 SELECT $$CREATE ROLE assistant LOGIN PASSWORD 'steady-local-assistant'$$

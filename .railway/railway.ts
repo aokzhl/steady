@@ -1,6 +1,6 @@
-// Steady production on Railway: sso, Focus, PowerSync and their PostgreSQL.
+// Steady production on Railway: sso, Focus, PowerSync, the Assistant and their PostgreSQL.
 // .github/workflows/railway.yml posts the plan on a pull request and applies it on merge.
-// Public domains and SSO_SIGNING_KEY are set once in the dashboard: neither belongs in this file.
+// Public domains and the secrets under preserve() are set by hand: neither belongs in this file.
 // Why Railway and a self-run PostgreSQL: docs/adr/0014-railway-with-own-postgres.md.
 import { defineRailway, github, preserve, project, service, volume } from "railway/iac";
 
@@ -39,15 +39,17 @@ export default defineRailway(() => {
     sizeMB: 5000,
   });
 
-  // Roles and databases are created only on an empty volume. After restoring a backup,
-  // redeploy powersync and check in its logs that replication resumed.
+  // Roles and databases are created only on an empty volume, those of the Assistant by hand even then:
+  // docs/assistant-production.md. After restoring a dump, redeploy powersync and check in its logs that
+  // replication resumed.
   const postgres = service("postgres", {
     source: fromRepo("infra/postgres"),
     build: onlyWhenChanged("infra/postgres"),
     replicas: { [REGION]: 1 },
     deploy: limits(1024),
-    // Backups are scheduled in the dashboard (postgres → Backups → Daily). Railway does not keep
-    // a schedule set from this file, and the change would restart PostgreSQL on every apply.
+    // Nothing backs the volume up: the Hobby plan has no volume backups. Until the plan is Pro a dump
+    // by hand stands in for them, before every change that can harm the data: docs/adr/0014. Do not set
+    // backupSchedules here: Railway did not keep them, and every apply would restart PostgreSQL.
     volumeMounts: {
       "/var/lib/postgresql/data": postgresData,
     },
@@ -101,6 +103,35 @@ export default defineRailway(() => {
     },
   });
 
+  // Its role, database and extension are made by hand before the first deployment, and its public domain leads to
+  // port 8000: docs/assistant-production.md, also for turning it off and for the beta.
+  const assistant = service("assistant", {
+    source: fromRepo("backend/services/assistant"),
+    build: onlyWhenChanged("backend/services/assistant"),
+    replicas: { [REGION]: 1 },
+    deploy: {
+      // About 150 MB in use.
+      ...limits(512),
+      // Railway kills at once by default. This lets it close the replies it writes and store what they have cost.
+      drainingSeconds: 20,
+    },
+    preDeploy: "alembic upgrade head",
+    healthcheck: "/health/ready",
+    env: {
+      PORT: "8000",
+      // Here and not in postgres, like the others: a new variable there restarts the database of all services.
+      ASSISTANT_DB_PASSWORD: preserve(),
+      ASSISTANT_DATABASE_URL:
+        "postgresql+psycopg://assistant:${{ASSISTANT_DB_PASSWORD}}@${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/assistant",
+      ASSISTANT_ISSUER: "${{sso.SSO_ISSUER}}",
+      ASSISTANT_JWKS_URL: "${{sso.SSO_ISSUER}}/.well-known/jwks.json",
+      ASSISTANT_OPENROUTER_API_KEY: preserve(),
+      // The models of the comparison in docs/assistant.md. Their providers are the defaults of the service.
+      ASSISTANT_CHAT_MODEL: "mistralai/mistral-5-flash",
+      ASSISTANT_FALLBACK_MODEL: "deepseek/deepseek-v4.1-flash-1214",
+    },
+  });
+
   const powersync = service("powersync", {
     source: fromRepo("infra/powersync"),
     build: onlyWhenChanged("infra/powersync"),
@@ -116,5 +147,5 @@ export default defineRailway(() => {
     },
   });
 
-  return project("steady", { resources: [postgresData, postgres, sso, focus, powersync] });
+  return project("steady", { resources: [postgresData, postgres, sso, focus, powersync, assistant] });
 });
