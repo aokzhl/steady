@@ -21,6 +21,7 @@ tags:
     timeout: 15000
 - assertNotVisible:
     id: assistant-message
+- assertVisible: .*отправляются сразу после разрешения и при каждой правке. Чаты хранятся.*
 - takeScreenshot: assistant-consent
 - tapOn:
     id: not-now

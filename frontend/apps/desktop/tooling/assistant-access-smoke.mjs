@@ -107,6 +107,10 @@ async function verifyConsent() {
   await expect(consent()).toContainText(
     'OpenRouter, а через него – Cohere или Mistral для ответов и Cohere для поиска по заметкам',
   )
+  await expect(consent()).toContainText(
+    'названия и заметки всех задач отправляются сразу после разрешения и при каждой правке. ' +
+      'Чаты хранятся на сервере Steady, пока вы их не удалите',
+  )
   await expect(consent()).toContainText('Ничего без вашего нажатия')
   await expect(field()).toHaveCount(0)
   // The key that opened it cannot consent by itself.

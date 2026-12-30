@@ -26,6 +26,7 @@ class ConsentText:
     purpose: str
     sent: str
     recipients_note: str
+    """Under «Кому»: who gets the data and when, and what Steady keeps itself."""
     changes: str
     summary: str
     """All of it in a line, for the settings."""
@@ -47,8 +48,16 @@ def consent_to(chat: Sequence[str], search: Sequence[str]) -> ConsentText:
         recipients=recipients,
         purpose="Чтобы отвечать и готовить изменения, он отправляет данные стороннему ИИ.",
         sent="Ваши сообщения, задачи, заметки, проекты, метки и результаты фокуса, а также дата, время и часовой пояс",
-        recipients_note=f"OpenRouter, а через него – {_listed(chat, 'или')} для ответов и "
-        f"{_listed(search, 'или')} для поиска по заметкам. Используем только тех, кто не хранит данные",
+        recipients_note=". ".join(
+            (
+                f"OpenRouter, а через него – {_listed(chat, 'или')} для ответов и "
+                f"{_listed(search, 'или')} для поиска по заметкам",
+                "Используем только тех, кто не хранит данные",
+                "Чтобы искать по смыслу, названия и заметки всех задач отправляются сразу после разрешения "
+                "и при каждой правке",
+                "Чаты хранятся на сервере Steady, пока вы их не удалите",
+            )
+        ),
         changes="Ничего без вашего нажатия",
         summary="Сообщения, задачи, заметки, проекты, метки, результаты фокуса, дата, время и часовой пояс "
         f"отправляются {_listed(recipients, 'и')}",
