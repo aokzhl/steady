@@ -40,9 +40,10 @@ class Providers:
 
     @property
     def consent(self) -> ConsentText:
-        """It names the ones of the second model also while there is none, so that nobody is asked again for it."""
+        """It names the ones of the second model also while there is none, and in an order that does not tell which
+        is the first, so that nobody is asked again when the models change places."""
         return consent_to(
-            [PROVIDERS[each] for each in dict.fromkeys([*self.chat, *self.fallback])],
+            sorted({PROVIDERS[each] for each in (*self.chat, *self.fallback)}),
             [PROVIDERS[each] for each in self.search],
         )
 

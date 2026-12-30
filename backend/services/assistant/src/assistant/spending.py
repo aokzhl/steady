@@ -95,14 +95,22 @@ class Spending:
             raise await self._reached(db, "daily_messages", "day")
 
     async def reserve(
-        self, db: AsyncConnection, owner: UUID, reply_key: int, characters: int
+        self,
+        db: AsyncConnection,
+        owner: UUID,
+        reply_key: int,
+        characters: int,
+        silent: str | None = None,
     ) -> int | None:
-        """Take the most that a request with so many characters of messages can cost; none for a free model."""
+        """Take the most that a request with so many characters of messages can cost; none for a free model.
+
+        `silent` is the model that has just kept silent, as for `metered`.
+        """
         if self._billing is None:
             return None
         most = self._billing.most(characters + UNSEEN)
         return await self._take(
-            db, owner, reply_key, self._chat_model.model.model_name, most
+            db, owner, reply_key, self._chat_model.after(silent).model_name, most
         )
 
     async def reserve_embedding(self, owner: UUID, model: str, most: Decimal) -> int:
@@ -163,13 +171,15 @@ class Spending:
         model = self._chat_model.after(silent)
         if self._billing is None or first is None:
             return model
-        return _MeteredModel(model, self, self._billing, owner, reply_key, first)
+        return _MeteredModel(
+            model, self, self._billing, owner, reply_key, first, silent
+        )
 
     async def reserve_another(
-        self, owner: UUID, reply_key: int, characters: int
+        self, owner: UUID, reply_key: int, characters: int, silent: str | None
     ) -> int:
         async with self._engine.begin() as db:
-            key = await self.reserve(db, owner, reply_key, characters)
+            key = await self.reserve(db, owner, reply_key, characters, silent)
         assert key is not None
         return key
 
@@ -259,8 +269,10 @@ class _MeteredModel(WrapperModel):
         owner: UUID,
         reply_key: int,
         first: int,
+        silent: str | None,
     ):
         super().__init__(wrapped)
+        self._silent = silent
         self._spending = spending
         self._billing = billing
         self._owner = owner
@@ -279,7 +291,7 @@ class _MeteredModel(WrapperModel):
         if request is None:
             # The model goes on after a search of the service, or corrects a call with wrong arguments.
             request = await self._spending.reserve_another(
-                self._owner, self._reply_key, length_of(messages)
+                self._owner, self._reply_key, length_of(messages), self._silent
             )
         bill = self._billing.open()
         answer = failure = None

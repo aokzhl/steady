@@ -4,7 +4,7 @@ model that only keeps silent the service has to remember."""
 import pytest
 from openrouter_stub import Answer, called, words
 from script import Gate
-from service import message, results, text_of, types_of, until
+from service import message, read_events, read_until, results, text_of, types_of, until
 from test_openrouter import FIND_TASKS
 
 from assistant import expenses, replies
@@ -77,6 +77,8 @@ def test_a_chat_goes_on_with_the_other_model_after_calls_and_thoughts(serve, spa
         *("user", "assistant", "tool"),
     ]
     assert told[-1]["content"] == "одна"
+    # It gets the thought as well: some models do not go on without their own.
+    assert "Let me think" in str(told)
     # Then the first one is back, with what the second has said.
     spare.down = {}
     assert text_of(chat.say("Ещё")) == "И снова я"
@@ -95,6 +97,21 @@ def test_when_both_are_down_the_person_can_try_again(serve, spare):
     assert chat.texts() == [("user", "Привет"), ("assistant", "Да")]
     # Nobody was silent, so the first one is asked first again.
     assert order(spare) == [FIRST, SECOND]
+
+
+def test_the_cost_of_the_second_is_its_own_also_when_it_comes_later(
+    serve, spare, capsys
+):
+    spare.down = {FIRST: 503}
+    spare.answers = [Answer([words("Начало "), Gate()])]
+    chat = serve().chat()
+    asked = message("Расскажи")
+    with chat.asking(asked) as response:
+        read_until(read_events(response), "Начало")
+        chat.stop(asked["id"])
+    spare.generations["gen-1"] = 0.0033
+    until(lambda: f"{SECOND}  запросов: 1  $0.0033" in spent(capsys))
+    assert FIRST not in spent(capsys)
 
 
 @pytest.fixture
