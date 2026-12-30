@@ -10,6 +10,7 @@ import Sparkles from 'lucide-react-native/icons/sparkles'
 import { observer } from 'mobx-react-lite'
 import { useCallback, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -54,11 +55,16 @@ export const Talk = observer(function Talk({ chat }: { chat: AssistantChat }) {
     },
     [reveal],
   )
-  const followEnd = () => {
-    if (typedIn.current?.current) return reveal(typedIn.current)
+  const toEnd = () => {
     // What an empty chat says is read from its beginning.
     if (turns.length > 0 && follows.current && !isHeld.current && !glides.current)
       region.current?.scrollToEnd({ animated: false })
+  }
+  const followEnd = () => {
+    if (typedIn.current?.current) return reveal(typedIn.current)
+    toEnd()
+    // Android scrolls before the content is as high as it has told, so a card that has come would stay below.
+    if (Platform.OS === 'android') requestAnimationFrame(toEnd)
   }
   const asked = turns.at(-1)?.asked.id
   useLayoutEffect(() => {
