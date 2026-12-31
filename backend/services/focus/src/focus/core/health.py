@@ -1,11 +1,13 @@
 from typing import Literal
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import Engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+from focus.core.database import EngineDependency
 
 router = APIRouter()
 
@@ -26,9 +28,10 @@ class UnavailableStatus(BaseModel):
         503: {"model": UnavailableStatus, "description": "PostgreSQL unavailable"}
     },
 )
-def readiness(request: Request, response: Response) -> ReadyStatus | JSONResponse:
+def readiness(
+    response: Response, engine: EngineDependency
+) -> ReadyStatus | JSONResponse:
     response.headers["Cache-Control"] = "no-store"
-    engine: Engine = request.app.state.database
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

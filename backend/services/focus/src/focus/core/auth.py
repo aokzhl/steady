@@ -1,4 +1,8 @@
 import logging
+from asyncio import CancelledError, create_task, sleep, to_thread
+from collections.abc import AsyncGenerator
+from contextlib import suppress
+from dataclasses import dataclass
 from http.client import HTTPException as HTTPClientError
 from threading import Lock
 from time import monotonic
@@ -10,10 +14,11 @@ from urllib.request import build_opener
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
+from focus.core import settings
 from focus.core.http import ErrorDetail, NoRedirect
 
 router = APIRouter()
@@ -73,6 +78,51 @@ class SigningKeys:
         return self.keys.get(kid)
 
 
+@dataclass(frozen=True)
+class TokenIssuer:
+    """sso, as Focus knows it."""
+
+    name: str
+    """Every token names it."""
+    keys: SigningKeys
+
+
+def configured_issuer() -> TokenIssuer | None:
+    """Without the address of the keys Focus starts, but takes no tokens. Wrong settings stop the start."""
+    url, name = settings.jwks_url(), settings.issuer() or ""
+    if not url:
+        return None
+    if not name.startswith("https://"):
+        raise ValueError("FOCUS_ISSUER requires HTTPS")
+    return TokenIssuer(name, SigningKeys(url))
+
+
+async def update_keys(keys: SigningKeys) -> None:
+    while True:
+        await to_thread(keys.refresh)
+        await sleep(300)
+
+
+async def shared_issuer() -> AsyncGenerator[TokenIssuer | None]:
+    """Its keys are updated without requests too: a key that sso has withdrawn is not taken any more."""
+    issuer = configured_issuer()
+    if issuer is None:
+        yield None
+        return
+    updating = create_task(update_keys(issuer.keys))
+    try:
+        yield issuer
+    finally:
+        updating.cancel()
+        with suppress(CancelledError):
+            await updating
+
+
+IssuerDependency = Annotated[
+    TokenIssuer | None, Depends(shared_issuer, scope="lifespan")
+]
+
+
 class Account(BaseModel):
     id: UUID
     email: str
@@ -86,10 +136,9 @@ def denied() -> HTTPException:
     )
 
 
-def verified_account(request: Request, token: str) -> Account:
+def verified_account(issuer: TokenIssuer | None, token: str) -> Account:
     """The account of a current `steady-focus` access token; 401 for any other token."""
-    keys: SigningKeys | None = request.app.state.signing_keys
-    if keys is None:
+    if issuer is None:
         raise HTTPException(503, "Identity provider unavailable")
     try:
         header = jwt.get_unverified_header(token)
@@ -100,14 +149,14 @@ def verified_account(request: Request, token: str) -> Account:
             or not isinstance(kid, str)
         ):
             raise denied()
-        key = keys.get(kid)
+        key = issuer.keys.get(kid)
         if key is None:
             raise denied()
         claims = jwt.decode(
             token,
             key.key,
             algorithms=["RS256"],
-            issuer=request.app.state.issuer,
+            issuer=issuer.name,
             audience="steady-focus",
             options={"require": ["exp", "iat", "sub", "iss", "aud", "email"]},
         )
@@ -116,11 +165,11 @@ def verified_account(request: Request, token: str) -> Account:
         raise denied() from error
 
 
-def bearer_account(request: Request, credentials: BearerCredentials) -> Account:
+def bearer_account(issuer: IssuerDependency, credentials: BearerCredentials) -> Account:
     """The account of the Bearer access token."""
     if not credentials:
         raise denied()
-    return verified_account(request, credentials.credentials)
+    return verified_account(issuer, credentials.credentials)
 
 
 @router.get(

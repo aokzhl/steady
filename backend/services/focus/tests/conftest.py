@@ -8,14 +8,27 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from tokens import ISSUER, KeyEndpoint, public_key
 
+from focus.app import create_app
 from focus.core import auth
+from focus.core.settings import database_url as configured_database_url
+from focus.task_changes.synced_table import SyncedTable
+from focus.task_changes.tables import TASK_TABLES
 
 FOCUS_ROOT = os.path.dirname(os.path.dirname(__file__))
 POSTGRES_IMAGE = "postgres:17.12-bookworm"
+
+
+def app_with(
+    database_url: str, tables: tuple[SyncedTable, ...] = TASK_TABLES
+) -> FastAPI:
+    app = create_app(tables)
+    app.dependency_overrides[configured_database_url] = lambda: database_url
+    return app
 
 
 @pytest.fixture

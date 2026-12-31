@@ -4,12 +4,12 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
 from pydantic import Field
 from sqlalchemy import create_engine, text
 from tokens import headers
 
-from focus.app import create_app
 from focus.task_changes.synced_table import Column, Group, SyncedTable
 from focus.task_changes.tables import TASK_TABLES
 
@@ -66,7 +66,7 @@ def database(database_url):
 
 @pytest.fixture
 def focus(database_url, database, key_endpoint):
-    app = create_app(database_url, tables=(*TASK_TABLES, NOTES, RESULTS))
+    app = app_with(database_url, tables=(*TASK_TABLES, NOTES, RESULTS))
     with TestClient(app) as client:
         yield client
 
