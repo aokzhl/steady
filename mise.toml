@@ -66,12 +66,13 @@ run = [
 ]
 
 [tasks."assistant:check"]
-description = "Проверить сервис Ассистента"
+description = "Проверить сервис Ассистента, в том числе границы фич"
 dir = "backend/services/assistant"
 depends = ["assistant:typecheck"]
 run = [
   "uv run --locked ruff check .",
   "uv run --locked ruff format --check .",
+  "PYTHONPATH=src uv run --locked lint-imports --no-cache --no-logo",
   "uv run --locked pytest --cov=assistant --cov-report=term-missing --cov-report=xml:coverage.xml",
 ]
 

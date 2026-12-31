@@ -41,7 +41,7 @@ import { z } from 'zod'
 import { FunctionProblem } from './function-problem.ts'
 
 // The functions of the model that read and show: they run at once, without the person, and change nothing. What
-// they give is of the contract of the service (`functions.py`).
+// they give is of the contract of the service (`assistant/tools`).
 
 type Schemas = components['schemas']
 type Told = Pick<Extract<OpenedCall, { kind: 'answered' }>, 'shows' | 'notes'>
@@ -137,7 +137,7 @@ const keptTask = z.object({
   task: z.object({ id: z.string(), title: z.string() }),
   note: z.object({ text: z.string() }).nullable(),
 })
-/** What the service has found: see `note_search.py`. A task without a note comes with its title alone. */
+/** What the service has found: see `note_search/search.py`. A task without a note comes with its title alone. */
 const foundNotes = z.object({
   notes: z.array(
     z.object({
