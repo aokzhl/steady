@@ -1,4 +1,4 @@
-"""The messages of a chat, as the model is shown them and as the client shows them."""
+"""The messages of a chat, as the model is shown them, and the calls in them."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import replace

@@ -47,10 +47,11 @@ name = "Фича импортирует только фичи ниже себя,
 type = "layers"
 containers = ["assistant"]
 layers = [
+  # For the migrations alone: through it any module would reach the tables of every feature.
+  "tables",
   "export_openapi",
   "app",
   "beta | expenses",
-  "tables",
   "access",
   "chats",
   "agent",

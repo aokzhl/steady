@@ -19,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from assistant.agent.history import results_in
 from assistant.chats.tables import messages, replies
 
+StoredMessages = list[tuple[Row, list[ModelMessage]]]
+"""Each group of messages with the reply that added it."""
+
 
 async def store_messages(
     db: AsyncConnection, chat_key: int, reply_key: int, added: Sequence[ModelMessage]
@@ -34,9 +37,7 @@ def _payload(added: Sequence[ModelMessage]) -> str:
     return ModelMessagesTypeAdapter.dump_json(list(added)).decode()
 
 
-async def stored_messages(
-    db: AsyncConnection, chat_key: int
-) -> list[tuple[Row, list[ModelMessage]]]:
+async def stored_messages(db: AsyncConnection, chat_key: int) -> StoredMessages:
     """The messages of the chat in their order, each group with the reply that added it."""
     rows = await db.execute(
         select(replies, messages.c.key.label("group_key"), messages.c.payload)

@@ -6,8 +6,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import Row
 
-from assistant.chats.past_chats import reply_of
-from assistant.chats.replies import Replies, Turn
+from assistant.chats.replies import Replies, Turn, reply_of
 from assistant.chats.schemas import ReplyRequest
 from assistant.chats.turns import DoesNotFit, accept
 from assistant.consent.dependencies import ShownText

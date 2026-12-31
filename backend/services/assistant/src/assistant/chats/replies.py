@@ -57,6 +57,7 @@ from pydantic_ai.ui.vercel_ai.response_types import (
 )
 from sqlalchemy import (
     ColumnElement,
+    Row,
     delete,
     func,
     insert,
@@ -284,6 +285,23 @@ async def store_written_text(db: AsyncConnection, reply_key: int) -> None:
         ).scalar_one()
         written = ModelResponse(parts=[TextPart(content=text)], state="interrupted")
         await store_messages(db, chat_key, reply_key, [written])
+
+
+async def reply_of(
+    engine: AsyncEngine, owner: UUID, chat_id: UUID, reply_id: UUID
+) -> Row | None:
+    async with engine.connect() as db:
+        return (
+            await db.execute(
+                select(replies)
+                .join(chats)
+                .where(
+                    chats.c.owner_id == owner,
+                    chats.c.id == chat_id,
+                    replies.c.id == reply_id,
+                )
+            )
+        ).one_or_none()
 
 
 class Replies:

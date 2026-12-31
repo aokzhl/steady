@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from typing import Any, get_type_hints
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 
 from assistant.agent.context import ClientContext, Named, Seen
@@ -498,7 +499,12 @@ class Client:
 
 
 def _arguments_of(name: str) -> type[BaseModel]:
-    [function] = [vars(topic)[name] for topic in TOPICS if name in vars(topic)]
+    [function] = [
+        route.endpoint
+        for topic in TOPICS
+        for route in topic.webhooks.routes
+        if isinstance(route, APIRoute) and route.path == name
+    ]
     return get_type_hints(function)["arguments"]
 
 

@@ -3,11 +3,10 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from pydantic_ai import ModelMessage
 from sqlalchemy import Row, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.chats.messages import stored_messages
+from assistant.chats.messages import StoredMessages, stored_messages
 from assistant.chats.tables import chats, replies
 
 LONGEST_TITLE = 200
@@ -32,7 +31,7 @@ async def chats_of(engine: AsyncEngine, owner: UUID) -> Sequence[Row]:
 
 async def chat_of(
     engine: AsyncEngine, owner: UUID, chat_id: UUID
-) -> tuple[Row, list[tuple[Row, list[ModelMessage]]]] | None:
+) -> tuple[Row, StoredMessages] | None:
     """The last reply of the chat and its messages; None if the account has no such chat."""
     async with engine.connect() as db:
         last = (
@@ -49,26 +48,10 @@ async def chat_of(
         return last, await stored_messages(db, last.chat_key)
 
 
-async def reply_of(
-    engine: AsyncEngine, owner: UUID, chat_id: UUID, reply_id: UUID
-) -> Row | None:
-    async with engine.connect() as db:
-        return (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(
-                    chats.c.owner_id == owner,
-                    chats.c.id == chat_id,
-                    replies.c.id == reply_id,
-                )
-            )
-        ).one_or_none()
-
-
 async def delete_chat(
     engine: AsyncEngine, owner: UUID, chat_id: UUID
 ) -> list[int] | None:
+    """`delete_chats` for one chat, in a transaction of its own."""
     async with engine.begin() as db:
         return await delete_chats(db, owner, chat_id)
 
