@@ -4,11 +4,11 @@ import re
 from uuid import uuid4
 
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from tokens import headers
 
-from focus.app import create_app
 from focus.task_changes.tables import TASK_TABLES
 
 SERVICE_YAML = os.path.join(
@@ -30,7 +30,7 @@ with open(
 
 @pytest.fixture
 def focus(database_url, key_endpoint):
-    with TestClient(create_app(database_url)) as client:
+    with TestClient(app_with(database_url)) as client:
         yield client
 
 

@@ -1,9 +1,10 @@
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 
 from focus.core.auth import Account, bearer_account
+from focus.core.database import EngineDependency
 from focus.core.http import ErrorDetail
 from focus.task_changes.schemas import TaskChangesResult, task_changes_model
 from focus.task_changes.service import apply_changes
@@ -32,18 +33,14 @@ def task_changes_router(
     )
     def apply_task_changes(
         changes: TaskChanges,
-        request: Request,
         response: Response,
         account: Annotated[Account, Depends(bearer_account)],
+        engine: EngineDependency,
     ) -> TaskChangesResult:
         """Apply one upload transaction atomically; a retried operation returns its first outcome."""
         response.headers["Cache-Control"] = "no-store"
         outcomes = apply_changes(
-            request.app.state.database,
-            account.id,
-            changes.operations,
-            registry,
-            keep_changed_texts,
+            engine, account.id, changes.operations, registry, keep_changed_texts
         )
         return TaskChangesResult(outcomes=outcomes)
 

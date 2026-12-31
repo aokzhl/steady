@@ -8,12 +8,10 @@ from uuid import UUID, uuid4, uuid5
 import pytest
 from alembic import command
 from alembic.config import Config
-from conftest import FOCUS_ROOT
+from conftest import FOCUS_ROOT, app_with
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from tokens import headers
-
-from focus.app import create_app
 
 NOW = "2026-12-23T10:00:00.000Z"
 REFUSED = {"status": "rejected", "reason": "refused"}
@@ -23,7 +21,7 @@ DONE = {"status": "applied", "revisions": {}}
 
 @pytest.fixture
 def focus(database_url, key_endpoint):
-    with TestClient(create_app(database_url)) as client:
+    with TestClient(app_with(database_url)) as client:
         yield client
 
 

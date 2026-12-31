@@ -9,13 +9,13 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from test_subtasks import operation as an_operation
 from test_subtasks import patch, put, send
 from tokens import headers
 
-from focus.app import create_app
 from focus.assistant_texts import sender
 
 SECRET = "the secret of both"
@@ -97,7 +97,7 @@ def assistant(monkeypatch):
 
 @pytest.fixture
 def focus(database_url, key_endpoint, assistant):
-    with TestClient(create_app(database_url)) as client:
+    with TestClient(app_with(database_url)) as client:
         yield client
 
 
@@ -250,13 +250,13 @@ def test_without_the_address_focus_works_and_keeps_rows_only_for_known_indexes(
     owner, access = account
     assistant.indexes[owner] = 1
     task, new = str(uuid4()), str(uuid4())
-    with TestClient(create_app(database_url)) as client:
+    with TestClient(app_with(database_url)) as client:
         sent_all(client, access, put("tasks", task, title="Раньше"))
         until(lambda: set(assistant.texts(owner)) == {"Раньше"})
     before = len(assistant.sent)
     with monkeypatch.context() as without:
         without.delenv("FOCUS_ASSISTANT_URL")
-        with TestClient(create_app(database_url)) as client:
+        with TestClient(app_with(database_url)) as client:
             assert client.get("/health/ready").status_code == 200
             sent_all(client, access, patch("tasks", task, "title", 1, title="Позже"))
             sent_all(client, headers(keys[0], sub=new), put("tasks", str(uuid4()), title="Задача"))  # fmt: skip
@@ -268,7 +268,7 @@ def test_without_the_address_focus_works_and_keeps_rows_only_for_known_indexes(
     engine.dispose()
     assert owner in kept and new not in kept
     # With the address back, what has changed meanwhile goes.
-    with TestClient(create_app(database_url)):
+    with TestClient(app_with(database_url)):
         until(lambda: set(assistant.texts(owner)) == {"Позже"})
 
 
@@ -290,7 +290,7 @@ def test_wrong_settings_of_the_assistant_hold_up_nothing(
     if url:
         monkeypatch.setenv("FOCUS_ASSISTANT_URL", url)
     monkeypatch.setenv("FOCUS_ASSISTANT_SECRET", secret)
-    with TestClient(create_app(database_url)) as client:
+    with TestClient(app_with(database_url)) as client:
         until(lambda: "Texts are not sent" in caplog.text)
         assert client.get("/health/ready").status_code == 200
         sent_all(client, access, put("tasks", str(uuid4()), title="Задача"))
