@@ -1,29 +1,16 @@
+"""Tokens of the same account for the other services, in exchange for its access token."""
+
 from datetime import UTC, datetime
-from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Header, HTTPException, Request, Response
-from pydantic import BaseModel
+from fastapi import HTTPException, Request
 
-from sso.sessions import ACCESS_LIFETIME, ErrorDetail, signer, signing_keys
+from sso.core.signing import published_keys, signer
+from sso.sessions.schemas import ACCESS_LIFETIME
 
-router = APIRouter()
 FOCUS_AUDIENCE = "steady-focus"
 SYNC_AUDIENCE = "steady-sync"
 ASSISTANT_AUDIENCE = "steady-assistant"
-
-
-class ExchangedToken(BaseModel):
-    token: str
-    expires_in: int
-
-
-class SyncToken(ExchangedToken):
-    pass
-
-
-class AssistantToken(ExchangedToken):
-    pass
 
 
 def verified_access(request: Request, authorization: str | None) -> dict:
@@ -37,7 +24,11 @@ def verified_access(request: Request, authorization: str | None) -> dict:
         header = jwt.get_unverified_header(token)
         if header.get("typ") != "at+jwt" or header.get("alg") != "RS256":
             raise denied
-        key = next(k for k in signing_keys(request).keys if k.kid == header.get("kid"))
+        key = next(
+            k
+            for k in published_keys(signer(request)).keys
+            if k.kid == header.get("kid")
+        )
         return jwt.decode(
             token,
             jwt.PyJWK.from_dict(key.model_dump(), algorithm="RS256").key,
@@ -72,37 +63,3 @@ def exchanged_token(
         headers={"kid": key.kid, "typ": token_type},
     )
     return token, max(expires - int(now.timestamp()), 0)
-
-
-@router.post(
-    "/sync-tokens",
-    operation_id="issueSyncToken",
-    responses={401: {"model": ErrorDetail}, 503: {"model": ErrorDetail}},
-)
-def issue_sync_token(
-    request: Request,
-    response: Response,
-    authorization: Annotated[str | None, Header()] = None,
-) -> SyncToken:
-    """Exchange a current Focus access token for a PowerSync token of the same account."""
-    response.headers["Cache-Control"] = "no-store"
-    token, expires_in = exchanged_token(request, authorization, SYNC_AUDIENCE, "JWT")
-    return SyncToken(token=token, expires_in=expires_in)
-
-
-@router.post(
-    "/assistant-tokens",
-    operation_id="issueAssistantToken",
-    responses={401: {"model": ErrorDetail}, 503: {"model": ErrorDetail}},
-)
-def issue_assistant_token(
-    request: Request,
-    response: Response,
-    authorization: Annotated[str | None, Header()] = None,
-) -> AssistantToken:
-    """Exchange a current Focus access token for a token of the same account for the Assistant."""
-    response.headers["Cache-Control"] = "no-store"
-    token, expires_in = exchanged_token(
-        request, authorization, ASSISTANT_AUDIENCE, "at+jwt"
-    )
-    return AssistantToken(token=token, expires_in=expires_in)

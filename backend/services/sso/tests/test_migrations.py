@@ -1,13 +1,16 @@
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from conftest import check_models, migrate
+from conftest import SSO_ROOT, check_models, migrate
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, make_url, text
 
-from sso.accounts import hash_password
+from sso.accounts.service import hash_password
 from sso.app import create_app
-from sso.sessions import digest
+from sso.sessions.service import digest
 
 
 def test_accounts_and_sessions_of_the_previous_schema_keep_working(
@@ -64,3 +67,16 @@ def test_accounts_and_sessions_of_the_previous_schema_keep_working(
         with admin.connect() as connection:
             connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
         admin.dispose()
+
+
+def test_the_migrations_see_the_tables_of_every_feature(database_url):
+    # A process of its own, as a developer runs it: the tests have already imported every feature,
+    # which would hide a table missing in `sso.tables`.
+    checked = subprocess.run(
+        [sys.executable, "-m", "alembic", "check"],
+        cwd=SSO_ROOT,
+        env={**os.environ, "SSO_DATABASE_URL": database_url},
+        capture_output=True,
+        text=True,
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr

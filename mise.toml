@@ -45,12 +45,13 @@ description = "Проверить Ассистента с production на сим
 run = "tooling/one-at-a-time.sh node --experimental-strip-types --no-warnings frontend/apps/mobile/tooling/assistant-phone.mjs"
 
 [tasks."sso:check"]
-description = "Проверить сервис sso"
+description = "Проверить сервис sso, в том числе границы фич"
 dir = "backend/services/sso"
 depends = ["sso:typecheck"]
 run = [
   "uv run --locked ruff check .",
   "uv run --locked ruff format --check .",
+  "PYTHONPATH=src uv run --locked lint-imports --no-cache --no-logo",
   "uv run --locked pytest --cov=sso --cov-report=term-missing --cov-report=xml:coverage.xml",
 ]
 

@@ -7,9 +7,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
+from sso.accounts.tables import Account
 from sso.app import create_app
-from sso.models import Account
-from sso.sessions import SigningKey, issue_tokens
+from sso.core.signing import SigningKey
+from sso.sessions.service import issue_tokens
 
 ISSUER = "https://steady.test/sso"
 EXCHANGES = [

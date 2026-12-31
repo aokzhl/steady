@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sso.mail import Letter
+from sso.mail.transports import Letter
 
 
 def _letter(

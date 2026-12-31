@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
 from sso.app import create_app
-from sso.mail import Letter, MailFailure
+from sso.mail.transports import Letter, MailFailure
 
 SSO_ROOT = os.path.dirname(os.path.dirname(__file__))
 POSTGRES_IMAGE = "postgres:17.12-bookworm"
@@ -108,7 +108,7 @@ def migrate(url: str, revision: str = "head") -> None:
 
 
 def check_models(url: str) -> None:
-    """The migrations and `sso.models` describe the same tables."""
+    """The migrations and `sso.tables` describe the same tables."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("SSO_DATABASE_URL", url)
         command.check(Config(os.path.join(SSO_ROOT, "alembic.ini")))
