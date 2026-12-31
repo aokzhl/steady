@@ -15,7 +15,7 @@ from sso.accounts.service import (
     authenticate,
     lock_same_password,
 )
-from sso.core.signing import Signer, SigningKey, available
+from sso.core.signing import Signer, SigningKey, required_signer
 from sso.sessions import repository
 from sso.sessions.schemas import ACCESS_LIFETIME, SignIn, Tokens
 
@@ -57,7 +57,7 @@ def issue_tokens(
 
 
 def start_session(form: SignIn, engine: Engine, signer: Signer | None) -> Tokens:
-    signer = available(signer)
+    signer = required_signer(signer)
     denied = HTTPException(
         401, "Invalid email or password", headers={"Cache-Control": "no-store"}
     )
@@ -92,7 +92,7 @@ def rotate_session(value: str, engine: Engine, signer: Signer | None) -> Tokens:
     if not value.isascii() or not 1 <= len(value) <= 256:
         raise denied
     presented = digest(value)
-    signer = available(signer)
+    signer = required_signer(signer)
     with Session(engine) as db, db.begin():
         current = repository.lock_native_session(db, presented)
         now = datetime.now(UTC)

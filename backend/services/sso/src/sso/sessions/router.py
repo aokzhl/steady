@@ -8,8 +8,8 @@ from sso.core.http import ErrorDetail
 from sso.core.signing import (
     SignerDependency,
     SigningKeys,
-    available,
     published_keys,
+    required_signer,
 )
 from sso.sessions.exchanged_tokens import (
     ASSISTANT_AUDIENCE,
@@ -35,7 +35,7 @@ router = APIRouter()
     responses={503: {"model": ErrorDetail}},
 )
 def signing_keys(signer: SignerDependency) -> SigningKeys:
-    return published_keys(available(signer).key)
+    return published_keys(required_signer(signer).key)
 
 
 @router.post(

@@ -47,16 +47,16 @@ DELIVERY_TIMEOUT = 8
 
 
 def request_letter(
-    engine: Engine,
-    code_key: bytes,
     email: str,
     purpose: Purpose,
     compose: Callable[[Session, UUID, str], tuple[Letter | None, bool]],
+    engine: Engine,
+    code_key: bytes,
 ) -> Letter | None:
     """
     Commits a code request under the limits of the email, then returns its letter to send.
-    `compose` gets a new code and tells whether its letter carries it. Every email takes the same
-    statements, so the time of an answer does not tell which emails are known.
+    `compose` gets the digits of a new code and tells whether its letter carries them. Every email
+    takes the same statements, so the time of an answer does not tell which emails are known.
     """
     try:
         with Session(engine) as db, db.begin():
@@ -99,13 +99,13 @@ async def send_registration(
 def registration_letter(form: NewAccount, engine: Engine, code_key: bytes) -> Letter:
     password_hash = hash_password(form.password.get_secret_value())
 
-    def compose(db: Session, id: UUID, code: str) -> tuple[Letter, bool]:
+    def compose(db: Session, id: UUID, digits: str) -> tuple[Letter, bool]:
         store_registration(db, form.email, password_hash, datetime.now(UTC))
         if is_confirmed(db, form.email):
             return account_exists_letter(id, form.email), False
-        return confirmation_letter(id, form.email, code), True
+        return confirmation_letter(id, form.email, digits), True
 
-    letter = request_letter(engine, code_key, form.email, "confirm_email", compose)
+    letter = request_letter(form.email, "confirm_email", compose, engine, code_key)
     assert letter is not None
     return letter
 
@@ -118,26 +118,26 @@ def mark_undelivered(engine: Engine, letter_id: UUID) -> None:
 def request_confirmation_code(
     form: CodeRequest, engine: Engine, code_key: bytes
 ) -> Letter | None:
-    def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
+    def compose(db: Session, id: UUID, digits: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email, datetime.now(UTC))
         confirmed = is_confirmed(db, form.email)
         if registered and not confirmed:
-            return confirmation_letter(id, form.email, code), True
+            return confirmation_letter(id, form.email, digits), True
         return account_exists_letter(id, form.email) if registered else None, False
 
-    return request_letter(engine, code_key, form.email, "confirm_email", compose)
+    return request_letter(form.email, "confirm_email", compose, engine, code_key)
 
 
 def request_reset_code(
     form: CodeRequest, engine: Engine, code_key: bytes
 ) -> Letter | None:
-    def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
+    def compose(db: Session, id: UUID, digits: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email, datetime.now(UTC))
         if is_confirmed(db, form.email) is not None or registered:
-            return reset_letter(id, form.email, code), True
+            return reset_letter(id, form.email, digits), True
         return None, False
 
-    return request_letter(engine, code_key, form.email, "reset_password", compose)
+    return request_letter(form.email, "reset_password", compose, engine, code_key)
 
 
 async def set_password(

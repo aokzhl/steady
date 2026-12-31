@@ -9,6 +9,7 @@ from sso.mail.transports import MailTransport, configured_transport
 
 
 def mail_transport() -> MailTransport | None:
+    # FastAPI would take the parameter of `configured_transport` for one of its own.
     return configured_transport()
 
 

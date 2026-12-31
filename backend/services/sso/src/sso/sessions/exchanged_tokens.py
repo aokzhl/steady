@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import jwt
 from fastapi import HTTPException
 
-from sso.core.signing import Signer, available, published_keys
+from sso.core.signing import Signer, published_keys, required_signer
 from sso.sessions.schemas import ACCESS_LIFETIME
 
 FOCUS_AUDIENCE = "steady-focus"
@@ -24,7 +24,7 @@ def verified_access(signer: Signer | None, authorization: str | None) -> dict:
         header = jwt.get_unverified_header(token)
         if header.get("typ") != "at+jwt" or header.get("alg") != "RS256":
             raise denied
-        signer = available(signer)
+        signer = required_signer(signer)
         key = next(
             k for k in published_keys(signer.key).keys if k.kid == header.get("kid")
         )
@@ -45,7 +45,7 @@ def exchanged_token(
 ) -> tuple[str, int]:
     """A token of the same account for another service, and the seconds it lasts."""
     access = verified_access(signer, authorization)
-    signer = available(signer)
+    signer = required_signer(signer)
     now = datetime.now(UTC)
     # It never outlives the access token that bought it.
     expires = min(int(access["exp"]), int((now + ACCESS_LIFETIME).timestamp()))

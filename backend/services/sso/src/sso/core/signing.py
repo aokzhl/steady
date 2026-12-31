@@ -100,7 +100,7 @@ SignerDependency = Annotated[
 ]
 
 
-def available(signer: Signer | None) -> Signer:
+def required_signer(signer: Signer | None) -> Signer:
     """
     Not a dependency: those run before the input is checked, and a wrong request is refused as such
     without a key too.

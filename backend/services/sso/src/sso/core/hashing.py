@@ -40,6 +40,7 @@ class HashingRequests:
 
 
 async def hashing_requests() -> HashingRequests:
+    # `async`, so that the limits are made on the event loop that waits for them.
     return HashingRequests()
 
 

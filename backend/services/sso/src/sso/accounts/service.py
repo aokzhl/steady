@@ -45,7 +45,7 @@ class KnownAccount:
     password_hash: str = field(repr=False)
 
 
-def known(account: Account) -> KnownAccount:
+def known_account(account: Account) -> KnownAccount:
     return KnownAccount(account.id, account.email, account.password_hash)
 
 
@@ -63,7 +63,7 @@ def authenticate(engine: Engine, email: str, password: str) -> KnownAccount | No
         )
     valid = verify_password(password, account.password_hash if account else _dummy_hash)
     if account and valid and account.confirmed:
-        return known(account)
+        return known_account(account)
     # Both hashes are checked for every refusal: its time must not tell which of them exist.
     waiting = verify_password(
         password, registration.password_hash if registration else _dummy_hash
@@ -74,7 +74,7 @@ def authenticate(engine: Engine, email: str, password: str) -> KnownAccount | No
 
 
 def account_by_id(db: Session, id: UUID) -> KnownAccount:
-    return known(repository.account_by_id(db, id))
+    return known_account(repository.account_by_id(db, id))
 
 
 def find_account_id(engine: Engine, email: str) -> UUID | None:
