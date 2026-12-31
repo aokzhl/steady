@@ -5,12 +5,9 @@ account as `:owner` and become a part of its statement, which so sees the tasks 
 """
 
 from collections.abc import Callable, Collection
-from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Connection, text
-
-from focus.task_changes.tables.tasks import OF_TEXT
+from sqlalchemy import Connection
 
 KeepChangedTexts = Callable[[Connection, UUID, Collection[UUID]], None]
 """Takes the tasks of an account whose texts an upload changes, inside its transaction. It is called after all
@@ -30,19 +27,3 @@ TEXTS = """
         AND NOT EXISTS (SELECT FROM tasks p WHERE p.id = t.parent_id AND p.deleted_at IS NOT NULL)
 """
 """The `id`, the `title` and the `note` of the tasks that are there for the user."""
-
-
-def texts_changed_by(
-    operation: Any, connection: Connection, owner: UUID
-) -> Collection[UUID]:
-    """The tasks whose texts the operation changes. Asked before it: a deletion takes the subtasks along."""
-    if operation.table != "tasks":
-        return ()
-    if operation.op == "patch" and not OF_TEXT & operation.data.model_fields_set:
-        return ()
-    if operation.op != "delete":
-        return (operation.row_id,)
-    subtasks = connection.execute(
-        text(SUBTASKS), {"owner": owner, "tasks": [operation.row_id]}
-    ).scalars()
-    return (operation.row_id, *subtasks)

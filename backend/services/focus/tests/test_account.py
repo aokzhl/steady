@@ -5,16 +5,16 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
 from tokens import ISSUER, KeyEndpoint, headers, public_key
 
-from focus.app import create_app
 from focus.core import auth
 
 
 @pytest.fixture
 def service(key_endpoint):
-    with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
+    with TestClient(app_with("postgresql+psycopg://localhost/testing")) as client:
         yield client, key_endpoint
 
 
@@ -98,13 +98,14 @@ def test_scheduled_refresh_retires_a_known_key_without_client_traffic(
             refreshed.set()
             await asyncio.Event().wait()
 
-    monkeypatch.setattr("focus.app.sleep", next_interval)
-    app = create_app("postgresql+psycopg://localhost/testing")
-    with TestClient(app):
+    monkeypatch.setattr("focus.core.auth.sleep", next_interval)
+    app = app_with("postgresql+psycopg://localhost/testing")
+    with TestClient(app) as client:
         assert refreshed.wait(timeout=3)
         assert key_endpoint.requests == 2
-        assert app.state.signing_keys.get("first") is None
-        assert app.state.signing_keys.get("next") is not None
+        retired, current = headers(keys[0]), headers(keys[1], "next")
+        assert client.get("/account", headers=retired).status_code == 401
+        assert client.get("/account", headers=current).status_code == 200
         assert key_endpoint.requests == 2
 
 
@@ -114,5 +115,5 @@ def test_initial_key_endpoint_outage_is_retryable(monkeypatch, keys):
     monkeypatch.setattr(auth, "build_opener", lambda *_: endpoint)
     monkeypatch.setenv("FOCUS_ISSUER", ISSUER)
     monkeypatch.setenv("FOCUS_JWKS_URL", ISSUER + "/.well-known/jwks.json")
-    with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
+    with TestClient(app_with("postgresql+psycopg://localhost/testing")) as client:
         assert client.get("/account", headers=headers(keys[0])).status_code == 503
