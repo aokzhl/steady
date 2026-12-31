@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, text
 from tokens import headers
 
 from focus.app import create_app
-from focus.task_changes.tables.tasks import TASK_TABLES
+from focus.task_changes.tables import TASK_TABLES
 
 SERVICE_YAML = os.path.join(
     os.path.dirname(__file__), *[os.pardir] * 4, "infra", "powersync", "service.yaml"

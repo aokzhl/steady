@@ -3,142 +3,25 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from functools import reduce
-from operator import or_
-from typing import Annotated, Any, Literal
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Discriminator,
-    Field,
-    Tag,
-    TypeAdapter,
-    create_model,
-)
+from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from focus.assistant_texts.sender import ChangedTexts
-from focus.core.auth import Account, ErrorDetail, bearer_account
-from focus.task_changes.tables.tasks import TASK_TABLES, Group, Row, SyncedTable
+from focus.task_changes.schemas import (
+    Applied,
+    Conflict,
+    Reason,
+    Rejected,
+    Value,
+    outcome_adapter,
+)
+from focus.task_changes.synced_table import Group, Row, SyncedTable
+from focus.task_changes.task_texts import KeepChangedTexts, texts_changed_by
 
-
-class ClosedModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-Revisions = Annotated[
-    dict[str, int],
-    Field(description="Revision of each changed group of fields, keyed by its name."),
-]
-Value = bool | int | str | None
 FOREIGN_KEY_VIOLATION = "23503"
-Reason = Literal["refused", "invalid"]
-
-
-class Applied(BaseModel):
-    id: UUID
-    status: Literal["applied"]
-    revisions: Revisions
-
-
-class Rejected(BaseModel):
-    """Final refusal of one operation; the others of the transaction still apply."""
-
-    id: UUID
-    status: Literal["rejected"]
-    reason: Reason = Field(
-        description="`refused`: a missing row or reference, a row of another account, an id "
-        "taken by other data, a deletion of a row that others refer to or an operation the "
-        "table does not allow. `invalid`: the values of this operation make no sense together."
-    )
-
-
-class Conflict(BaseModel):
-    """A changed group moved on since the expected revision, or does not go with another row that did;
-    nothing was applied."""
-
-    id: UUID
-    status: Literal["conflict"]
-    confirmed: dict[str, Value] = Field(
-        description="Confirmed values of the fields of the changed groups."
-    )
-    revisions: Revisions
-
-
-Outcome = Annotated[Applied | Rejected | Conflict, Field(discriminator="status")]
-outcome_adapter: TypeAdapter[Applied | Rejected | Conflict] = TypeAdapter(Outcome)
-
-
-class TaskChangesResult(BaseModel):
-    outcomes: list[Outcome]
-
-
-def model_name(table: SyncedTable, suffix: str) -> str:
-    return "".join(part.title() for part in table.name.split("_")) + suffix
-
-
-def operation_models(table: SyncedTable) -> dict[str, type[BaseModel]]:
-    """The `put`, `patch` and `delete` models of one table, built from its description."""
-    operation_id = (UUID, Field(description="Client UUID of the operation."))
-
-    def operation(op: str, **fields: Any) -> type[BaseModel]:
-        return create_model(
-            model_name(table, op.title()),
-            __base__=ClosedModel,
-            id=operation_id,
-            table=(Literal[table.name], ...),  # ty: ignore[invalid-type-form]
-            op=(Literal[op], ...),  # ty: ignore[invalid-type-form]
-            row_id=(UUID, ...),
-            **fields,
-        )
-
-    def model(suffix: str, fields: dict[str, Any]) -> type[BaseModel]:
-        return create_model(model_name(table, suffix), __base__=ClosedModel, **fields)
-
-    put_data = model(
-        "PutData",
-        {column.name: (column.type, column.default) for column in table.columns},
-    )
-    if table.groups:
-        # A change names only the fields it changes; a field sent as null clears it.
-        patch_data = model(
-            "PatchData",
-            {
-                name: (table.column(name).type, None)
-                for group in table.groups
-                for name in group.columns
-            },
-        )
-        expected: Any = model(
-            "Expected",
-            {group.name: (Annotated[int, Field(gt=0)], None) for group in table.groups},
-        )
-    else:
-        patch_data, expected = dict[str, Any], dict[str, int] | None
-    return {
-        "put": operation("put", data=(put_data, ...)),
-        "patch": operation(
-            "patch",
-            data=(patch_data, ...),
-            expected=(
-                expected,
-                Field(
-                    description="Revision of each changed group the change was made on."
-                ),
-            ),
-        ),
-        "delete": operation("delete"),
-    }
-
-
-def operation_kind(value: object) -> str | None:
-    if isinstance(value, dict):
-        return f"{value.get('table')} {value.get('op')}"
-    return f"{getattr(value, 'table', None)} {getattr(value, 'op', None)}"
 
 
 def json_value(value: Any) -> Value:
@@ -393,60 +276,24 @@ class Target:
         return Rejected(id=self.id, status="rejected", reason=reason)
 
 
-def task_changes_router(tables: Iterable[SyncedTable] = TASK_TABLES) -> APIRouter:
-    """The router of `POST /task-changes` for the tables of the registry."""
-    registry = {table.name: table for table in tables}
-    variants = [
-        Annotated[model, Tag(f"{table.name} {op}")]  # ty: ignore[invalid-type-form]
-        for table in registry.values()
-        for op, model in operation_models(table).items()
-    ]
-    # The table and the kind of change together select the operation model, which OpenAPI
-    # describes as a union of every table and operation of the registry.
-    operation: Any = Annotated[
-        reduce(or_, variants),  # ty: ignore[invalid-type-form]
-        Discriminator(operation_kind),
-    ]
-
-    class TaskChanges(ClosedModel):
-        """One transaction of the client's upload queue."""
-
-        operations: Annotated[list[operation], Field(min_length=1, max_length=100)]
-
-    router = APIRouter()
-
-    @router.post(
-        "/task-changes",
-        operation_id="applyTaskChanges",
-        responses={
-            401: {
-                "model": ErrorDetail,
-                "description": "Missing or invalid access token",
-            },
-            503: {"model": ErrorDetail, "description": "Identity provider unavailable"},
-        },
-    )
-    def apply_task_changes(
-        changes: TaskChanges,
-        request: Request,
-        response: Response,
-        account: Annotated[Account, Depends(bearer_account)],
-    ) -> TaskChangesResult:
-        """Apply one upload transaction atomically; a retried operation returns its first outcome."""
-        response.headers["Cache-Control"] = "no-store"
-        database: Engine = request.app.state.database
-        with database.begin() as connection:
-            changing = AccountChanges(connection, account.id, datetime.now(UTC))
-            texts = ChangedTexts(connection, account.id)
-            outcomes = []
-            for operation in changes.operations:
-                texts.before(operation)
-                table = registry[operation.table]
-                outcomes.append(apply_once(changing, table, operation))
-            texts.keep()
-        return TaskChangesResult(outcomes=outcomes)
-
-    return router
+def apply_changes(
+    database: Engine,
+    owner: UUID,
+    operations: Iterable[Any],
+    registry: Mapping[str, SyncedTable],
+    keep_changed_texts: KeepChangedTexts,
+) -> list[Applied | Rejected | Conflict]:
+    """Applies the operations of one upload in one transaction, together with the note of changed texts."""
+    with database.begin() as connection:
+        changing = AccountChanges(connection, owner, datetime.now(UTC))
+        changed_texts: set[UUID] = set()
+        outcomes = []
+        for operation in operations:
+            changed_texts.update(texts_changed_by(operation, connection, owner))
+            outcomes.append(apply_once(changing, registry[operation.table], operation))
+        if changed_texts:
+            keep_changed_texts(connection, owner, changed_texts)
+    return outcomes
 
 
 def apply_once(

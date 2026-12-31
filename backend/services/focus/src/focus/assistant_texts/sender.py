@@ -1,117 +1,37 @@
 """Hands the titles and the notes of the tasks to the Assistant, which searches them by their meaning (ADR-0016).
 
-Only accounts whose consent the Assistant has are in `text_indexes`. A change of a text leaves a row in
-`unsent_texts` in its own transaction, whether or not the Assistant is there; `TextSender` sends what the tasks
-hold by then. Without the address and the secret in the environment nothing is sent; an account that has never
-been in `text_indexes` leaves no rows, so where the Assistant has not been there are none at all.
+`TextSender` sends what the tasks hold by then, not what they held when they changed. Without the address and
+the secret in the environment nothing is sent.
 """
 
-import json
 import logging
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from threading import Event
-from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, build_opener
 from uuid import UUID
 
 from sqlalchemy import Connection, Engine, text
 
-from focus.core.auth import NoRedirect
+from focus.assistant_texts.changed_texts import READING, TAKING
+from focus.assistant_texts.client import (
+    AssistantAddress,
+    AssistantAway,
+    AssistantClient,
+)
+from focus.task_changes.task_texts import KEPT_TASKS, TEXTS
 
 log = logging.getLogger(__name__)
 
 EVERY = 3.0
 """Seconds between looks for consents and texts."""
-TIMEOUT = 10.0
 BATCH_ROWS = 100
 BATCH_CHARACTERS = 1_000_000
 """The Assistant takes eight megabytes at once. A longer batch is cut, but one text always goes."""
-OF_TEXT = frozenset({"title", "note", "deleted_at"})
-
-# The two locks of an account. The first keeps a consent that has just been heard of apart from the changes of
-# that moment: a change either finds the index, or is over before all tasks are taken for it. The second lets the
-# texts be read by one process at a time, so that what is read later has a greater number.
-TAKING, READING = 341, 342
-
-
-class ChangedTexts:
-    """The tasks whose texts one upload changes."""
-
-    def __init__(self, connection: Connection, owner: UUID):
-        self._connection, self._owner = connection, owner
-        self._tasks: set[UUID] = set()
-
-    def before(self, operation: Any) -> None:
-        """Called before the operation: a deletion takes the subtasks along."""
-        if operation.table != "tasks":
-            return
-        if operation.op == "patch" and not OF_TEXT & operation.data.model_fields_set:
-            return
-        self._tasks.add(operation.row_id)
-        if operation.op == "delete":
-            self._tasks.update(self._subtasks([operation.row_id]))
-
-    def _subtasks(self, tasks: list[UUID]) -> Iterable[UUID]:
-        return self._connection.execute(
-            text(
-                "SELECT id FROM tasks WHERE owner_id = :owner AND parent_id = ANY(:tasks)"
-            ),
-            {"owner": self._owner, "tasks": tasks},
-        ).scalars()
-
-    def keep(self) -> None:
-        """Called after the operations, so that no other row is waited for while these are held."""
-        if not self._tasks:
-            return
-        self._connection.execute(
-            text("SELECT pg_advisory_xact_lock_shared(:lock, hashtext(:owner))"),
-            {"lock": TAKING, "owner": str(self._owner)},
-        )
-        # The subtasks of a deleted or restored task go or come back with it.
-        self._connection.execute(
-            text(
-                """
-                INSERT INTO unsent_texts (owner_id, task_id, change)
-                SELECT owner_id, task_id, nextval('text_changes')
-                FROM text_indexes, LATERAL (
-                    SELECT unnest(CAST(:tasks AS uuid[])) AS task_id
-                    UNION SELECT id FROM tasks WHERE owner_id = :owner AND parent_id = ANY(:tasks)
-                    ORDER BY task_id
-                ) AS changed
-                WHERE owner_id = :owner
-                ON CONFLICT (owner_id, task_id) DO UPDATE SET change = nextval('text_changes')
-                """
-            ),
-            {"owner": self._owner, "tasks": list(self._tasks)},
-        )
-
-
-@dataclass(frozen=True)
-class AssistantAddress:
-    url: str
-    secret: str
-
-
-def assistant_from(environ: Mapping[str, str]) -> AssistantAddress | None:
-    """None without both variables: the Assistant is not there."""
-    url, secret = (
-        environ.get("FOCUS_ASSISTANT_URL"),
-        environ.get("FOCUS_ASSISTANT_SECRET"),
-    )
-    return AssistantAddress(url.rstrip("/"), secret) if url and secret else None
-
-
-class AssistantAway(Exception):
-    """The Assistant did not take a request. The texts wait."""
 
 
 class TextSender:
     def __init__(self, database: Engine, assistant: AssistantAddress):
         self._database = database
-        self._assistant = assistant
-        self._http = build_opener(NoRedirect())
+        self._assistant = AssistantClient(assistant)
         self._is_away = False
         self.stopping = Event()
 
@@ -134,7 +54,7 @@ class TextSender:
             self.stopping.wait(EVERY)
 
     def _send_all(self) -> None:
-        answer = self._ask("GET", "/text-indexes")
+        answer = self._assistant.ask("GET", "/text-indexes")
         indexes = {UUID(index["owner_id"]): index["id"] for index in answer["indexes"]}
         self._take_indexes(indexes)
         for owner, index in indexes.items():
@@ -179,10 +99,9 @@ class TextSender:
             )
             db.execute(
                 text(
-                    """
+                    f"""
                     INSERT INTO unsent_texts (owner_id, task_id, change)
-                    SELECT owner_id, id, nextval('text_changes') FROM tasks
-                    WHERE owner_id = :owner AND deleted_at IS NULL
+                    SELECT owner_id, id, nextval('text_changes') FROM ({KEPT_TASKS}) AS kept
                     """
                 ),
                 of_owner,
@@ -195,15 +114,13 @@ class TextSender:
                 text("SELECT pg_advisory_xact_lock(:lock, hashtext(:owner))"),
                 {"lock": READING, "owner": str(owner)},
             )
-            # A subtask of a deleted task is deleted with it, though its own row does not say so.
             waiting = db.execute(
                 text(
-                    """
+                    f"""
                     SELECT u.task_id, u.change, nextval('text_changes') AS sending, t.title, t.note
                     FROM unsent_texts u
                     JOIN text_indexes i ON i.owner_id = u.owner_id AND i.index_id = :index
-                    LEFT JOIN tasks t ON t.id = u.task_id AND t.owner_id = u.owner_id AND t.deleted_at IS NULL
-                        AND NOT EXISTS (SELECT FROM tasks p WHERE p.id = t.parent_id AND p.deleted_at IS NOT NULL)
+                    LEFT JOIN ({TEXTS}) AS t ON t.id = u.task_id
                     WHERE u.owner_id = :owner ORDER BY u.change LIMIT :rows
                     """
                 ),
@@ -226,7 +143,8 @@ class TextSender:
             }
             for row in batch
         ]
-        if self._ask("POST", f"/text-indexes/{index}/texts", {"texts": texts}) is None:
+        path = f"/text-indexes/{index}/texts"
+        if self._assistant.ask("POST", path, {"texts": texts}) is None:
             # The index went a moment ago: the next look tells what is instead.
             return False
         with self._database.begin() as db:
@@ -248,21 +166,3 @@ class TextSender:
                 },
             )
         return True
-
-    def _ask(self, method: str, path: str, body: Any = None) -> Any:
-        """The answer of the Assistant, empty for one without words; None for what it does not know."""
-        request = Request(self._assistant.url + path, method=method)
-        request.add_header("Authorization", "Bearer " + self._assistant.secret)
-        if body is not None:
-            request.add_header("Content-Type", "application/json")
-            request.data = json.dumps(body, ensure_ascii=False).encode()
-        try:
-            with self._http.open(request, timeout=TIMEOUT) as response:
-                return json.loads(response.read() or b"{}")
-        except HTTPError as error:
-            with error:
-                if error.code == 404 and method == "POST":
-                    return None
-            raise AssistantAway(str(error.code)) from error
-        except (URLError, OSError, ValueError) as error:
-            raise AssistantAway(type(error).__name__) from error

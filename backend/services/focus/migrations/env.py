@@ -1,9 +1,11 @@
 from alembic import context
-from sqlalchemy import MetaData, create_engine, pool
+from sqlalchemy import create_engine, pool
 
-from focus.core.database import database_url
+from focus.core.settings import database_url
 
-metadata = MetaData()
+# Focus describes its tables for `POST /task-changes`, not for Alembic. Without metadata `--autogenerate`
+# refuses to work; an empty one would make it propose to drop every table.
+metadata = None
 
 if context.is_offline_mode():
     context.configure(

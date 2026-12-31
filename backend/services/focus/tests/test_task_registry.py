@@ -10,7 +10,8 @@ from sqlalchemy import create_engine, text
 from tokens import headers
 
 from focus.app import create_app
-from focus.task_changes.tables.tasks import TASK_TABLES, Column, Group, SyncedTable
+from focus.task_changes.synced_table import Column, Group, SyncedTable
+from focus.task_changes.tables import TASK_TABLES
 
 # Stand-ins for the tables of later slices: notes of a task that can be deleted and that every
 # device has empty until one of them writes it, and results that are only ever inserted.
