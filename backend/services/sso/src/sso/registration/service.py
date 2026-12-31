@@ -118,7 +118,7 @@ def mark_undelivered(request: Request, letter_id: UUID) -> None:
         void_undelivered_code(connection, letter_id)
 
 
-def confirmation_code_letter(form: CodeRequest, request: Request) -> Letter | None:
+def request_confirmation_code(form: CodeRequest, request: Request) -> Letter | None:
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email)
         confirmed = is_confirmed(db, form.email)
@@ -129,7 +129,7 @@ def confirmation_code_letter(form: CodeRequest, request: Request) -> Letter | No
     return request_letter(request, form.email, "confirm_email", compose)
 
 
-def reset_code_letter(form: CodeRequest, request: Request) -> Letter | None:
+def request_reset_code(form: CodeRequest, request: Request) -> Letter | None:
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email)
         if is_confirmed(db, form.email) is not None or registered:

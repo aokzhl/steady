@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 from uuid import UUID, uuid4
 
 import jwt
@@ -9,7 +10,6 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from sso.accounts.service import (
-    Account,
     EmailNotConfirmed,
     account_by_id,
     authenticate,
@@ -27,8 +27,17 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
+class TokenOwner(Protocol):
+    """What a token tells of an account."""
+
+    @property
+    def id(self) -> UUID: ...
+    @property
+    def email(self) -> str: ...
+
+
 def issue_tokens(
-    key: SigningKey, issuer: str, account: Account, now: datetime
+    key: SigningKey, issuer: str, account: TokenOwner, now: datetime
 ) -> Tokens:
     access = jwt.encode(
         {

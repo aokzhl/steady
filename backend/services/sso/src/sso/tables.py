@@ -1,4 +1,7 @@
-"""Every table of the sso database, for the migrations: Alembic would drop a table missing here."""
+"""
+Every table of the sso database, for the migrations: `alembic revision --autogenerate` would propose
+to drop a table missing here.
+"""
 
 from sso.accounts import tables as accounts
 from sso.core.database import Base

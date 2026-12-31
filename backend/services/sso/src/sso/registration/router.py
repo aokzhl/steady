@@ -9,8 +9,8 @@ from sso.mail.outbox import Outbox
 from sso.mail.transports import Letter
 from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
 from sso.registration.service import (
-    confirmation_code_letter,
-    reset_code_letter,
+    request_confirmation_code,
+    request_reset_code,
     send_registration,
     set_password,
 )
@@ -75,7 +75,7 @@ def resend_confirmation_code(
     form: CodeRequest, request: Request, outbox: OutboxDependency
 ) -> Response:
     """Send a new code for the email of an unfinished registration."""
-    return answer_before_sending(outbox, confirmation_code_letter(form, request))
+    return answer_before_sending(outbox, request_confirmation_code(form, request))
 
 
 @router.post(
@@ -89,7 +89,7 @@ def request_password_reset(
     form: CodeRequest, request: Request, outbox: OutboxDependency
 ) -> Response:
     """Send a code that lets the owner of the email set a new password."""
-    return answer_before_sending(outbox, reset_code_letter(form, request))
+    return answer_before_sending(outbox, request_reset_code(form, request))
 
 
 def answer_before_sending(outbox: Outbox, letter: Letter | None) -> Response:

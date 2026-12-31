@@ -45,6 +45,7 @@ def waiting_registration(db: Session, email: str, now: datetime) -> Registration
 
 
 def authenticate(engine: Engine, email: str, password: str) -> Account | None:
+    """Takes the engine and not a connection, which it would hold while it hashes."""
     address = normalized_email(email)
     with Session(engine) as db:
         account = db.scalar(select(Account).where(Account.email == address))
