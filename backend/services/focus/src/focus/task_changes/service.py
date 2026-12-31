@@ -21,9 +21,9 @@ from pydantic import (
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from focus.auth import Account, ErrorDetail, bearer_account
-from focus.task_tables import TASK_TABLES, Group, Row, SyncedTable
-from focus.unsent_texts import ChangedTexts
+from focus.assistant_texts.sender import ChangedTexts
+from focus.core.auth import Account, ErrorDetail, bearer_account
+from focus.task_changes.tables.tasks import TASK_TABLES, Group, Row, SyncedTable
 
 
 class ClosedModel(BaseModel):

@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from tokens import ISSUER, KeyEndpoint, headers, public_key
 
-from focus import auth
 from focus.app import create_app
+from focus.core import auth
 
 
 @pytest.fixture

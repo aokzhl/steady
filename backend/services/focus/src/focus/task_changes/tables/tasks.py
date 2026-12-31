@@ -1,7 +1,7 @@
 """The registry of synced tables: what `POST /task-changes` accepts for each of them.
 
 A synced table or column joins by its description here, a migration and a Sync Stream query;
-the engine in `focus.tasks` has no code of its own per table (docs/task-sync.md).
+the engine in `focus.task_changes.service` has no code of its own per table (docs/task-sync.md).
 """
 
 import re
@@ -14,9 +14,9 @@ from uuid import UUID, uuid5
 
 from pydantic import AfterValidator, AwareDatetime, StringConstraints
 
-from focus.pomodoro_plan import PomodoroPlan
-from focus.recurrence import MinuteOfDay, Recurrence
-from focus.time_results import (
+from focus.task_changes.pomodoro_plan import PomodoroPlan
+from focus.task_changes.recurrence import MinuteOfDay, Recurrence
+from focus.task_changes.tables.time_results import (
     Caption,
     Count,
     EndReason,

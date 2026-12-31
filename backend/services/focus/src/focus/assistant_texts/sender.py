@@ -18,7 +18,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Engine, text
 
-from focus.auth import NoRedirect
+from focus.core.auth import NoRedirect
 
 log = logging.getLogger(__name__)
 

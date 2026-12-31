@@ -1,7 +1,7 @@
 from alembic import context
 from sqlalchemy import MetaData, create_engine, pool
 
-from focus.database import database_url
+from focus.core.database import database_url
 
 metadata = MetaData()
 

@@ -15,8 +15,8 @@ from test_subtasks import operation as an_operation
 from test_subtasks import patch, put, send
 from tokens import headers
 
-from focus import unsent_texts
 from focus.app import create_app
+from focus.assistant_texts import sender
 
 SECRET = "the secret of both"
 
@@ -89,7 +89,7 @@ def assistant(monkeypatch):
     Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("FOCUS_ASSISTANT_URL", f"http://127.0.0.1:{server.server_port}")
     monkeypatch.setenv("FOCUS_ASSISTANT_SECRET", SECRET)
-    monkeypatch.setattr(unsent_texts, "EVERY", 0.05)
+    monkeypatch.setattr(sender, "EVERY", 0.05)
     yield other
     server.shutdown()
     server.server_close()
@@ -300,8 +300,8 @@ def test_wrong_settings_of_the_assistant_hold_up_nothing(
 def test_a_long_history_goes_in_several_requests(
     focus, assistant, account, monkeypatch
 ):
-    monkeypatch.setattr(unsent_texts, "BATCH_ROWS", 3)
-    monkeypatch.setattr(unsent_texts, "BATCH_CHARACTERS", 50)
+    monkeypatch.setattr(sender, "BATCH_ROWS", 3)
+    monkeypatch.setattr(sender, "BATCH_CHARACTERS", 50)
     owner, access = account
     tasks = [put("tasks", str(uuid4()), title=f"Дело {n}", note="я" * 30) for n in range(5)]  # fmt: skip
     sent_all(focus, access, *tasks)

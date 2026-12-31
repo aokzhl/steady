@@ -12,13 +12,13 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from focus.auth import SigningKeys
-from focus.auth import router as auth_router
-from focus.database import database_url as configured_database_url
-from focus.database import open_database
-from focus.task_tables import TASK_TABLES, SyncedTable
-from focus.tasks import task_changes_router
-from focus.unsent_texts import TextSender, assistant_from
+from focus.assistant_texts.sender import TextSender, assistant_from
+from focus.core.auth import SigningKeys
+from focus.core.auth import router as auth_router
+from focus.core.database import database_url as configured_database_url
+from focus.core.database import open_database
+from focus.task_changes.service import task_changes_router
+from focus.task_changes.tables.tasks import TASK_TABLES, SyncedTable
 
 
 class ReadyStatus(BaseModel):
