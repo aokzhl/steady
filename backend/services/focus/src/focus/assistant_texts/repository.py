@@ -1,4 +1,7 @@
-"""Queries to the tables of the feature. The caller opens the transaction and ends it."""
+"""Queries to the tables of the feature. The caller opens the transaction and ends it.
+
+A row of `unsent_texts` is the mark of a task whose text waits to be sent.
+"""
 
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
@@ -14,8 +17,8 @@ from focus.task_changes.task_texts import KEPT_TASKS, SUBTASKS, TEXTS
 TAKING, READING = 341, 342
 
 
-def keep_taking_out(connection: Connection, owner: UUID) -> None:
-    """No index of the account is taken until the end of the transaction; other uploads go on."""
+def keep_new_index_out(connection: Connection, owner: UUID) -> None:
+    """No index is taken for the account until the end of the transaction; its other uploads go on."""
     connection.execute(
         text("SELECT pg_advisory_xact_lock_shared(:lock, hashtext(:owner))"),
         {"lock": TAKING, "owner": str(owner)},
@@ -23,7 +26,7 @@ def keep_taking_out(connection: Connection, owner: UUID) -> None:
 
 
 def keep_uploads_out(connection: Connection, owner: UUID) -> None:
-    """Until the end of the transaction, those of the account that change texts."""
+    """No upload changes the texts of the account until the end of the transaction."""
     lock_account(connection, TAKING, owner)
 
 
@@ -39,9 +42,7 @@ def lock_account(connection: Connection, lock: int, owner: UUID) -> None:
     )
 
 
-def add_changed_texts(
-    connection: Connection, owner: UUID, tasks: Collection[UUID]
-) -> None:
+def mark_tasks(connection: Connection, owner: UUID, tasks: Collection[UUID]) -> None:
     """Only of an account with an index."""
     # The subtasks of a deleted or restored task go or come back with it.
     connection.execute(
@@ -62,7 +63,7 @@ def add_changed_texts(
     )
 
 
-def add_all_texts(connection: Connection, owner: UUID) -> None:
+def mark_all_tasks(connection: Connection, owner: UUID) -> None:
     connection.execute(
         text(
             f"""
@@ -74,7 +75,7 @@ def add_all_texts(connection: Connection, owner: UUID) -> None:
     )
 
 
-def delete_all_texts(connection: Connection, owner: UUID) -> None:
+def delete_marks(connection: Connection, owner: UUID) -> None:
     connection.execute(
         text("DELETE FROM unsent_texts WHERE owner_id = :owner"), {"owner": owner}
     )
@@ -118,7 +119,7 @@ def unsent_texts(
     ).all()
 
 
-def delete_sent_texts(
+def delete_sent_marks(
     connection: Connection, owner: UUID, sent: Mapping[UUID, int]
 ) -> None:
     """`sent` is the `change` of every task that was sent. One that has changed meanwhile waits again."""

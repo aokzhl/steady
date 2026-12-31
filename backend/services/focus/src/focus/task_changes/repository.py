@@ -78,7 +78,7 @@ def refers_to_own_row(
 
 
 def agrees(connection: Connection, condition: str, row: Row) -> bool:
-    """Whether the values of `row` go with the rows it refers to, by an `agrees` of a description."""
+    """Whether `condition` holds, the `agrees` of a table or of a group, with the values of `row` in it."""
     return connection.execute(text(f"SELECT {condition}"), row).scalar_one()
 
 
@@ -102,9 +102,9 @@ def add_row(
 
 
 def lock_row(
-    connection: Connection, table: SyncedTable, row_id: UUID, owner: UUID | None = None
+    connection: Connection, owner: UUID | None, table: SyncedTable, row_id: UUID
 ) -> Row | None:
-    """The row with its `owner_id` and revisions; of any account without `owner`.
+    """The row with its `owner_id` and revisions. Without `owner` it may be of any account: the caller checks it.
 
     The lock makes concurrent changes of one entity check and write in turn.
     """
@@ -130,7 +130,7 @@ def change_row(
     groups: Collection[Group],
     version: int,
 ) -> None:
-    """`version` becomes the revision of `groups` too."""
+    """`version` becomes the revision of `groups` too. The caller has locked the row and checked its owner."""
     assignments = [f"{name} = :{name}" for name in values]
     assignments += [f"{group.revision} = :version" for group in groups]
     connection.execute(
@@ -143,6 +143,7 @@ def change_row(
 
 
 def delete_row(connection: Connection, table: SyncedTable, row_id: UUID) -> None:
+    """The caller has locked the row and checked its owner."""
     connection.execute(
         text(f"DELETE FROM {table.name} WHERE id = :row_id"), {"row_id": row_id}
     )

@@ -120,7 +120,7 @@ class AccountChanges:
             return target.rejected("refused" if missing else "invalid")
         if created and computed is None:
             return target.applied({group.name: 1 for group in table.groups})
-        existing = repository.lock_row(self.connection, table, target.row_id)
+        existing = repository.lock_row(self.connection, None, table, target.row_id)
         if existing is None or existing["owner_id"] != self.owner:
             return target.rejected("refused")
         if computed is not None:
@@ -166,9 +166,7 @@ class AccountChanges:
         groups = [group for group in table.groups if set(changed) & set(group.columns)]
         if not groups or any(expected.get(group.name) is None for group in groups):
             return target.rejected("invalid")
-        current = repository.lock_row(
-            self.connection, table, target.row_id, owner=self.owner
-        )
+        current = repository.lock_row(self.connection, self.owner, table, target.row_id)
         if current is None or not self.refers_to_own(table, changed):
             return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
@@ -208,7 +206,9 @@ class AccountChanges:
         Unlike a change, it is not checked against what the client saw (ADR-0012, 22 December
         2026): undoing a creation leaves nothing of the row, later changes included.
         """
-        existing = repository.lock_row(self.connection, target.table, target.row_id)
+        existing = repository.lock_row(
+            self.connection, None, target.table, target.row_id
+        )
         if existing is None:
             return target.applied({})
         if existing["owner_id"] != self.owner:

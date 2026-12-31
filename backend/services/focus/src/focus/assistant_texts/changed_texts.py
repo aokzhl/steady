@@ -17,5 +17,6 @@ def keep_changed_texts(
     connection: Connection, owner: UUID, tasks: Collection[UUID]
 ) -> None:
     """What `focus.task_changes` calls with the tasks whose texts an upload changes."""
-    repository.keep_taking_out(connection, owner)
-    repository.add_changed_texts(connection, owner, tasks)
+    # First the lock: whether the account has an index must not change before the end of the upload.
+    repository.keep_new_index_out(connection, owner)
+    repository.mark_tasks(connection, owner, tasks)

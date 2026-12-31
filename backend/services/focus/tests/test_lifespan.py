@@ -12,7 +12,7 @@ from sqlalchemy.exc import ArgumentError
 from focus.app import create_app
 from focus.assistant_texts.client import AssistantAway, AssistantClient
 from focus.assistant_texts.sender import TextSender
-from focus.core import database
+from focus.core import auth, database
 from focus.core.database import open_database
 
 UNREACHABLE = "postgresql+psycopg://focus:test@127.0.0.1:1/focus"
@@ -38,7 +38,7 @@ def asked(monkeypatch) -> Event:
 def course(monkeypatch, asked, key_endpoint):
     """What was opened, begun, ended and closed, in this order."""
     seen: list[str] = []
-    run = TextSender.run
+    run, update_keys = TextSender.run, auth.update_keys
 
     def opened(url):
         engine = open_database(url)
@@ -50,11 +50,18 @@ def course(monkeypatch, asked, key_endpoint):
         run(sender)
         seen.append("sending ended")
 
+    async def updating(keys):
+        try:
+            await update_keys(keys)
+        finally:
+            seen.append("updates of the keys ended")
+
     def disposed(_engine):
         seen.append("database closed")
 
     monkeypatch.setattr(database, "open_database", opened)
     monkeypatch.setattr(TextSender, "run", sending)
+    monkeypatch.setattr(auth, "update_keys", updating)
     event.listen(Engine, "engine_disposed", disposed)
     yield seen
     event.remove(Engine, "engine_disposed", disposed)
@@ -64,6 +71,7 @@ WHOLE_COURSE = [
     "database opened",
     "sending begun",
     "sending ended",
+    "updates of the keys ended",
     "database closed",
 ]
 
@@ -85,7 +93,7 @@ def test_requests_share_one_database(course):
     assert course == WHOLE_COURSE
 
 
-def test_a_start_that_fails_ends_the_sending_and_closes_the_database(course, asked):
+def test_a_start_that_fails_ends_all_that_it_has_begun(course, asked):
     def fails():
         assert asked.wait(3)
         raise RuntimeError("the last step of the start")

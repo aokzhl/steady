@@ -71,12 +71,12 @@ class TextSender:
         """Begin with all the texts of the account anew, or forget it when there is no index any more."""
         with self._database.begin() as db:
             repository.keep_uploads_out(db, owner)
-            repository.delete_all_texts(db, owner)
+            repository.delete_marks(db, owner)
             repository.delete_index(db, owner)
             if index is None:
                 return
             repository.add_index(db, owner, index)
-            repository.add_all_texts(db, owner)
+            repository.mark_all_tasks(db, owner)
 
     def _send_some(self, owner: UUID, index: int) -> bool:
         """Send some of the texts that wait; False when none is left."""
@@ -107,7 +107,7 @@ class TextSender:
         with self._database.begin() as db:
             # Apart from the uploads, which hold rows of the same tasks in an order of their own.
             repository.keep_uploads_out(db, owner)
-            repository.delete_sent_texts(
+            repository.delete_sent_marks(
                 db, owner, {row.task_id: row.change for row in batch}
             )
         return True

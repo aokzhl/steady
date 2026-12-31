@@ -80,7 +80,7 @@ class SigningKeys:
 
 @dataclass(frozen=True)
 class TokenIssuer:
-    """sso, as Focus knows it."""
+    """sso: whose tokens Focus takes."""
 
     name: str
     """Every token names it."""
