@@ -1,5 +1,5 @@
 // The registry of synced tables, as the Focus registry (`backend/services/focus/src/focus/
-// task_tables.py`) describes them. `taskSchema` takes its columns from here, and the upload
+// task_changes/tables/`) describes them. `taskSchema` takes its columns from here, and the upload
 // builds Focus operations, expected revisions and unaccepted changes from it: a new column
 // or table needs its description here, not new upload code (docs/task-sync.md).
 
