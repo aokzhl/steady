@@ -3,12 +3,12 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from conftest import app_with
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from sso.accounts.tables import Account
-from sso.app import create_app
 from sso.core.signing import SigningKey
 from sso.sessions.service import issue_tokens
 
@@ -36,7 +36,7 @@ def key_file(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(key_file):
-    with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
+    with TestClient(app_with("postgresql+psycopg://localhost/testing")) as client:
         yield client
 
 

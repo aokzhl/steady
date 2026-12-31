@@ -1,12 +1,15 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 from starlette.background import BackgroundTask
 
+from sso.core.database import EngineDependency
+from sso.core.hashing import HashingDependency
 from sso.core.http import NO_STORE, ErrorDetail
 from sso.mail.dependencies import OutboxDependency, outbox
 from sso.mail.outbox import Outbox
 from sso.mail.transports import Letter
+from sso.registration.dependencies import CodeKeyDependency
 from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
 from sso.registration.service import (
     request_confirmation_code,
@@ -54,13 +57,17 @@ code_redeemed: dict[int | str, dict[str, Any]] = {
     responses=code_requested,
 )
 async def register(
-    form: NewAccount, request: Request, outbox: OutboxDependency
+    form: NewAccount,
+    engine: EngineDependency,
+    code_key: CodeKeyDependency,
+    hashing: HashingDependency,
+    outbox: OutboxDependency,
 ) -> Response:
     """
     Send a code to a new email. The owner of an existing account gets a letter saying so, and
     nothing changes for the account.
     """
-    await send_registration(form, request, outbox)
+    await send_registration(form, engine, code_key, hashing, outbox)
     return Response(status_code=202, headers=NO_STORE)
 
 
@@ -72,10 +79,14 @@ async def register(
     responses=code_requested,
 )
 def resend_confirmation_code(
-    form: CodeRequest, request: Request, outbox: OutboxDependency
+    form: CodeRequest,
+    engine: EngineDependency,
+    code_key: CodeKeyDependency,
+    outbox: OutboxDependency,
 ) -> Response:
     """Send a new code for the email of an unfinished registration."""
-    return answer_before_sending(outbox, request_confirmation_code(form, request))
+    letter = request_confirmation_code(form, engine, code_key)
+    return answer_before_sending(outbox, letter)
 
 
 @router.post(
@@ -86,10 +97,14 @@ def resend_confirmation_code(
     responses=code_requested,
 )
 def request_password_reset(
-    form: CodeRequest, request: Request, outbox: OutboxDependency
+    form: CodeRequest,
+    engine: EngineDependency,
+    code_key: CodeKeyDependency,
+    outbox: OutboxDependency,
 ) -> Response:
     """Send a code that lets the owner of the email set a new password."""
-    return answer_before_sending(outbox, request_reset_code(form, request))
+    letter = request_reset_code(form, engine, code_key)
+    return answer_before_sending(outbox, letter)
 
 
 def answer_before_sending(outbox: Outbox, letter: Letter | None) -> Response:
@@ -107,12 +122,17 @@ def answer_before_sending(outbox: Outbox, letter: Letter | None) -> Response:
     responses=code_redeemed,
     dependencies=[Depends(outbox)],
 )
-async def confirm_email(form: RedeemedCode, request: Request) -> Response:
+async def confirm_email(
+    form: RedeemedCode,
+    engine: EngineDependency,
+    code_key: CodeKeyDependency,
+    hashing: HashingDependency,
+) -> Response:
     """
     Finish a registration. The account gets the password given here: someone else may have
     registered the email in between with a password of their own.
     """
-    await set_password(form, request, "confirm_email")
+    await set_password(form, "confirm_email", engine, code_key, hashing)
     return Response(status_code=204, headers=NO_STORE)
 
 
@@ -124,7 +144,12 @@ async def confirm_email(form: RedeemedCode, request: Request) -> Response:
     responses=code_redeemed,
     dependencies=[Depends(outbox)],
 )
-async def reset_password(form: RedeemedCode, request: Request) -> Response:
+async def reset_password(
+    form: RedeemedCode,
+    engine: EngineDependency,
+    code_key: CodeKeyDependency,
+    hashing: HashingDependency,
+) -> Response:
     """Set a new password, confirm the email and close every device session of the account."""
-    await set_password(form, request, "reset_password")
+    await set_password(form, "reset_password", engine, code_key, hashing)
     return Response(status_code=204, headers=NO_STORE)

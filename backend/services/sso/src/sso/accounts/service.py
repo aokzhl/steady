@@ -1,13 +1,14 @@
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from pwdlib import PasswordHash
-from sqlalchemy import Engine, delete, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from sso.accounts.email_codes import forget_codes
-from sso.accounts.tables import Account, Registration
+from sso.accounts import repository
+from sso.accounts.email_codes import forget_codes, lock_email
+from sso.accounts.tables import Account
 
 # An email whose code did not come for this long may be forgotten together with its password.
 REGISTRATION_LIFETIME = timedelta(days=7)
@@ -31,28 +32,38 @@ class EmailNotConfirmed(Exception):
     """The password is right, but its registration still waits for the code."""
 
 
+class EmailTaken(Exception):
+    """The email already has an account."""
+
+
+@dataclass(frozen=True)
+class KnownAccount:
+    """An account as it was read, for the other features: they do not see its table."""
+
+    id: UUID
+    email: str
+    password_hash: str = field(repr=False)
+
+
+def known(account: Account) -> KnownAccount:
+    return KnownAccount(account.id, account.email, account.password_hash)
+
+
 def normalized_email(value: str) -> str:
     return value.strip().casefold()
 
 
-def waiting_registration(db: Session, email: str, now: datetime) -> Registration | None:
-    return db.scalar(
-        select(Registration).where(
-            Registration.email == email,
-            Registration.requested_at > now - REGISTRATION_LIFETIME,
-        )
-    )
-
-
-def authenticate(engine: Engine, email: str, password: str) -> Account | None:
+def authenticate(engine: Engine, email: str, password: str) -> KnownAccount | None:
     """Takes the engine and not a connection, which it would hold while it hashes."""
     address = normalized_email(email)
     with Session(engine) as db:
-        account = db.scalar(select(Account).where(Account.email == address))
-        registration = waiting_registration(db, address, datetime.now(UTC))
+        account = repository.account_by_email(db, address)
+        registration = repository.registration_since(
+            db, address, datetime.now(UTC) - REGISTRATION_LIFETIME
+        )
     valid = verify_password(password, account.password_hash if account else _dummy_hash)
     if account and valid and account.confirmed:
-        return account
+        return known(account)
     # Both hashes are checked for every refusal: its time must not tell which of them exist.
     waiting = verify_password(
         password, registration.password_hash if registration else _dummy_hash
@@ -62,54 +73,42 @@ def authenticate(engine: Engine, email: str, password: str) -> Account | None:
     return None
 
 
-def account_by_id(db: Session, id: UUID) -> Account:
-    return db.get_one(Account, id)
+def account_by_id(db: Session, id: UUID) -> KnownAccount:
+    return known(repository.account_by_id(db, id))
 
 
-def find_account_id(db: Session, email: str) -> UUID | None:
-    return db.scalar(select(Account.id).where(Account.email == email))
+def find_account_id(engine: Engine, email: str) -> UUID | None:
+    with Session(engine) as db:
+        return repository.find_account_id(db, email)
 
 
 def is_confirmed(db: Session, email: str) -> bool | None:
     """None for an email without an account."""
-    return db.scalar(select(Account.confirmed).where(Account.email == email))
+    return repository.is_confirmed(db, email)
 
 
-def lock_same_password(db: Session, account: Account) -> bool:
+def lock_same_password(db: Session, account: KnownAccount) -> bool:
     """
     Whether the account still has the password it was read with. Holds a change of it until the
     caller commits.
     """
-    current = db.scalar(
-        select(Account.password_hash)
-        .where(Account.id == account.id)
-        .with_for_update(read=True)
-    )
-    return current == account.password_hash
+    return repository.lock_password_hash(db, account.id) == account.password_hash
+
+
+def is_registered(db: Session, email: str, now: datetime) -> bool:
+    """Whether a registration of the email still waits for its code."""
+    waiting = repository.registration_since(db, email, now - REGISTRATION_LIFETIME)
+    return waiting is not None
 
 
 def store_registration(
     db: Session, email: str, password_hash: str, now: datetime
 ) -> None:
-    stored = {"password_hash": password_hash, "requested_at": now}
-    db.execute(
-        insert(Registration)
-        .values(email=email, **stored)
-        .on_conflict_do_update(index_elements=[Registration.email], set_=stored)
-    )
+    repository.store_registration(db, email, password_hash, now)
 
 
 def forget_old_registrations(db: Session, now: datetime) -> None:
-    outdated = (
-        select(Registration.email)
-        .where(Registration.requested_at <= now - REGISTRATION_LIFETIME)
-        .limit(100)
-        .with_for_update(skip_locked=True)
-    )
-    db.execute(
-        delete(Registration).where(Registration.email.in_(outdated)),
-        execution_options={"synchronize_session": False},
-    )
+    repository.delete_some_registrations(db, until=now - REGISTRATION_LIFETIME)
 
 
 def own_account(db: Session, email: str, password_hash: str) -> UUID | None:
@@ -117,13 +116,9 @@ def own_account(db: Session, email: str, password_hash: str) -> UUID | None:
     Gives the account to the person who has just proved that the email is theirs. Returns the id
     of an account that was there before, locked: the caller closes its sessions and commits both.
     """
-    account = db.scalar(select(Account).where(Account.email == email).with_for_update())
+    account = repository.lock_account(db, email)
     if account is None:
-        db.add(
-            Account(
-                id=uuid4(), email=email, password_hash=password_hash, confirmed=True
-            )
-        )
+        repository.add_confirmed_account(db, uuid4(), email, password_hash)
         return None
     account.password_hash = password_hash
     account.confirmed = True
@@ -132,5 +127,18 @@ def own_account(db: Session, email: str, password_hash: str) -> UUID | None:
 
 def end_registration(db: Session, email: str) -> None:
     """Neither the password of the registration nor a code of the email works any more."""
-    db.execute(delete(Registration).where(Registration.email == email))
+    repository.delete_registration(db, email)
     forget_codes(db, email)
+
+
+def provision_account(engine: Engine, email: str, password_hash: str) -> UUID:
+    """A confirmed account made by the team, or `EmailTaken`."""
+    account_id = uuid4()
+    with Session(engine) as db, db.begin():
+        # The owner may be confirming the same email right now.
+        lock_email(db, email)
+        if repository.find_account_id(db, email):
+            raise EmailTaken
+        end_registration(db, email)
+        repository.add_confirmed_account(db, account_id, email, password_hash)
+    return account_id

@@ -1,8 +1,7 @@
 from socket import socket
 
+from conftest import app_with
 from fastapi.testclient import TestClient
-
-from sso.app import create_app
 
 
 def test_readiness_returns_503_when_postgres_is_unreachable() -> None:
@@ -11,7 +10,7 @@ def test_readiness_returns_503_when_postgres_is_unreachable() -> None:
         port = closed_endpoint.getsockname()[1]
         database_url = f"postgresql+psycopg://sso:test@127.0.0.1:{port}/sso"
 
-        with TestClient(create_app(database_url)) as client:
+        with TestClient(app_with(database_url)) as client:
             response = client.get("/health/ready")
 
     assert response.status_code == 503

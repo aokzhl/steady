@@ -3,14 +3,15 @@
 import hashlib
 import hmac
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException
 from jwt.algorithms import RSAAlgorithm
 from pydantic import BaseModel, Field
 
@@ -80,11 +81,33 @@ def configured_signing_key(issuer: str | None) -> SigningKey | None:
     return None
 
 
-def signer(request: Request) -> SigningKey:
-    key = request.app.state.signer
-    if key is None:
+@dataclass(frozen=True)
+class Signer:
+    key: SigningKey
+    # Every token names it.
+    issuer: str
+
+
+def configured_signer() -> Signer | None:
+    """Without a key sso starts, but issues no tokens. Wrong settings stop the start."""
+    issuer = settings.issuer()
+    key = configured_signing_key(issuer)
+    return Signer(key, issuer) if key and issuer else None
+
+
+SignerDependency = Annotated[
+    Signer | None, Depends(configured_signer, scope="lifespan")
+]
+
+
+def available(signer: Signer | None) -> Signer:
+    """
+    Not a dependency: those run before the input is checked, and a wrong request is refused as such
+    without a key too.
+    """
+    if signer is None:
         raise HTTPException(503, "Signing key unavailable")
-    return key
+    return signer
 
 
 def published_keys(current: SigningKey) -> SigningKeys:
