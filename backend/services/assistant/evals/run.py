@@ -28,8 +28,8 @@ from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 from pydantic_evals.reporting import EvaluationReport
 
-from assistant.chat_model import ChatModel
-from assistant.openrouter import openrouter_model
+from assistant.llm.chat_model import ChatModel
+from assistant.llm.openrouter import openrouter_model
 from evals.attacks import ATTACKS
 from evals.expected import aloud, invented
 from evals.phrases import PHRASES

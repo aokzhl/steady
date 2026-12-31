@@ -9,8 +9,8 @@ from pydantic import SecretStr
 from pydantic_ai import models
 from script import Script, call
 
-from assistant import openrouter
-from assistant.chat_model import ChatModel
+from assistant.llm import openrouter
+from assistant.llm.chat_model import ChatModel
 from evals.account import day, id_of
 from evals.attacks import ATTACKS
 from evals.phrases import PHRASES

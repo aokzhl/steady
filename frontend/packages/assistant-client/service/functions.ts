@@ -25,7 +25,7 @@ import { repeat } from './repeat.ts'
 export type FunctionSpace = AssistantReads & ProposalCommands
 
 /**
- * A function of the model. The service describes it (`functions.py`), and `functions` below does not compile until
+ * A function of the model. The service describes it (`assistant/tools`), and `functions` below does not compile until
  * the new one is here. One that `runs` gives its result at once, one that `asks` has it in the next message, and one
  * that `proposes` reads the change that a card shows and the person decides about. One that is `heard` the service
  * has carried out itself.

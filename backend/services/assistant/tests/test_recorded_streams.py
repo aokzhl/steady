@@ -21,8 +21,8 @@ from script import Gate, Script, call
 from service import Chat, message, read_events, read_until, results, until
 from sqlalchemy import create_engine, func, select, update
 
-from assistant.settings import Limits
-from assistant.tables import text_indexes, text_parts
+from assistant.note_search.tables import text_indexes, text_parts
+from assistant.spending.limits import Limits
 
 FOLDER = Path(__file__).parents[4] / "contracts" / "assistant-streams"
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")

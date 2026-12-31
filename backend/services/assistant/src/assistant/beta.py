@@ -7,11 +7,10 @@ request on, whatever token the account has.
 import argparse
 from uuid import UUID
 
-from sqlalchemy import create_engine, delete, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import create_engine
 
-from assistant.database import database_url
-from assistant.tables import beta_accounts
+from assistant.consent import beta
+from assistant.core.settings import database_url
 
 
 def main() -> None:
@@ -28,18 +27,11 @@ def main() -> None:
     try:
         with engine.begin() as db:
             if given.action == "list":
-                added = select(beta_accounts).order_by(beta_accounts.c.added_at)
-                for account in db.execute(added):
+                for account in beta.accounts(db):
                     print(f"{account.owner_id}  {account.added_at:%Y-%m-%d}")
             elif given.action == "add":
-                db.execute(
-                    insert(beta_accounts)
-                    .values(owner_id=given.account)
-                    .on_conflict_do_nothing()
-                )
-            elif not db.execute(
-                delete(beta_accounts).where(beta_accounts.c.owner_id == given.account)
-            ).rowcount:
+                beta.let_in(db, given.account)
+            elif not beta.take_out(db, given.account):
                 parser.exit(1, "The account is not in the beta\n")
     finally:
         engine.dispose()

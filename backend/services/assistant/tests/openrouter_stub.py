@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 from script import Gate
 
-from assistant.embedder import ScriptedEmbedder
+from assistant.llm.embedder import ScriptedEmbedder
 
 KEY = "sk-or-v1-secret"
 
