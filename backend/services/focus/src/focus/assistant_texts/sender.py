@@ -9,15 +9,14 @@ from collections.abc import Mapping
 from threading import Event
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Engine
 
-from focus.assistant_texts.changed_texts import READING, TAKING
+from focus.assistant_texts import repository
 from focus.assistant_texts.client import (
     AssistantAddress,
     AssistantAway,
     AssistantClient,
 )
-from focus.task_changes.task_texts import KEPT_TASKS, TEXTS
 
 log = logging.getLogger(__name__)
 
@@ -63,69 +62,27 @@ class TextSender:
 
     def _take_indexes(self, indexes: Mapping[UUID, int]) -> None:
         with self._database.connect() as db:
-            known = {
-                row.owner_id: row.index_id
-                for row in db.execute(text("SELECT * FROM text_indexes"))
-            }
+            known = repository.known_indexes(db)
         for owner in known.keys() | indexes.keys():
             if known.get(owner) != indexes.get(owner):
                 self._take_index(owner, indexes.get(owner))
 
-    def _keep_uploads_out(self, db: Connection, owner: UUID) -> None:
-        """Until the end of the transaction, those of the account that change texts."""
-        db.execute(
-            text("SELECT pg_advisory_xact_lock(:lock, hashtext(:owner))"),
-            {"lock": TAKING, "owner": str(owner)},
-        )
-
     def _take_index(self, owner: UUID, index: int | None) -> None:
         """Begin with all the texts of the account anew, or forget it when there is no index any more."""
         with self._database.begin() as db:
-            of_owner = {"owner": owner}
-            self._keep_uploads_out(db, owner)
-            db.execute(
-                text("DELETE FROM unsent_texts WHERE owner_id = :owner"), of_owner
-            )
-            db.execute(
-                text("DELETE FROM text_indexes WHERE owner_id = :owner"), of_owner
-            )
+            repository.keep_uploads_out(db, owner)
+            repository.delete_all_texts(db, owner)
+            repository.delete_index(db, owner)
             if index is None:
                 return
-            db.execute(
-                text(
-                    "INSERT INTO text_indexes (owner_id, index_id) VALUES (:owner, :index)"
-                ),
-                {**of_owner, "index": index},
-            )
-            db.execute(
-                text(
-                    f"""
-                    INSERT INTO unsent_texts (owner_id, task_id, change)
-                    SELECT owner_id, id, nextval('text_changes') FROM ({KEPT_TASKS}) AS kept
-                    """
-                ),
-                of_owner,
-            )
+            repository.add_index(db, owner, index)
+            repository.add_all_texts(db, owner)
 
     def _send_some(self, owner: UUID, index: int) -> bool:
         """Send some of the texts that wait; False when none is left."""
         with self._database.begin() as db:
-            db.execute(
-                text("SELECT pg_advisory_xact_lock(:lock, hashtext(:owner))"),
-                {"lock": READING, "owner": str(owner)},
-            )
-            waiting = db.execute(
-                text(
-                    f"""
-                    SELECT u.task_id, u.change, nextval('text_changes') AS sending, t.title, t.note
-                    FROM unsent_texts u
-                    JOIN text_indexes i ON i.owner_id = u.owner_id AND i.index_id = :index
-                    LEFT JOIN ({TEXTS}) AS t ON t.id = u.task_id
-                    WHERE u.owner_id = :owner ORDER BY u.change LIMIT :rows
-                    """
-                ),
-                {"owner": owner, "index": index, "rows": BATCH_ROWS},
-            ).all()
+            repository.keep_readers_out(db, owner)
+            waiting = repository.unsent_texts(db, owner, index, BATCH_ROWS)
         batch, characters = [], 0
         for row in waiting:
             characters += len(row.title or "") + len(row.note or "")
@@ -149,20 +106,8 @@ class TextSender:
             return False
         with self._database.begin() as db:
             # Apart from the uploads, which hold rows of the same tasks in an order of their own.
-            self._keep_uploads_out(db, owner)
-            # A task that has changed meanwhile waits again.
-            db.execute(
-                text(
-                    """
-                    DELETE FROM unsent_texts u USING unnest(CAST(:tasks AS uuid[]), CAST(:changes AS bigint[]))
-                        AS sent (task_id, change)
-                    WHERE u.owner_id = :owner AND u.task_id = sent.task_id AND u.change = sent.change
-                    """
-                ),
-                {
-                    "owner": owner,
-                    "tasks": [row.task_id for row in batch],
-                    "changes": [row.change for row in batch],
-                },
+            repository.keep_uploads_out(db, owner)
+            repository.delete_sent_texts(
+                db, owner, {row.task_id: row.change for row in batch}
             )
         return True

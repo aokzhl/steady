@@ -1,15 +1,16 @@
 """`POST /task-changes`: one engine applies changes of every table in the registry."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
+from focus.task_changes import repository
 from focus.task_changes.schemas import (
     Applied,
     Conflict,
@@ -19,7 +20,8 @@ from focus.task_changes.schemas import (
     outcome_adapter,
 )
 from focus.task_changes.synced_table import Group, Row, SyncedTable
-from focus.task_changes.task_texts import KeepChangedTexts, texts_changed_by
+from focus.task_changes.tables.tasks import OF_TEXT
+from focus.task_changes.task_texts import KeepChangedTexts
 
 FOREIGN_KEY_VIOLATION = "23503"
 
@@ -38,9 +40,6 @@ class AccountChanges:
 
     def __init__(self, connection: Connection, owner: UUID, now: datetime):
         self.connection, self.owner, self.now = connection, owner, now
-
-    def run(self, sql: str, **params: Any):
-        return self.connection.execute(text(sql), {"owner": self.owner, **params})
 
     def apply(
         self, table: SyncedTable, operation: Any
@@ -74,28 +73,18 @@ class AccountChanges:
     def refers_to_own(self, table: SyncedTable, values: Mapping[str, Any]) -> bool:
         """Whether every row `values` refer to is of the account. A missing row, a row of another
         account, a deleted one and one of another task, where that matters, give the same refusal."""
-
-        def condition(name: str) -> str:
-            shared, deletion = table.of_same.get(name), table.undeleted.get(name)
-            same = f" AND {shared} = :{shared}" if shared else ""
-            # The lock makes a deletion of the row that runs meanwhile finish first.
-            return same + (f" AND {deletion} IS NULL FOR SHARE" if deletion else "")
-
         return all(
-            self.run(
-                f"SELECT 1 FROM {referenced} WHERE id = :id AND owner_id = :owner"
-                + condition(name),
-                **{column: values[column] for column in table.of_same.values()},
-                id=values[name],
-            ).first()
-            for name, referenced in table.references.items()
-            if values.get(name) is not None
+            repository.refers_to_own_row(
+                self.connection, self.owner, table, column, values
+            )
+            for column in table.references
+            if values.get(column) is not None
         )
 
     def agrees(self, row: Mapping[str, Any], *checks: SyncedTable | Group) -> bool:
         """Whether the values of `row` go with the rows it refers to, by the SQL of `checks`."""
         return all(
-            self.run(f"SELECT {check.agrees}", **row).scalar_one()
+            repository.agrees(self.connection, check.agrees, row)
             for check in checks
             if check.agrees
         )
@@ -122,20 +111,16 @@ class AccountChanges:
         stored = {**row, **(computed or {})}
         try:
             with self.connection.begin_nested():
-                created = self.run(
-                    f"INSERT INTO {table.name} (id, owner_id, {', '.join(stored)})"
-                    f" VALUES (:row_id, :owner, {', '.join(':' + name for name in stored)})"
-                    " ON CONFLICT (id) DO NOTHING RETURNING id",
-                    row_id=target.row_id,
-                    **stored,
-                ).first()
+                created = repository.add_row(
+                    self.connection, self.owner, table, target.row_id, stored
+                )
         except IntegrityError as error:
             # A row it refers to was deleted after the check above: it is a missing one.
             missing = getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION
             return target.rejected("refused" if missing else "invalid")
         if created and computed is None:
             return target.applied({group.name: 1 for group in table.groups})
-        existing = self.select(target, owned=False)
+        existing = repository.lock_row(self.connection, table, target.row_id)
         if existing is None or existing["owner_id"] != self.owner:
             return target.rejected("refused")
         if computed is not None:
@@ -169,23 +154,6 @@ class AccountChanges:
             return target.applied({**revisions, **answer.revisions})
         return answer
 
-    def select(self, target: "Target", owned: bool = True):
-        table = target.table
-        columns = [column.name for column in table.columns]
-        columns += [group.revision for group in table.groups]
-        columns += ["version"] if table.groups else []
-        # Locking the row makes concurrent changes of one entity check and write in turn.
-        return (
-            self.run(
-                f"SELECT owner_id, {', '.join(columns)} FROM {table.name}"
-                f" WHERE id = :row_id {'AND owner_id = :owner' if owned else ''}"
-                " FOR UPDATE",
-                row_id=target.row_id,
-            )
-            .mappings()
-            .first()
-        )
-
     def patch(
         self,
         target: "Target",
@@ -198,7 +166,9 @@ class AccountChanges:
         groups = [group for group in table.groups if set(changed) & set(group.columns)]
         if not groups or any(expected.get(group.name) is None for group in groups):
             return target.rejected("invalid")
-        current = self.select(target)
+        current = repository.lock_row(
+            self.connection, table, target.row_id, owner=self.owner
+        )
         if current is None or not self.refers_to_own(table, changed):
             return target.rejected("refused")
         revisions = {group.name: current[group.revision] for group in groups}
@@ -227,14 +197,8 @@ class AccountChanges:
                 revisions=revisions,
             )
         version = current["version"] + 1
-        assignments = [f"{name} = :{name}" for name in row]
-        assignments += [f"{group.revision} = :version" for group in groups]
-        self.run(
-            f"UPDATE {table.name} SET version = :version, {', '.join(assignments)}"
-            " WHERE id = :row_id",
-            row_id=target.row_id,
-            version=version,
-            **row,
+        repository.change_row(
+            self.connection, table, target.row_id, row, groups, version
         )
         return target.applied({group.name: version for group in groups})
 
@@ -244,17 +208,14 @@ class AccountChanges:
         Unlike a change, it is not checked against what the client saw (ADR-0012, 22 December
         2026): undoing a creation leaves nothing of the row, later changes included.
         """
-        existing = self.select(target, owned=False)
+        existing = repository.lock_row(self.connection, target.table, target.row_id)
         if existing is None:
             return target.applied({})
         if existing["owner_id"] != self.owner:
             return target.rejected("refused")
         try:
             with self.connection.begin_nested():
-                self.run(
-                    f"DELETE FROM {target.table.name} WHERE id = :row_id",
-                    row_id=target.row_id,
-                )
+                repository.delete_row(self.connection, target.table, target.row_id)
         except IntegrityError:
             # Rows that must outlive this one still refer to it.
             return target.rejected("refused")
@@ -296,31 +257,37 @@ def apply_changes(
     return outcomes
 
 
+def texts_changed_by(
+    operation: Any, connection: Connection, owner: UUID
+) -> Collection[UUID]:
+    """The tasks whose texts the operation changes. Asked before it: a deletion takes the subtasks along."""
+    if operation.table != "tasks":
+        return ()
+    if operation.op == "patch" and not OF_TEXT & operation.data.model_fields_set:
+        return ()
+    if operation.op != "delete":
+        return (operation.row_id,)
+    subtasks = repository.subtasks(connection, owner, operation.row_id)
+    return (operation.row_id, *subtasks)
+
+
 def apply_once(
     changing: AccountChanges, table: SyncedTable, operation: Any
 ) -> Applied | Rejected | Conflict:
     """Applies an operation once; a retry with the same id returns the stored outcome."""
-    key = {"id": operation.id}
+    connection, owner = changing.connection, changing.owner
     # Claiming the operation first makes a concurrent retry wait for this outcome.
-    claimed = changing.run(
-        """INSERT INTO task_operations (owner_id, id, status)
-        VALUES (:owner, :id, 'pending') ON CONFLICT DO NOTHING RETURNING id""",
-        **key,
-    ).first()
-    if claimed is None:
-        stored = changing.run(
-            "SELECT status, result FROM task_operations WHERE owner_id = :owner AND id = :id",
-            **key,
-        ).one()
+    if not repository.claim_operation(connection, owner, operation.id):
+        status, result = repository.outcome_of(connection, owner, operation.id)
         return outcome_adapter.validate_python(
-            {"id": operation.id, "status": stored.status, **(stored.result or {})}
+            {"id": operation.id, "status": status, **(result or {})}
         )
     outcome = changing.apply(table, operation)
-    changing.run(
-        """UPDATE task_operations SET status = :status, result = CAST(:result AS jsonb)
-        WHERE owner_id = :owner AND id = :id""",
-        **key,
-        status=outcome.status,
-        result=outcome.model_dump_json(exclude={"id", "status"}),
+    repository.keep_outcome(
+        connection,
+        owner,
+        operation.id,
+        outcome.status,
+        outcome.model_dump_json(exclude={"id", "status"}),
     )
     return outcome
