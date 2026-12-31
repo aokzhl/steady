@@ -1,9 +1,10 @@
 """The service on a real port, so that a test can lose a connection in the middle of a stream."""
 
 import json
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from threading import Thread
 from time import monotonic, sleep
 from typing import Any
@@ -11,12 +12,25 @@ from uuid import uuid4
 
 import httpx2
 import uvicorn
+from fastapi import FastAPI
+from pydantic_ai import ToolDefinition
+from pydantic_ai.models import Model
 from sqlalchemy import create_engine
 from sqlalchemy.dialects.postgresql import insert
 from tokens import headers
 
+from assistant.agent.dependencies import client_functions
 from assistant.app import create_app
+from assistant.consent.dependencies import shown_text
+from assistant.consent.service import ConsentText
 from assistant.consent.tables import beta_accounts
+from assistant.core.settings import database_url as configured_database_url
+from assistant.llm.chat_model import ChatModel
+from assistant.llm.dependencies import shared_chat_model
+from assistant.note_search.dependencies import configured_access
+from assistant.note_search.internal_api import InternalAccess
+from assistant.spending.dependencies import configured_limits
+from assistant.spending.limits import Limits
 
 Event = tuple[int, dict[str, Any] | str]
 
@@ -208,6 +222,34 @@ class Service:
         return self.account().chat(chat_id)
 
 
+def same(value: Any) -> Any:
+    return value
+
+
+def app_with(
+    database_url: str,
+    model: Model | None = None,
+    tools: Sequence[ToolDefinition] | None = None,
+    limits: Limits | None = None,
+    consent: ConsentText | None = None,
+    internal: InternalAccess | None = None,
+) -> FastAPI:
+    """The environment names what is not given. `tools` are the functions the client carries out."""
+    given = {
+        configured_database_url: database_url,
+        shared_chat_model: model and ChatModel(model),
+        client_functions: tools,
+        configured_limits: limits,
+        shown_text: consent,
+        configured_access: internal,
+    }
+    app = create_app()
+    for dependency, value in given.items():
+        if value is not None:
+            app.dependency_overrides[dependency] = partial(same, value)
+    return app
+
+
 @contextmanager
 def running(database_url: str, key: Any) -> Generator[Callable[..., Service]]:
     with ExitStack() as services:
@@ -215,7 +257,7 @@ def running(database_url: str, key: Any) -> Generator[Callable[..., Service]]:
         def start(**options: Any) -> Service:
             server = uvicorn.Server(
                 uvicorn.Config(
-                    create_app(database_url, **options),
+                    app_with(database_url, **options),
                     port=0,
                     log_level="warning",
                     timeout_graceful_shutdown=1,

@@ -45,9 +45,10 @@ name = "Фича импортирует только фичи ниже себя,
 type = "layers"
 containers = ["sso"]
 layers = [
+  # For the migrations alone: through it any module would reach the tables of every feature.
+  "tables",
   "export_openapi",
   "app",
-  "tables",
   "registration",
   "sessions",
   "accounts",

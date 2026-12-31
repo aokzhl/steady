@@ -1,8 +1,11 @@
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from assistant.core.settings import database_url
 
 metadata = MetaData()
 """The tables of every feature share it, so that foreign keys find each other."""
@@ -19,8 +22,15 @@ def open_database(url: str) -> AsyncEngine:
     )
 
 
-def database(request: Request) -> AsyncEngine:
-    return request.app.state.database
+async def shared_engine(
+    url: Annotated[str, Depends(database_url, scope="lifespan")],
+) -> AsyncGenerator[AsyncEngine]:
+    engine = open_database(url)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
 
 
-Database = Annotated[AsyncEngine, Depends(database)]
+# Not a session: a reply streams for minutes, and would hold a connection all that time.
+Database = Annotated[AsyncEngine, Depends(shared_engine, scope="lifespan")]

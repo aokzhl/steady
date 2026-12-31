@@ -22,21 +22,17 @@ from pydantic_ai.models import (
 )
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
-from sqlalchemy import ColumnElement, Date, Interval, cast, func, insert, select, update
-from sqlalchemy.dialects.postgresql import insert as insert_new
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.llm.chat_model import Billing, ChatModel
 from assistant.llm.length import length_of
+from assistant.spending import repository
 from assistant.spending.limits import Limits
-from assistant.spending.tables import message_days, model_requests
 
 log = logging.getLogger(__name__)
 
-BUDGET_LOCK = 336
-"""Whoever adds to the spending of the month takes its turn here."""
 LOOK_UP_EVERY = 10.0
 RUNNING = timedelta(minutes=3)
 """After this long a request is over for sure, and its cost is known or lost."""
@@ -52,19 +48,6 @@ class LimitReached(Exception):
         self.answers_again_at = answers_again_at
 
 
-def beginning_of(
-    period: Literal["day", "month"], time_zone: str, later: int = 0
-) -> ColumnElement[datetime]:
-    """When the current day or month begins, or one that comes `later`."""
-    here = func.date_trunc(period, func.timezone(time_zone, func.now()))
-    return func.timezone(time_zone, here + cast(f"{later} {period}", Interval))
-
-
-def taken() -> ColumnElement[Decimal]:
-    """The dollars of a request that count: what was reserved for it until its cost is known."""
-    return func.coalesce(model_requests.c.cost, model_requests.c.reserved)
-
-
 class Spending:
     def __init__(self, engine: AsyncEngine, chat_model: ChatModel, limits: Limits):
         self._engine = engine
@@ -74,24 +57,9 @@ class Spending:
         self._settling: set[asyncio.Task[None]] = set()
 
     async def count_message(self, db: AsyncConnection, owner: UUID) -> None:
-        zone = self._limits.time_zone
-        today = cast(func.timezone(zone, func.now()), Date)
-        await db.execute(
-            insert_new(message_days)
-            .values(owner_id=owner, day=today)
-            .on_conflict_do_nothing()
-        )
-        counted = await db.scalar(
-            update(message_days)
-            .where(
-                message_days.c.owner_id == owner,
-                message_days.c.day == today,
-                message_days.c.messages < self._limits.daily_messages,
-            )
-            .values(messages=message_days.c.messages + 1)
-            .returning(message_days.c.messages)
-        )
-        if counted is None:
+        if not await repository.count_message(
+            db, owner, self._limits.time_zone, self._limits.daily_messages
+        ):
             raise await self._reached(db, "daily_messages", "day")
 
     async def reserve(
@@ -125,43 +93,23 @@ class Spending:
         model: str,
         most: Decimal,
     ) -> int:
-        await db.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK)))
-        month = beginning_of("month", self._limits.time_zone)
-        is_running = model_requests.c.cost.is_(None) & (
-            model_requests.c.created_at > func.now() - RUNNING
+        await repository.lock_budget(db)
+        spent, running = await repository.dollars_of_month(
+            db, self._limits.time_zone, RUNNING
         )
-        total = func.coalesce(func.sum(taken()), 0)
-        spent, running = (
-            await db.execute(
-                select(
-                    total, func.coalesce(func.sum(taken()).filter(is_running), 0)
-                ).where(model_requests.c.created_at >= month)
-            )
-        ).one()
         if spent + most > self._limits.monthly_budget:
             if spent - running + most > self._limits.monthly_budget:
                 raise await self._reached(db, "monthly_budget", "month")
             # Most of what is taken for the requests that run now will be free again.
-            soon = (await db.execute(select(func.now() + RUNNING))).scalar_one()
+            soon = await repository.moment_after(db, RUNNING)
             raise LimitReached("monthly_budget", soon)
-        return (
-            await db.execute(
-                insert(model_requests)
-                .values(
-                    owner_id=owner,
-                    reply_key=reply_key,
-                    model=model,
-                    reserved=most,
-                )
-                .returning(model_requests.c.key)
-            )
-        ).scalar_one()
+        return await repository.add_request(db, owner, reply_key, model, most)
 
     async def _reached(
-        self, db: AsyncConnection, limit: Limit, period: Literal["day", "month"]
+        self, db: AsyncConnection, limit: Limit, period: repository.Period
     ) -> LimitReached:
-        again = beginning_of(period, self._limits.time_zone, later=1)
-        return LimitReached(limit, (await db.execute(select(again))).scalar_one())
+        again = await repository.next_beginning(db, period, self._limits.time_zone)
+        return LimitReached(limit, again)
 
     def metered(
         self, owner: UUID, reply_key: int, first: int | None, silent: str | None = None
@@ -208,15 +156,7 @@ class Spending:
     ) -> None:
         try:
             async with self._engine.begin() as db:
-                await db.execute(
-                    update(model_requests)
-                    .where(model_requests.c.key == request)
-                    .values(
-                        cost=cost,
-                        generation=generation,
-                        model=func.coalesce(model, model_requests.c.model),
-                    )
-                )
+                await repository.store_cost(db, request, cost, generation, model)
         except (DBAPIError, PoolTimeout) as error:
             # What was reserved for it stays taken.
             log.warning("Could not store a cost: %s", type(error).__name__)
@@ -232,20 +172,7 @@ class Spending:
 
     async def _look_up_costs(self, billing: Billing) -> None:
         async with self._engine.connect() as db:
-            unknown = (
-                await db.execute(
-                    select(model_requests.c.key, model_requests.c.generation)
-                    .where(
-                        model_requests.c.cost.is_(None),
-                        model_requests.c.generation.is_not(None),
-                        model_requests.c.created_at
-                        > func.now() - cast("1 day", Interval),
-                    )
-                    # Some may stay unknown, and must not hold up the others.
-                    .order_by(func.random())
-                    .limit(20)
-                )
-            ).all()
+            unknown = await repository.some_without_cost(db)
         for request in unknown:
             if found := await billing.look_up(request.generation):
                 await self._store(
@@ -253,9 +180,8 @@ class Spending:
                 )
 
     async def shut_down(self) -> None:
+        """Wait until the costs that are being written down are stored."""
         await asyncio.gather(*self._settling, return_exceptions=True)
-        if self._billing:
-            await self._billing.close()
 
 
 class _MeteredModel(WrapperModel):

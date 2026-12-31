@@ -1,11 +1,13 @@
 """What the endpoints of the chats get, and the refusals: once an endpoint streams, its status is already sent."""
 
+from collections.abc import AsyncGenerator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 from sqlalchemy import Row
 
+from assistant.agent.dependencies import SharedAgent
 from assistant.chats.replies import Replies, Turn, reply_of
 from assistant.chats.schemas import ReplyRequest
 from assistant.chats.turns import DoesNotFit, accept
@@ -14,14 +16,24 @@ from assistant.consent.service import AccessDenied
 from assistant.core.auth import Owner
 from assistant.core.database import Database
 from assistant.core.http import NO_STORE
+from assistant.note_search.dependencies import SearchService
 from assistant.spending.dependencies import SpendingService
 
 
-def reply_service(request: Request) -> Replies:
-    return request.app.state.replies
+async def shared_replies(
+    engine: Database,
+    spending: SpendingService,
+    agent: SharedAgent,
+    search: SearchService,
+) -> AsyncGenerator[Replies]:
+    replies = Replies(engine, agent, spending, search)
+    try:
+        yield replies
+    finally:
+        await replies.shut_down()
 
 
-ReplyService = Annotated[Replies, Depends(reply_service)]
+ReplyService = Annotated[Replies, Depends(shared_replies, scope="lifespan")]
 
 
 def not_found() -> HTTPException:

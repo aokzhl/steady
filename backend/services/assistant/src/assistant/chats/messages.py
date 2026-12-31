@@ -13,11 +13,11 @@ from pydantic_ai import (
     ToolReturnPart,
 )
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from sqlalchemy import Row, insert, select, update
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant.agent.history import results_in
-from assistant.chats.tables import messages, replies
+from assistant.chats import repository
 
 StoredMessages = list[tuple[Row, list[ModelMessage]]]
 """Each group of messages with the reply that added it."""
@@ -26,11 +26,7 @@ StoredMessages = list[tuple[Row, list[ModelMessage]]]
 async def store_messages(
     db: AsyncConnection, chat_key: int, reply_key: int, added: Sequence[ModelMessage]
 ) -> None:
-    await db.execute(
-        insert(messages).values(
-            chat_key=chat_key, reply_key=reply_key, payload=_payload(added)
-        )
-    )
+    await repository.add_messages(db, chat_key, reply_key, _payload(added))
 
 
 def _payload(added: Sequence[ModelMessage]) -> str:
@@ -39,12 +35,7 @@ def _payload(added: Sequence[ModelMessage]) -> str:
 
 async def stored_messages(db: AsyncConnection, chat_key: int) -> StoredMessages:
     """The messages of the chat in their order, each group with the reply that added it."""
-    rows = await db.execute(
-        select(replies, messages.c.key.label("group_key"), messages.c.payload)
-        .join(messages, messages.c.reply_key == replies.c.key)
-        .where(messages.c.chat_key == chat_key)
-        .order_by(messages.c.key)
-    )
+    rows = await repository.messages_of_chat(db, chat_key)
     return [(row, ModelMessagesTypeAdapter.validate_json(row.payload)) for row in rows]
 
 
@@ -71,11 +62,7 @@ async def change_results(
             else message
             for message in added
         ]
-        await db.execute(
-            update(messages)
-            .where(messages.c.key == row.group_key)
-            .values(payload=_payload(renewed))
-        )
+        await repository.change_messages(db, row.group_key, _payload(renewed))
 
 
 def shown_messages(

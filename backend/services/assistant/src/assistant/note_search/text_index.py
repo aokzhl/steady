@@ -8,12 +8,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, insert, select, update
-from sqlalchemy.dialects.postgresql import insert as insert_new
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.consent.service import ConsentText, allowed_owners, held_owners
-from assistant.note_search.tables import indexed_texts, text_indexes, text_parts
+from assistant.note_search import repository
 
 PART = 1000
 """Characters of a note in one part: about a thought or two, which is what a question is about."""
@@ -37,26 +36,17 @@ async def refresh_indexes(engine: AsyncEngine, text: ConsentText) -> Sequence[Ro
 
     An index without that is deleted here. A withdrawal deletes its own at once (`forget_texts`).
     """
-    has_index = select(text_indexes.c.owner_id)
     async with engine.begin() as db:
-        await db.execute(
-            delete(text_indexes).where(
-                text_indexes.c.owner_id.not_in(allowed_owners(text))
-            )
+        await repository.keep_indexes_of(db, allowed_owners(text))
+        await repository.add_indexes(
+            db, held_owners(text, besides=repository.indexed_owners())
         )
-        await db.execute(
-            insert_new(text_indexes)
-            .from_select(["owner_id"], held_owners(text, besides=has_index))
-            .on_conflict_do_nothing()
-        )
-        return (
-            await db.execute(select(text_indexes).order_by(text_indexes.c.id))
-        ).all()
+        return await repository.all_indexes(db)
 
 
 async def forget_texts(db: AsyncConnection, owner: UUID) -> None:
     """Delete the index of the account with all it holds."""
-    await db.execute(delete(text_indexes).where(text_indexes.c.owner_id == owner))
+    await repository.delete_index_of(db, owner)
 
 
 async def store_texts(
@@ -64,12 +54,7 @@ async def store_texts(
 ) -> None:
     """Put the texts into the index, each unless a later one of its task has come before."""
     async with engine.begin() as db:
-        held = await db.scalar(
-            select(text_indexes.c.id)
-            .where(text_indexes.c.id == index)
-            .with_for_update(read=True)
-        )
-        if held is None:
+        if not await repository.hold_index(db, index):
             raise NotIndexed
         # Two requests at the same time take the tasks in one order.
         for text in sorted(texts, key=lambda text: (text.task_id, text.change)):
@@ -77,46 +62,20 @@ async def store_texts(
 
 
 async def _store_text(db: AsyncConnection, index: int, text: TaskText) -> None:
-    row = {"index_id": index, "task_id": text.task_id}
-    await db.execute(
-        insert_new(indexed_texts).values(**row, change=0).on_conflict_do_nothing()
-    )
-    of_task = (indexed_texts.c.index_id == index) & (
-        indexed_texts.c.task_id == text.task_id
-    )
-    kept = (
-        await db.execute(select(indexed_texts).where(of_task).with_for_update())
-    ).one()
+    kept = await repository.lock_text(db, index, text.task_id)
     if text.change <= kept.change:
         return
-    await db.execute(
-        update(indexed_texts)
-        .where(of_task)
-        .values(change=text.change, title=text.title)
-    )
+    await repository.change_text(db, index, text.task_id, text.change, text.title)
     parts = [] if text.title is None else [*dict.fromkeys(parts_of(text.note or ""))]
-    of_parts = (text_parts.c.index_id == index) & (text_parts.c.task_id == text.task_id)
     if text.title == kept.title:
         # The parts that have not changed keep their vectors.
-        same = set(
-            await db.scalars(
-                select(text_parts.c.text).where(of_parts, text_parts.c.text.in_(parts))
-            )
-        )
+        same = await repository.parts_among(db, index, text.task_id, parts)
     else:
         same = set()
-    await db.execute(delete(text_parts).where(of_parts, text_parts.c.text.not_in(same)))
-    added = [
-        {
-            **row,
-            "text": part,
-            "words": func.to_tsvector("russian", folded(f"{text.title} {part}")),
-        }
-        for part in parts
-        if part not in same
-    ]
+    await repository.delete_parts_besides(db, index, text.task_id, same)
+    added = {part: folded(f"{text.title} {part}") for part in parts if part not in same}
     if added:
-        await db.execute(insert(text_parts).values(added))
+        await repository.add_parts(db, index, text.task_id, added)
 
 
 def folded(text: str) -> str:

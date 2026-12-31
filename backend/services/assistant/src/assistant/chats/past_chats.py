@@ -3,11 +3,11 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, select, update
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from assistant.chats import repository
 from assistant.chats.messages import StoredMessages, stored_messages
-from assistant.chats.tables import chats, replies
 
 LONGEST_TITLE = 200
 
@@ -20,13 +20,7 @@ def title_of(message: str) -> str:
 async def chats_of(engine: AsyncEngine, owner: UUID) -> Sequence[Row]:
     """The chats of the account, the last used first."""
     async with engine.connect() as db:
-        return (
-            await db.execute(
-                select(chats.c.id, chats.c.title, chats.c.last_message_at)
-                .where(chats.c.owner_id == owner, chats.c.deleted_at.is_(None))
-                .order_by(chats.c.last_message_at.desc(), chats.c.key.desc())
-            )
-        ).all()
+        return await repository.chats_of(db, owner)
 
 
 async def chat_of(
@@ -34,15 +28,7 @@ async def chat_of(
 ) -> tuple[Row, StoredMessages] | None:
     """The last reply of the chat and its messages; None if the account has no such chat."""
     async with engine.connect() as db:
-        last = (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(chats.c.owner_id == owner, chats.c.id == chat_id)
-                .order_by(replies.c.key.desc())
-                .limit(1)
-            )
-        ).one_or_none()
+        last = await repository.last_reply_of(db, owner, chat_id)
         if last is None:
             return None
         return last, await stored_messages(db, last.chat_key)
@@ -64,20 +50,7 @@ async def delete_chats(
     Returns the replies that were in them, for whoever writes one now; None if there was no such chat. Only the
     number of a chat stays, so that a late message from a device that still shows it cannot bring it back.
     """
-    chosen = [chats.c.owner_id == owner, chats.c.deleted_at.is_(None)]
-    if chat_id is not None:
-        chosen.append(chats.c.id == chat_id)
-    keys = (
-        await db.scalars(
-            update(chats)
-            .where(*chosen)
-            .values(deleted_at=func.now(), title="")
-            .returning(chats.c.key)
-        )
-    ).all()
+    keys = await repository.clear_chats(db, owner, chat_id)
     if not keys:
         return None
-    gone = await db.scalars(
-        delete(replies).where(replies.c.chat_key.in_(keys)).returning(replies.c.key)
-    )
-    return list(gone)
+    return list(await repository.delete_replies(db, keys))

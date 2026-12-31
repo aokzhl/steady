@@ -836,7 +836,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.15,<2" },
-    { name = "fastapi", specifier = ">=0.120,<1" },
+    { name = "fastapi", specifier = ">=0.166,<1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.12,<3" },
     { name = "pydantic-ai-slim", extras = ["openrouter", "ui"], specifier = ">=2.85,<3" },

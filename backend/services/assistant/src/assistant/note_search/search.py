@@ -14,11 +14,11 @@ from uuid import UUID
 
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.toolsets import FunctionToolset
-from sqlalchemy import Float, Integer, Row, case, cast, exists, func, or_, select
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.llm.embedder import EmbeddingFailed
-from assistant.note_search.tables import Vector, indexed_texts, text_indexes, text_parts
+from assistant.note_search import repository
 from assistant.note_search.text_index import folded
 from assistant.note_search.vectors import Vectors
 from assistant.spending.service import LimitReached
@@ -54,79 +54,29 @@ class NoteSearch:
             named = await _by_words(db, owner, question)
             best = _merged(near, named)
             found = await _texts(db, owner, best)
-            complete = asked is not None and await self._is_complete(db, owner)
+            complete = asked is not None and await repository.is_filled(
+                db, owner, self._vectors.model, FILLING
+            )
         return NotesFound(notes=found, complete=complete)
 
     async def _by_meaning(
         self, db: AsyncConnection, owner: UUID, asked: list[float]
     ) -> Sequence[Row]:
-        distance = text_parts.c.vector.op("<=>", return_type=Float())(
-            cast(asked, Vector)
+        nearest = await repository.nearest_parts(
+            db, owner, asked, self._vectors.model, LOOKED_AT
         )
-        likeness = (1 - distance).label("likeness")
-        nearest = (
-            await db.execute(
-                select(text_parts.c.key, text_parts.c.task_id, likeness)
-                .join(text_indexes, text_indexes.c.id == text_parts.c.index_id)
-                .where(
-                    text_indexes.c.owner_id == owner,
-                    text_parts.c.vector_model == self._vectors.model,
-                )
-                .order_by(likeness.desc(), text_parts.c.key)
-                .limit(LOOKED_AT)
-            )
-        ).all()
         return [
             part
             for part in nearest
             if part.likeness > 0 and part.likeness >= nearest[0].likeness * NEAR_ENOUGH
         ]
 
-    async def _is_complete(self, db: AsyncConnection, owner: UUID) -> bool:
-        waits = exists().where(
-            text_parts.c.index_id == text_indexes.c.id,
-            text_parts.c.vector_model.is_distinct_from(self._vectors.model),
-        )
-        return bool(
-            await db.scalar(
-                select(~waits).where(
-                    text_indexes.c.owner_id == owner,
-                    text_indexes.c.created_at < func.now() - FILLING,
-                )
-            )
-        )
-
 
 async def _by_words(db: AsyncConnection, owner: UUID, question: str) -> Sequence[Row]:
-    """The parts with the words in any form, or with a piece of a name or a number, the most words first."""
     words = list(dict.fromkeys(re.findall(r"\w+", folded(question))))[:MOST_WORDS]
     if not words:
         return []
-    written = func.lower(indexed_texts.c.title + " " + text_parts.c.text)
-    written = func.replace(written, "ё", "е")
-    matches = []
-    for word in words:
-        asked = func.plainto_tsquery("russian", word)
-        match = text_parts.c.words.op("@@")(asked)
-        if len(word) >= 4 or any(letter.isdigit() for letter in word):
-            # Not of a word like «который», which the dictionary leaves out.
-            is_told = func.numnode(asked) > 0
-            match = or_(match, is_told & (func.strpos(written, word) > 0))
-        matches.append(match)
-    count = sum(
-        (cast(match, Integer) for match in matches[1:]), cast(matches[0], Integer)
-    )
-    return (
-        await db.execute(
-            select(text_parts.c.key, text_parts.c.task_id)
-            .select_from(text_parts)
-            .join(indexed_texts)
-            .join(text_indexes, text_indexes.c.id == text_parts.c.index_id)
-            .where(text_indexes.c.owner_id == owner, or_(*matches))
-            .order_by(count.desc(), text_parts.c.key)
-            .limit(LOOKED_AT)
-        )
-    ).all()
+    return await repository.parts_with_words(db, owner, words, LOOKED_AT)
 
 
 def _merged(*lists: Sequence[Row]) -> list[int]:
@@ -144,19 +94,7 @@ def _merged(*lists: Sequence[Row]) -> list[int]:
 
 
 async def _texts(db: AsyncConnection, owner: UUID, keys: list[int]) -> list[FoundNote]:
-    order = case({key: place for place, key in enumerate(keys)}, value=text_parts.c.key)
-    found = (
-        await db.execute(
-            select(text_parts.c.task_id, text_parts.c.text, indexed_texts.c.title)
-            .select_from(text_parts)
-            .join(indexed_texts)
-            .join(text_indexes, text_indexes.c.id == text_parts.c.index_id)
-            .where(text_indexes.c.owner_id == owner, text_parts.c.key.in_(keys))
-            .order_by(order)
-        )
-        if keys
-        else []
-    )
+    found = await repository.titled_parts(db, owner, keys) if keys else []
     return [
         FoundNote(id=str(part.task_id), title=part.title, text=part.text or None)
         for part in found

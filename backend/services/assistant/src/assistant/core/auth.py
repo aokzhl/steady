@@ -1,4 +1,5 @@
 import logging
+from asyncio import sleep, to_thread
 from http.client import HTTPException as HTTPClientError
 from threading import Lock
 from time import monotonic
@@ -10,8 +11,10 @@ from urllib.request import Request as URLRequest
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from assistant.core import settings
 
 AUDIENCE = "steady-assistant"
 bearer = HTTPBearer(auto_error=False)
@@ -27,10 +30,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class SigningKeys:
-    def __init__(self, url: str):
+    """The keys that sso, which names itself `issuer` in its tokens, signs them with."""
+
+    def __init__(self, url: str, issuer: str):
         if urlsplit(url).scheme != "https":
             raise ValueError("ASSISTANT_JWKS_URL requires HTTPS")
         self.url = url
+        self.issuer = issuer
         self.keys: dict[str, jwt.PyJWK] | None = None
         self.lock = Lock()
         self.last_attempt = float("-inf")
@@ -74,6 +80,26 @@ class SigningKeys:
             raise HTTPException(503, "Identity provider unavailable")
         return self.keys.get(kid)
 
+    async def tend(self) -> None:
+        """Keep them current: a retired key has to go also when nobody asks for another one."""
+        while True:
+            await to_thread(self.refresh)
+            await sleep(300)
+
+
+def configured_keys() -> SigningKeys | None:
+    """Without the address of the keys the service starts, but accepts nobody. Wrong settings stop the start."""
+    url = settings.jwks_url()
+    if not url:
+        return None
+    issuer = settings.issuer() or ""
+    if not issuer.startswith("https://"):
+        raise ValueError("ASSISTANT_ISSUER requires HTTPS")
+    return SigningKeys(url, issuer)
+
+
+KeysOfSso = Annotated[SigningKeys | None, Depends(configured_keys, scope="lifespan")]
+
 
 def denied() -> HTTPException:
     return HTTPException(
@@ -83,14 +109,13 @@ def denied() -> HTTPException:
     )
 
 
-def verified_owner(request: Request, credentials: BearerCredentials) -> UUID:
+def verified_owner(keys: KeysOfSso, credentials: BearerCredentials) -> UUID:
     """The account of a current `steady-assistant` token; 401 for any other token of sso.
 
     Not `async`: it may fetch the keys of sso, so FastAPI runs it in a thread.
     """
     if not credentials:
         raise denied()
-    keys: SigningKeys | None = request.app.state.signing_keys
     if keys is None:
         raise HTTPException(503, "Identity provider unavailable")
     token = credentials.credentials
@@ -110,7 +135,7 @@ def verified_owner(request: Request, credentials: BearerCredentials) -> UUID:
             token,
             key.key,
             algorithms=["RS256"],
-            issuer=request.app.state.issuer,
+            issuer=keys.issuer,
             audience=AUDIENCE,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
         )

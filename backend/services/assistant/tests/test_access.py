@@ -6,10 +6,9 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from script import Gate, Script
-from service import message, read_events, read_until
-from tokens import KeyEndpoint, headers, public_key
+from service import app_with, message, read_events, read_until
+from tokens import ISSUER, KeyEndpoint, headers, public_key
 
-from assistant.app import create_app
 from assistant.core import auth
 
 
@@ -140,9 +139,11 @@ def test_a_retired_key_is_dropped_without_client_traffic(
             await asyncio.Event().wait()
 
     monkeypatch.setattr(auth, "monotonic", lambda: clock)
-    monkeypatch.setattr("assistant.app.sleep", next_interval)
-    app = create_app("postgresql+psycopg://localhost/testing")
+    monkeypatch.setattr(auth, "sleep", next_interval)
+    app = app_with("postgresql+psycopg://localhost/testing")
+    signing_keys = auth.SigningKeys(ISSUER + "/.well-known/jwks.json", ISSUER)
+    app.dependency_overrides[auth.configured_keys] = lambda: signing_keys
     with TestClient(app):
         assert refreshed.wait(timeout=3)
-        assert app.state.signing_keys.get("first") is None
-        assert app.state.signing_keys.get("next") is not None
+        assert signing_keys.get("first") is None
+        assert signing_keys.get("next") is not None
