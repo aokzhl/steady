@@ -283,7 +283,7 @@ def apply_changes(
     registry: Mapping[str, SyncedTable],
     keep_changed_texts: KeepChangedTexts,
 ) -> list[Applied | Rejected | Conflict]:
-    """Applies the operations of one upload in one transaction, together with the note of changed texts."""
+    """Applies the operations of one upload in one transaction, together with the marks of changed texts."""
     with database.begin() as connection:
         changing = AccountChanges(connection, owner, datetime.now(UTC))
         changed_texts: set[UUID] = set()

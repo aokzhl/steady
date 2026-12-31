@@ -37,7 +37,8 @@ class AssistantClient:
         self._http = build_opener(NoRedirect())
 
     def ask(self, method: str, path: str, body: Any = None) -> Any:
-        """The answer of the Assistant, empty for one without words; None for what it does not know."""
+        """The answer of the Assistant, empty for one without words; None for a `POST` to an
+        index it does not know."""
         request = Request(self._assistant.url + path, method=method)
         request.add_header("Authorization", "Bearer " + self._assistant.secret)
         if body is not None:

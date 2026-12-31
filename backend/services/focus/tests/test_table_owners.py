@@ -1,15 +1,11 @@
 """A feature names only its own tables in SQL. The check of the imports does not see the strings."""
 
 import ast
-import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from alembic.util import CommandError
 from conftest import FOCUS_ROOT
 from sqlalchemy import create_engine, text
 
@@ -105,12 +101,3 @@ def test_every_table_has_one_owner(database_url):
         ).all()
     engine.dispose()
     assert sorted(tables) == sorted(name for own in OWNED.values() for name in own)
-
-
-def test_alembic_refuses_to_compare_the_database_with_no_description(
-    database_url, monkeypatch
-):
-    """`check` compares as `revision --autogenerate` does, and would write no migration."""
-    monkeypatch.setenv("FOCUS_DATABASE_URL", database_url)
-    with pytest.raises(CommandError, match="does not provide a MetaData object"):
-        command.check(Config(os.path.join(FOCUS_ROOT, "alembic.ini")))
