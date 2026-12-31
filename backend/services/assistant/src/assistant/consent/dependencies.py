@@ -1,12 +1,14 @@
+import os
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends
 
+from assistant.consent.providers import providers_from
 from assistant.consent.service import ConsentText
 
 
-def shown_text(request: Request) -> ConsentText:
-    return request.app.state.consent
+def shown_text() -> ConsentText:
+    return providers_from(os.environ).consent
 
 
-ShownText = Annotated[ConsentText, Depends(shown_text)]
+ShownText = Annotated[ConsentText, Depends(shown_text, scope="lifespan")]

@@ -1,8 +1,11 @@
 """The models that the settings name, or the ones without a key."""
 
-from collections.abc import Mapping
+import os
+from collections.abc import AsyncGenerator, Mapping
 from decimal import Decimal
+from typing import Annotated
 
+from fastapi import Depends
 from pydantic import SecretStr
 
 from assistant.consent.providers import providers_from
@@ -58,3 +61,26 @@ def embedder_from(environ: Mapping[str, str]) -> Embedder:
         number(environ, "ASSISTANT_MAX_EMBEDDING_PRICE_USD", Decimal("0.2")),
         providers_from(environ).search,
     )
+
+
+async def shared_chat_model() -> AsyncGenerator[ChatModel]:
+    model = chat_model_from(os.environ)
+    try:
+        yield model
+    finally:
+        if model.billing:
+            await model.billing.close()
+
+
+ConfiguredChatModel = Annotated[ChatModel, Depends(shared_chat_model, scope="lifespan")]
+
+
+async def shared_embedder() -> AsyncGenerator[Embedder]:
+    embedder = embedder_from(os.environ)
+    try:
+        yield embedder
+    finally:
+        await embedder.close()
+
+
+ConfiguredEmbedder = Annotated[Embedder, Depends(shared_embedder, scope="lifespan")]

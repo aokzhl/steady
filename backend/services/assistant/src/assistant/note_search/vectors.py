@@ -7,14 +7,13 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant.consent.service import ConsentText
 from assistant.llm.embedder import Embedder, EmbeddingFailed, Kind
-from assistant.note_search.tables import indexed_texts, text_indexes, text_parts
+from assistant.note_search import repository
 from assistant.note_search.text_index import refresh_indexes
 from assistant.spending.service import LimitReached, Spending
 
@@ -59,9 +58,6 @@ class Vectors:
         finally:
             await self._spending.settle(request, cost, generation)
 
-    async def close(self) -> None:
-        await self._embedder.close()
-
 
 class Indexer:
     """Gives every part of the index the vector of the present model. The table of the parts is its queue."""
@@ -103,62 +99,25 @@ class Indexer:
 
     async def _try_refused_again(self) -> None:
         async with self._engine.begin() as db:
-            await db.execute(
-                update(text_parts)
-                .where(
-                    text_parts.c.vector_model.is_(None),
-                    text_parts.c.retry_at > func.now(),
-                )
-                .values(retry_at=func.now())
-            )
+            await repository.end_delays(db)
 
     async def _forget_other_models(self) -> None:
         """Put the parts whose vectors are of another model back into the queue: nothing compares them any more."""
-        others = (
-            select(text_parts.c.key)
-            .where(text_parts.c.vector_model != self._vectors.model)
-            .limit(1000)
-        )
         while True:
             async with self._engine.begin() as db:
-                again = await db.execute(
-                    update(text_parts)
-                    .where(text_parts.c.key.in_(others))
-                    .values(vector=None, vector_model=None, retry_at=func.now())
+                again = await repository.requeue_some_of_other_models(
+                    db, self._vectors.model
                 )
-            if again.rowcount == 0:
+            if not again:
                 return
 
     async def _fill_some(self) -> bool:
         """Get the vectors of some parts of one account, the newest first; False when none waits."""
-        waiting = (
-            select(
-                text_parts.c.key,
-                text_parts.c.text,
-                indexed_texts.c.title,
-                text_indexes.c.owner_id,
-            )
-            .select_from(text_parts)
-            .join(indexed_texts)
-            .join(text_indexes, text_indexes.c.id == text_parts.c.index_id)
-            .where(
-                text_parts.c.vector_model.is_(None),
-                text_parts.c.retry_at <= func.now(),
-            )
-        )
         async with self._engine.connect() as db:
-            newest = (
-                await db.execute(waiting.order_by(text_parts.c.key.desc()).limit(1))
-            ).one_or_none()
+            newest = await repository.newest_waiting(db)
             if newest is None:
                 return False
-            parts = (
-                await db.execute(
-                    waiting.where(text_indexes.c.owner_id == newest.owner_id)
-                    .order_by(text_parts.c.key.desc())
-                    .limit(BATCH)
-                )
-            ).all()
+            parts = await repository.waiting_of(db, newest.owner_id, BATCH)
         texts = {part.key: f"{part.title}\n\n{part.text}".strip() for part in parts}
         try:
             await self._fill(newest.owner_id, texts)
@@ -172,10 +131,8 @@ class Indexer:
     async def _fill_or_put_off(self, owner: UUID, key: int, text: str) -> None:
         """One of the texts is what the model refuses: the others must not wait for it."""
         async with self._engine.connect() as db:
-            is_there = await db.scalar(
-                select(text_parts.c.key).where(text_parts.c.key == key)
-            )
-        if is_there is None:
+            is_there = await repository.is_there(db, key)
+        if not is_there:
             # The consent may have ended since the texts were read.
             return
         try:
@@ -185,19 +142,10 @@ class Indexer:
                 raise
             log.warning("The model refuses a text: %s", error)
             async with self._engine.begin() as db:
-                await db.execute(
-                    update(text_parts)
-                    .where(text_parts.c.key == key)
-                    .values(retry_at=func.now() + REFUSED_AGAIN_IN)
-                )
+                await repository.put_off(db, key, REFUSED_AGAIN_IN)
 
     async def _fill(self, owner: UUID, texts: dict[int, str]) -> None:
         vectors = await self._vectors.of(owner, list(texts.values()), "text")
         async with self._engine.begin() as db:
             for key, vector in zip(texts, vectors, strict=True):
-                # A part that has changed meanwhile is another one, or none.
-                await db.execute(
-                    update(text_parts)
-                    .where(text_parts.c.key == key)
-                    .values(vector=vector, vector_model=self._vectors.model)
-                )
+                await repository.store_vector(db, key, vector, self._vectors.model)

@@ -25,14 +25,13 @@ def main() -> None:
     given = parser.parse_args()
     engine = create_engine(database_url())
     try:
-        with engine.begin() as db:
-            if given.action == "list":
-                for account in beta.accounts(db):
-                    print(f"{account.owner_id}  {account.added_at:%Y-%m-%d}")
-            elif given.action == "add":
-                beta.let_in(db, given.account)
-            elif not beta.take_out(db, given.account):
-                parser.exit(1, "The account is not in the beta\n")
+        if given.action == "list":
+            for account in beta.accounts(engine):
+                print(f"{account.owner_id}  {account.added_at:%Y-%m-%d}")
+        elif given.action == "add":
+            beta.let_in(engine, given.account)
+        elif not beta.take_out(engine, given.account):
+            parser.exit(1, "The account is not in the beta\n")
     finally:
         engine.dispose()
 

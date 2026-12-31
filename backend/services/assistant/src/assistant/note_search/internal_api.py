@@ -13,14 +13,12 @@ from typing import Annotated
 from uuid import UUID
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant.consent.dependencies import ShownText
 from assistant.consent.service import ConsentText
 from assistant.core.auth import BearerCredentials
-from assistant.core.database import Database
 from assistant.core.http import NO_STORE
 from assistant.note_search.text_index import (
     NotIndexed,
@@ -88,42 +86,40 @@ class SentTexts(BaseModel):
     texts: Annotated[list[SentText], Field(max_length=200)]
 
 
-def require_secret(request: Request, credentials: BearerCredentials) -> None:
-    secret: SecretStr = request.app.state.secret
-    given = credentials.credentials if credentials else ""
-    if not compare_digest(given.encode(), secret.get_secret_value().encode()):
-        raise HTTPException(401, "Invalid secret", headers=NO_STORE)
-
-
 def create_internal_app(
     engine: AsyncEngine, secret: SecretStr, consent: ConsentText
 ) -> FastAPI:
+    """It gets the engine and the text of the public application, and no lifespan dependency may stand here:
+    this is another application, which would make a database of its own."""
+
+    def require_secret(credentials: BearerCredentials) -> None:
+        given = credentials.credentials if credentials else ""
+        if not compare_digest(given.encode(), secret.get_secret_value().encode()):
+            raise HTTPException(401, "Invalid secret", headers=NO_STORE)
+
     app = FastAPI(
         title="Steady Assistant for Focus",
         max_body_size=MAX_BODY,
         openapi_url=None,
         dependencies=[Depends(require_secret)],
     )
-    app.state.database = engine
-    app.state.secret = secret
-    app.state.consent = consent
 
     @app.get("/text-indexes")
-    async def list_text_indexes(database: Database, text: ShownText) -> TextIndexes:
+    async def list_text_indexes() -> TextIndexes:
         """The accounts whose texts to send. A new index is empty: it needs all the texts of its account."""
         return TextIndexes(
             indexes=[
                 TextIndex(id=index.id, owner_id=index.owner_id)
-                for index in await refresh_indexes(database, text)
+                for index in await refresh_indexes(engine, consent)
             ]
         )
 
     @app.post("/text-indexes/{index}/texts", status_code=204)
-    async def take_texts(index: int, sent: SentTexts, database: Database) -> None:
+    async def take_texts(index: int, sent: SentTexts) -> None:
         """Take texts into an index; a repeated or a late one changes nothing. 404 when it is gone."""
         try:
             await store_texts(
-                database, index, [TaskText(**text.model_dump()) for text in sent.texts]
+                engine, index, [TaskText(**text.model_dump()) for text in sent.texts]
             )
         except NotIndexed as error:
             raise HTTPException(404, "Not found", headers=NO_STORE) from error

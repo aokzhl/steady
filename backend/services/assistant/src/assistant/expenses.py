@@ -13,8 +13,7 @@ def main() -> None:
     limits = limits_from(os.environ)
     engine = create_engine(database_url())
     try:
-        with engine.connect() as db:
-            rows = by_months(db, limits.time_zone)
+        rows = by_months(engine, limits.time_zone)
     finally:
         engine.dispose()
     print(f"Лимит на месяц: ${limits.monthly_budget}")

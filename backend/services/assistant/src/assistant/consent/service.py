@@ -12,11 +12,10 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.consent.tables import beta_accounts, consents
+from assistant.consent import repository
 
 
 @dataclass(frozen=True)
@@ -75,10 +74,7 @@ class AccessDenied(Exception):
 
 
 async def is_in_beta(db: AsyncConnection, owner: UUID) -> bool:
-    found = await db.scalar(
-        select(beta_accounts.c.owner_id).where(beta_accounts.c.owner_id == owner)
-    )
-    return found is not None
+    return await repository.is_in_beta(db, owner)
 
 
 async def is_given(db: AsyncConnection, owner: UUID, text: ConsentText) -> bool:
@@ -87,12 +83,7 @@ async def is_given(db: AsyncConnection, owner: UUID, text: ConsentText) -> bool:
     It holds the consent until the end of the transaction: a withdrawal at the same time waits, and then finds
     what the transaction has begun.
     """
-    given = await db.scalar(
-        select(consents.c.version)
-        .where(consents.c.owner_id == owner)
-        .with_for_update(read=True)
-    )
-    return given == text.version
+    return await repository.lock_given_version(db, owner) == text.version
 
 
 async def require_access(db: AsyncConnection, owner: UUID, text: ConsentText) -> None:
@@ -103,30 +94,17 @@ async def require_access(db: AsyncConnection, owner: UUID, text: ConsentText) ->
 
 
 async def give(db: AsyncConnection, owner: UUID, text: ConsentText) -> None:
-    given = {
-        "version": text.version,
-        "recipients": list(text.recipients),
-        "given_at": func.now(),
-    }
-    await db.execute(
-        insert(consents)
-        .values(owner_id=owner, **given)
-        .on_conflict_do_update(index_elements=[consents.c.owner_id], set_=given)
-    )
+    await repository.store_consent(db, owner, text.version, text.recipients)
 
 
 async def withdraw(db: AsyncConnection, owner: UUID) -> None:
     """What is kept only because of the consent is for the caller to delete, in the same transaction."""
-    await db.execute(delete(consents).where(consents.c.owner_id == owner))
+    await repository.delete_consent(db, owner)
 
 
 def allowed_owners(text: ConsentText) -> Select[tuple[UUID]]:
     """A subquery: the accounts that may use the Assistant and have consented to `text`."""
-    return (
-        select(consents.c.owner_id)
-        .join(beta_accounts, beta_accounts.c.owner_id == consents.c.owner_id)
-        .where(consents.c.version == text.version)
-    )
+    return repository.allowed_owners(text.version)
 
 
 def held_owners(text: ConsentText, besides: Select[tuple[UUID]]) -> Select[tuple[UUID]]:
@@ -135,8 +113,4 @@ def held_owners(text: ConsentText, besides: Select[tuple[UUID]]) -> Select[tuple
     It holds their consents until the end of the transaction. A withdrawal at the same time goes first, and then
     there is no consent to find, or it waits, and then finds what the transaction has begun.
     """
-    return (
-        allowed_owners(text)
-        .where(consents.c.owner_id.not_in(besides))
-        .with_for_update(read=True, of=consents)
-    )
+    return repository.held_owners(text.version, besides)

@@ -3,21 +3,22 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import Connection, Row, delete, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Engine, Row
 
-from assistant.consent.tables import beta_accounts
-
-
-def accounts(db: Connection) -> Sequence[Row]:
-    return db.execute(select(beta_accounts).order_by(beta_accounts.c.added_at)).all()
+from assistant.consent import repository
 
 
-def let_in(db: Connection, account: UUID) -> None:
-    db.execute(insert(beta_accounts).values(owner_id=account).on_conflict_do_nothing())
+def accounts(engine: Engine) -> Sequence[Row]:
+    with engine.begin() as db:
+        return repository.accounts_of_beta(db)
 
 
-def take_out(db: Connection, account: UUID) -> bool:
+def let_in(engine: Engine, account: UUID) -> None:
+    with engine.begin() as db:
+        repository.add_to_beta(db, account)
+
+
+def take_out(engine: Engine, account: UUID) -> bool:
     """False if it is not in the beta."""
-    gone = db.execute(delete(beta_accounts).where(beta_accounts.c.owner_id == account))
-    return gone.rowcount > 0
+    with engine.begin() as db:
+        return repository.delete_from_beta(db, account)

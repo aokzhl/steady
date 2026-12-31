@@ -18,7 +18,7 @@ from collections.abc import (
 )
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Literal, cast
 from uuid import UUID
 
@@ -55,15 +55,7 @@ from pydantic_ai.ui.vercel_ai.response_types import (
     TextEndChunk,
     TextStartChunk,
 )
-from sqlalchemy import (
-    ColumnElement,
-    Row,
-    delete,
-    func,
-    insert,
-    select,
-    update,
-)
+from sqlalchemy import Row
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -85,8 +77,8 @@ from assistant.agent.history import (
 )
 from assistant.agent.instructions import CALLS_DROPPED, CALLS_USED_UP
 from assistant.agent.unique_calls import UniqueCalls
+from assistant.chats import repository
 from assistant.chats.messages import store_messages
-from assistant.chats.tables import chats, replies, reply_events
 from assistant.note_search.search import Answering, NoteSearch
 from assistant.spending.service import Spending
 
@@ -211,10 +203,6 @@ def encoded(chunk: BaseChunk) -> str:
     return chunk.encode(SDK_VERSION)
 
 
-def lease_end() -> ColumnElement[datetime]:
-    return func.now() + LEASE
-
-
 ENDINGS: dict[Ending, list[str]] = {
     "completed": [],
     "stopped": [encoded(AbortChunk()), encoded(DoneChunk())],
@@ -235,30 +223,14 @@ async def end_reply(
 
     Whoever has read the last event may send the next message, so the reply has to be over by then.
     """
-    closed = (
-        await db.execute(
-            update(replies)
-            .where(replies.c.key == reply_key, replies.c.status == "running")
-            .values(
-                status=status,
-                finished_at=func.now(),
-                last_event=replies.c.last_event + len(events),
-                silent_model=func.coalesce(silent_model, replies.c.silent_model),
-            )
-            .returning(replies.c.chat_key, replies.c.last_event)
-        )
-    ).one_or_none()
+    closed = await repository.close_reply(
+        db, reply_key, status, len(events), silent_model
+    )
     if closed is None:
         return False
     if events:
         first = closed.last_event - len(events) + 1
-        await db.execute(
-            insert(reply_events),
-            [
-                {"reply_key": reply_key, "number": number, "data": data}
-                for number, data in enumerate(events, first)
-            ],
-        )
+        await repository.add_events(db, reply_key, first, events)
     if new_messages:
         await store_messages(db, closed.chat_key, reply_key, new_messages)
     return True
@@ -267,22 +239,11 @@ async def end_reply(
 async def store_written_text(db: AsyncConnection, reply_key: int) -> None:
     chunks = [
         json.loads(data)
-        for data in await db.scalars(
-            select(reply_events.c.data)
-            .where(
-                reply_events.c.reply_key == reply_key,
-                reply_events.c.data != encoded(DoneChunk()),
-            )
-            .order_by(reply_events.c.number)
-        )
+        for data in await repository.events_besides(db, reply_key, encoded(DoneChunk()))
     ]
     text = "".join(chunk["delta"] for chunk in chunks if chunk["type"] == "text-delta")
     if text:
-        chat_key = (
-            await db.execute(
-                select(replies.c.chat_key).where(replies.c.key == reply_key)
-            )
-        ).scalar_one()
+        chat_key = await repository.chat_key_of(db, reply_key)
         written = ModelResponse(parts=[TextPart(content=text)], state="interrupted")
         await store_messages(db, chat_key, reply_key, [written])
 
@@ -291,17 +252,7 @@ async def reply_of(
     engine: AsyncEngine, owner: UUID, chat_id: UUID, reply_id: UUID
 ) -> Row | None:
     async with engine.connect() as db:
-        return (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(
-                    chats.c.owner_id == owner,
-                    chats.c.id == chat_id,
-                    replies.c.id == reply_id,
-                )
-            )
-        ).one_or_none()
+        return await repository.reply_of(db, owner, chat_id, reply_id)
 
 
 class Replies:
@@ -341,13 +292,7 @@ class Replies:
     async def stop_all(self, owner: UUID) -> None:
         """End every reply to the account."""
         async with self._engine.connect() as db:
-            running = (
-                await db.scalars(
-                    select(replies.c.key)
-                    .join(chats)
-                    .where(chats.c.owner_id == owner, replies.c.status == "running")
-                )
-            ).all()
+            running = await repository.running_replies_of(db, owner)
         await asyncio.gather(*(self.stop(reply_key) for reply_key in running))
 
     def drop(self, reply_keys: Iterable[int]) -> None:
@@ -365,21 +310,8 @@ class Replies:
             # Taken before the reading, or an event stored right after it would go unnoticed.
             changed = run.changed if run else asyncio.Event()
             async with self._engine.connect() as db:
-                status = (
-                    await db.execute(
-                        select(replies.c.status).where(replies.c.key == reply_key)
-                    )
-                ).scalar_one_or_none()
-                events = (
-                    await db.execute(
-                        select(reply_events.c.number, reply_events.c.data)
-                        .where(
-                            reply_events.c.reply_key == reply_key,
-                            reply_events.c.number > after,
-                        )
-                        .order_by(reply_events.c.number)
-                    )
-                ).all()
+                status = await repository.status_of(db, reply_key)
+                events = await repository.events_after(db, reply_key, after)
             for event in events:
                 yield event.number, event.data
                 after = event.number
@@ -545,19 +477,10 @@ class Replies:
 
     async def _append(self, run: _Run, reply_key: int, data: str) -> None:
         async with self._engine.begin() as db:
-            number = await db.scalar(
-                update(replies)
-                .where(replies.c.key == reply_key, replies.c.status == "running")
-                .values(last_event=replies.c.last_event + 1)
-                .returning(replies.c.last_event)
-            )
+            number = await repository.next_event(db, reply_key)
             if number is None:
                 raise ReplyClosed
-            await db.execute(
-                insert(reply_events).values(
-                    reply_key=reply_key, number=number, data=data
-                )
-            )
+            await repository.add_events(db, reply_key, number, [data])
         run.notify()
 
     async def _close(self, reply_key: int, status: Ending) -> None:
@@ -569,51 +492,20 @@ class Replies:
         if not runs:
             return
         async with self._engine.begin() as db:
-            renewed = set(
-                await db.scalars(
-                    update(replies)
-                    .where(replies.c.key.in_(runs), replies.c.status == "running")
-                    .values(alive_until=lease_end())
-                    .returning(replies.c.key)
-                )
-            )
+            renewed = await repository.renew_leases(db, list(runs), LEASE)
         for reply_key in runs.keys() - renewed:
             # Closed by another process: a silent model would not notice it for long.
             runs[reply_key].token.cancel()
 
     async def _close_abandoned(self) -> None:
         async with self._engine.connect() as db:
-            abandoned = (
-                await db.scalars(
-                    select(replies.c.key).where(
-                        replies.c.status == "running",
-                        replies.c.alive_until < func.now(),
-                    )
-                )
-            ).all()
+            abandoned = await repository.abandoned_replies(db)
         for reply_key in abandoned:
             log.warning("Closing a reply that nobody writes any more")
             await self._close(reply_key, "interrupted")
 
     async def _delete_old_events(self) -> None:
-        old = (
-            select(replies.c.key)
-            .where(
-                ~replies.c.events_deleted,
-                replies.c.finished_at < func.now() - EVENT_LIFETIME,
-            )
-            .limit(100)
-        )
         async with self._engine.begin() as db:
-            keys = (
-                await db.scalars(
-                    update(replies)
-                    .where(replies.c.key.in_(old))
-                    .values(events_deleted=True)
-                    .returning(replies.c.key)
-                )
-            ).all()
+            keys = await repository.give_up_some_events(db, EVENT_LIFETIME)
             if keys:
-                await db.execute(
-                    delete(reply_events).where(reply_events.c.reply_key.in_(keys))
-                )
+                await repository.delete_events(db, keys)

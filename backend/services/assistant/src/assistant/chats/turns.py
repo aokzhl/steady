@@ -5,17 +5,15 @@ from uuid import UUID
 from pydantic import JsonValue
 from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from sqlalchemy import Row, delete, exists, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.agent.context import data_for, instructions_for
 from assistant.agent.history import call_ids, pending_calls, results_in, shortened
+from assistant.chats import replies, repository
 from assistant.chats.messages import change_results, store_messages, stored_messages
 from assistant.chats.past_chats import title_of
-from assistant.chats.replies import Turn, lease_end
 from assistant.chats.schemas import Conflict, ReplyRequest, ToolResult
-from assistant.chats.tables import chats, messages, replies
 from assistant.consent.service import ConsentText, require_access
 from assistant.llm.length import length_of
 from assistant.spending.service import Spending
@@ -41,7 +39,7 @@ async def accept(
     chat_id: UUID,
     text: ConsentText,
     asked: ReplyRequest,
-) -> Row | Turn:
+) -> Row | replies.Turn:
     """Store the request and return the turn to run, or the reply that the same request got before.
 
     The consent and the limits are looked at in the transaction that stores it (ADR-0016).
@@ -57,43 +55,27 @@ async def _store_request(
     owner: UUID,
     chat_id: UUID,
     asked: ReplyRequest,
-) -> Row | Turn:
-    await db.execute(
-        insert(chats)
-        .values(
-            owner_id=owner,
-            id=chat_id,
-            title=title_of(asked.message.text if asked.message else ""),
-        )
-        .on_conflict_do_nothing()
-    )
+) -> Row | replies.Turn:
+    title = title_of(asked.message.text if asked.message else "")
+    await repository.begin_chat(db, owner, chat_id, title)
     # Requests of one chat take their turns here.
-    chat_key, deleted_at = (
-        await db.execute(
-            select(chats.c.key, chats.c.deleted_at)
-            .where(chats.c.owner_id == owner, chats.c.id == chat_id)
-            .with_for_update()
-        )
-    ).one()
+    chat_key, deleted_at = await repository.lock_chat(db, owner, chat_id)
     if deleted_at:
         raise DoesNotFit("chat_deleted")
-    in_chat = select(replies).where(replies.c.chat_key == chat_key)
-    earlier = (await db.execute(in_chat.where(replies.c.id == asked.id))).one_or_none()
+    earlier = await repository.reply_in_chat(db, chat_key, asked.id)
     if earlier:
         if earlier.request_digest != asked.digest():
             raise DoesNotFit("reply_id_reused")
         return earlier
-    last = (
-        await db.execute(in_chat.order_by(replies.c.key.desc()).limit(1))
-    ).one_or_none()
+    last = await repository.last_reply(db, chat_key)
     if last and last.status == "running":
         raise DoesNotFit("reply_in_progress")
 
     tries_again = bool(last and _tries_again(last, asked))
     if last and tries_again:
         # The new reply takes the place of the one that broke off.
-        await db.execute(delete(messages).where(messages.c.reply_key == last.key))
-    elif asked.message and await _has_message(db, chat_key, asked.message.id):
+        await repository.delete_messages_of(db, last.key)
+    elif asked.message and await repository.has_message(db, chat_key, asked.message.id):
         raise DoesNotFit("message_already_answered")
     answered = await _take_results(db, chat_key, asked)
     history = [
@@ -109,27 +91,18 @@ async def _store_request(
         added = [answered]
         assert last
         answer_id = last.answer_id
-    reply_key = (
-        await db.execute(
-            insert(replies)
-            .values(
-                chat_key=chat_key,
-                id=asked.id,
-                request_digest=asked.digest(),
-                message_id=asked.message.id if asked.message else None,
-                answer_id=answer_id,
-                alive_until=lease_end(),
-                silent_model=silent,
-            )
-            .returning(replies.c.key)
-        )
-    ).scalar_one()
+    reply_key = await repository.add_reply(
+        db,
+        chat_key,
+        asked.id,
+        request_digest=asked.digest(),
+        message_id=asked.message.id if asked.message else None,
+        answer_id=answer_id,
+        lease=replies.LEASE,
+        silent_model=silent,
+    )
     if message:
-        await db.execute(
-            update(chats)
-            .where(chats.c.key == chat_key)
-            .values(last_message_at=func.now())
-        )
+        await repository.move_chat_up(db, chat_key)
     # Before the reply, so that they stay whatever happens to the reply.
     await store_messages(db, chat_key, reply_key, added)
     shown = shortened([*history, *added])
@@ -140,7 +113,7 @@ async def _store_request(
     # Another try for a reply that broke off is not a new message; one after «Стоп» was the person's choice.
     if message and not (last and tries_again and last.status == "interrupted"):
         await spending.count_message(db, owner)
-    return Turn(
+    return replies.Turn(
         owner=owner,
         chat_id=chat_id,
         reply_id=asked.id,
@@ -209,15 +182,3 @@ def _tries_again(last: Row, asked: ReplyRequest) -> bool:
     if last.status == "completed":
         return False
     return last.message_id == (asked.message.id if asked.message else None)
-
-
-async def _has_message(db: AsyncConnection, chat_key: int, message_id: str) -> bool:
-    return bool(
-        await db.scalar(
-            select(
-                exists().where(
-                    replies.c.chat_key == chat_key, replies.c.message_id == message_id
-                )
-            )
-        )
-    )

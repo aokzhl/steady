@@ -3,6 +3,7 @@
 import logging
 
 import pytest
+from fastapi.testclient import TestClient
 from openrouter_stub import KEY, Answer, called, words
 from pydantic_ai import ToolDefinition
 from script import Gate
@@ -251,14 +252,16 @@ def test_the_service_does_not_start_with_a_real_model_and_wrong_settings(
     for name, value in changed.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=named) as error:
-        create_app()
+        with TestClient(create_app()):
+            pass
     assert KEY not in str(error.value)
 
 
 def test_a_real_model_starts_with_the_sso_of_production(router, monkeypatch):
     # The consent and the beta decide who reaches it, not the address.
     monkeypatch.setenv("ASSISTANT_ISSUER", "https://sso.up.railway.app")
-    create_app()
+    with TestClient(create_app()):
+        pass
 
 
 def test_a_key_alone_leaves_the_scripted_model(serve, router, monkeypatch):
