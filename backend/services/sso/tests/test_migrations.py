@@ -4,12 +4,11 @@ import sys
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from conftest import SSO_ROOT, check_models, migrate
+from conftest import SSO_ROOT, app_with, check_models, migrate
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, make_url, text
 
 from sso.accounts.service import hash_password
-from sso.app import create_app
 from sso.sessions.service import digest
 
 
@@ -53,7 +52,7 @@ def test_accounts_and_sessions_of_the_previous_schema_keep_working(
             )
         migrate(url)
         check_models(url)
-        with TestClient(create_app(url, mail=mailbox)) as client:
+        with TestClient(app_with(url, mail=mailbox)) as client:
             renewed = client.post(
                 "/sessions/refresh", json={"refresh_token": "refresh-before"}
             )

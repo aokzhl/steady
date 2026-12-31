@@ -11,12 +11,15 @@ from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
 from sso.app import create_app
-from sso.mail.transports import Letter, MailFailure
+from sso.core.settings import database_url as configured_database_url
+from sso.mail.dependencies import mail_transport
+from sso.mail.transports import Letter, MailFailure, MailTransport
 
 SSO_ROOT = os.path.dirname(os.path.dirname(__file__))
 POSTGRES_IMAGE = "postgres:17.12-bookworm"
@@ -57,6 +60,14 @@ class Mailbox:
         return codes[0]
 
 
+def app_with(database_url: str, mail: MailTransport | None = None) -> FastAPI:
+    app = create_app()
+    app.dependency_overrides[configured_database_url] = lambda: database_url
+    if mail:
+        app.dependency_overrides[mail_transport] = lambda: mail
+    return app
+
+
 @pytest.fixture
 def mailbox() -> Mailbox:
     return Mailbox()
@@ -75,7 +86,7 @@ def signing_key(monkeypatch) -> None:
 
 @pytest.fixture
 def client(database_url, mailbox, signing_key) -> Iterator[TestClient]:
-    with TestClient(create_app(database_url, mail=mailbox)) as client:
+    with TestClient(app_with(database_url, mail=mailbox)) as client:
         yield client
 
 

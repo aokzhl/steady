@@ -5,8 +5,8 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 import jwt
-from fastapi import HTTPException, Request
-from sqlalchemy import Engine, delete, select
+from fastapi import HTTPException
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from sso.accounts.service import (
@@ -15,9 +15,9 @@ from sso.accounts.service import (
     authenticate,
     lock_same_password,
 )
-from sso.core.signing import SigningKey, signer
+from sso.core.signing import Signer, SigningKey, required_signer
+from sso.sessions import repository
 from sso.sessions.schemas import ACCESS_LIFETIME, SignIn, Tokens
-from sso.sessions.tables import DeviceSession, SpentRefreshToken
 
 EMAIL_NOT_CONFIRMED = "email_not_confirmed"
 SESSION_LIFETIME = timedelta(days=30)
@@ -56,9 +56,8 @@ def issue_tokens(
     return Tokens(access_token=access, refresh_token=secrets.token_urlsafe(32))
 
 
-def start_session(form: SignIn, request: Request) -> Tokens:
-    engine: Engine = request.app.state.database
-    key = signer(request)
+def start_session(form: SignIn, engine: Engine, signer: Signer | None) -> Tokens:
+    signer = required_signer(signer)
     denied = HTTPException(
         401, "Invalid email or password", headers={"Cache-Control": "no-store"}
     )
@@ -71,53 +70,41 @@ def start_session(form: SignIn, request: Request) -> Tokens:
     if account is None:
         raise denied
     now = datetime.now(UTC)
-    tokens = issue_tokens(key, request.app.state.issuer, account, now)
+    tokens = issue_tokens(signer.key, signer.issuer, account, now)
     with Session(engine) as db, db.begin():
         # A password reset may have closed the sessions since the password was checked.
         if not lock_same_password(db, account):
             raise denied
-        db.add(
-            DeviceSession(
-                id=uuid4(),
-                account_id=account.id,
-                transport="native",
-                refresh_digest=digest(tokens.refresh_token),
-                expires_at=now + SESSION_LIFETIME,
-            )
+        repository.add_native_session(
+            db,
+            id=uuid4(),
+            account_id=account.id,
+            refresh_digest=digest(tokens.refresh_token),
+            expires_at=now + SESSION_LIFETIME,
         )
     return tokens
 
 
-def rotate_session(value: str, request: Request) -> Tokens:
+def rotate_session(value: str, engine: Engine, signer: Signer | None) -> Tokens:
     denied = HTTPException(
         401, "Invalid refresh token", headers={"Cache-Control": "no-store"}
     )
     if not value.isascii() or not 1 <= len(value) <= 256:
         raise denied
     presented = digest(value)
-    key = signer(request)
-    with Session(request.app.state.database) as db, db.begin():
-        current = db.scalar(
-            select(DeviceSession)
-            .where(
-                DeviceSession.refresh_digest == presented,
-                DeviceSession.transport == "native",
-            )
-            .with_for_update()
-        )
+    signer = required_signer(signer)
+    with Session(engine) as db, db.begin():
+        current = repository.lock_native_session(db, presented)
         now = datetime.now(UTC)
         if current is None:
             # At READ COMMITTED this query sees a concurrent rotation after the lock wait.
-            spent_session = select(SpentRefreshToken.session_id).where(
-                SpentRefreshToken.digest == presented
-            )
-            db.execute(delete(DeviceSession).where(DeviceSession.id.in_(spent_session)))
+            repository.delete_session_of_spent_token(db, presented)
         elif current.expires_at <= now:
-            db.delete(current)
+            repository.delete_session(db, current)
         else:
             account = account_by_id(db, current.account_id)
-            issued = issue_tokens(key, request.app.state.issuer, account, now)
-            db.add(SpentRefreshToken(digest=presented, session_id=current.id))
+            issued = issue_tokens(signer.key, signer.issuer, account, now)
+            repository.add_spent_token(db, presented, current.id)
             current.refresh_digest = digest(issued.refresh_token)
             current.expires_at = now + SESSION_LIFETIME
             return issued
@@ -125,22 +112,14 @@ def rotate_session(value: str, request: Request) -> Tokens:
     raise denied
 
 
-def end_session(value: str, request: Request) -> None:
+def end_session(value: str, engine: Engine) -> None:
     if value.isascii():
         presented = digest(value)
-        revoke = delete(DeviceSession).where(DeviceSession.transport == "native")
-        engine: Engine = request.app.state.database
         with engine.begin() as connection:
-            current = connection.execute(
-                revoke.where(DeviceSession.refresh_digest == presented)
-            )
-            if current.rowcount == 0:
+            if not repository.delete_native_session(connection, presented):
                 # A concurrent rotation may have committed while DELETE waited.
                 # Read spent tokens in a new READ COMMITTED statement snapshot.
-                spent = select(SpentRefreshToken.session_id).where(
-                    SpentRefreshToken.digest == presented
-                )
-                connection.execute(revoke.where(DeviceSession.id.in_(spent)))
+                repository.delete_native_session_of_spent_token(connection, presented)
 
 
 def close_sessions(db: Session, account_id: UUID) -> None:
@@ -149,4 +128,4 @@ def close_sessions(db: Session, account_id: UUID) -> None:
     same transaction. A sign-in with the old password cannot add a session behind this: it checks
     the password again under the lock of the account.
     """
-    db.execute(delete(DeviceSession).where(DeviceSession.account_id == account_id))
+    repository.delete_sessions_of_account(db, account_id)

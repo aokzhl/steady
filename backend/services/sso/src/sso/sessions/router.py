@@ -1,10 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Header, Response
 
-from sso.core.hashing import hashing
+from sso.core.database import EngineDependency
+from sso.core.hashing import HashingDependency
 from sso.core.http import ErrorDetail
-from sso.core.signing import SigningKeys, published_keys, signer
+from sso.core.signing import (
+    SignerDependency,
+    SigningKeys,
+    published_keys,
+    required_signer,
+)
 from sso.sessions.exchanged_tokens import (
     ASSISTANT_AUDIENCE,
     SYNC_AUDIENCE,
@@ -28,8 +34,8 @@ router = APIRouter()
     operation_id="getSigningKeys",
     responses={503: {"model": ErrorDetail}},
 )
-def signing_keys(request: Request) -> SigningKeys:
-    return published_keys(signer(request))
+def signing_keys(signer: SignerDependency) -> SigningKeys:
+    return published_keys(required_signer(signer).key)
 
 
 @router.post(
@@ -45,9 +51,15 @@ def signing_keys(request: Request) -> SigningKeys:
         503: {"model": ErrorDetail},
     },
 )
-async def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
+async def sign_in(
+    form: SignIn,
+    response: Response,
+    signer: SignerDependency,
+    engine: EngineDependency,
+    hashing: HashingDependency,
+) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return await hashing(request).run(start_session, form, request)
+    return await hashing.run(start_session, form, engine, signer)
 
 
 @router.post(
@@ -59,9 +71,14 @@ async def sign_in(form: SignIn, request: Request, response: Response) -> Tokens:
         503: {"model": ErrorDetail},
     },
 )
-def native_refresh(form: NativeRefresh, request: Request, response: Response) -> Tokens:
+def native_refresh(
+    form: NativeRefresh,
+    response: Response,
+    signer: SignerDependency,
+    engine: EngineDependency,
+) -> Tokens:
     response.headers["Cache-Control"] = "no-store"
-    return rotate_session(form.refresh_token.get_secret_value(), request)
+    return rotate_session(form.refresh_token.get_secret_value(), engine, signer)
 
 
 @router.post(
@@ -79,9 +96,9 @@ def native_refresh(form: NativeRefresh, request: Request, response: Response) ->
         422: {"model": ErrorDetail},
     },
 )
-def native_logout(form: NativeRefresh, request: Request) -> Response:
+def native_logout(form: NativeRefresh, engine: EngineDependency) -> Response:
     """Revoke one native session using its current or any previously spent refresh token."""
-    end_session(form.refresh_token.get_secret_value(), request)
+    end_session(form.refresh_token.get_secret_value(), engine)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
@@ -91,13 +108,13 @@ def native_logout(form: NativeRefresh, request: Request) -> Response:
     responses={401: {"model": ErrorDetail}, 503: {"model": ErrorDetail}},
 )
 def issue_sync_token(
-    request: Request,
     response: Response,
+    signer: SignerDependency,
     authorization: Annotated[str | None, Header()] = None,
 ) -> SyncToken:
     """Exchange a current Focus access token for a PowerSync token of the same account."""
     response.headers["Cache-Control"] = "no-store"
-    token, expires_in = exchanged_token(request, authorization, SYNC_AUDIENCE, "JWT")
+    token, expires_in = exchanged_token(signer, authorization, SYNC_AUDIENCE, "JWT")
     return SyncToken(token=token, expires_in=expires_in)
 
 
@@ -107,13 +124,13 @@ def issue_sync_token(
     responses={401: {"model": ErrorDetail}, 503: {"model": ErrorDetail}},
 )
 def issue_assistant_token(
-    request: Request,
     response: Response,
+    signer: SignerDependency,
     authorization: Annotated[str | None, Header()] = None,
 ) -> AssistantToken:
     """Exchange a current Focus access token for a token of the same account for the Assistant."""
     response.headers["Cache-Control"] = "no-store"
     token, expires_in = exchanged_token(
-        request, authorization, ASSISTANT_AUDIENCE, "at+jwt"
+        signer, authorization, ASSISTANT_AUDIENCE, "at+jwt"
     )
     return AssistantToken(token=token, expires_in=expires_in)

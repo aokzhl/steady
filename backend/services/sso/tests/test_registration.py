@@ -8,12 +8,12 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import Engine, create_engine, event, text
 
 from sso.accounts import __main__ as accounts_command
 from sso.accounts import service as accounts
-from sso.app import create_app
 
 PASSWORD = "first password"
 OTHER = "another password"
@@ -366,12 +366,11 @@ def test_an_unknown_email_costs_the_same_work_and_gets_no_letter(
         def note(_connection, _cursor, statement, *_):
             seen.append(statement)
 
-        engine = client.app.state.database
-        event.listen(engine, "before_cursor_execute", note)
+        event.listen(Engine, "before_cursor_execute", note)
         try:
             return answer(action()), seen
         finally:
-            event.remove(engine, "before_cursor_execute", note)
+            event.remove(Engine, "before_cursor_execute", note)
 
     for request in (request_reset, resend, register):
         assert statements(lambda send=request: send(client, account)) == statements(
@@ -425,13 +424,15 @@ def test_a_failed_letter_is_reported_and_can_be_repeated_at_once(
     assert email not in caplog.text and account not in caplog.text
 
 
-def test_failed_letters_do_not_use_up_the_hourly_limit(client, mailbox, email, clock):
+def test_failed_letters_do_not_use_up_the_hourly_limit(
+    client, mailbox, email, clock, database_url
+):
     mailbox.failing = True
     for _ in range(19):
         assert register(client, email).status_code == 503
         clock.advance(seconds=1)
     mailbox.failing = False
-    engine = client.app.state.database
+    engine = create_engine(database_url)
     with engine.connect() as connection:
         codes = connection.execute(
             text("SELECT digest FROM email_codes WHERE email = :email"),
@@ -439,6 +440,7 @@ def test_failed_letters_do_not_use_up_the_hourly_limit(client, mailbox, email, c
         )
         # Nobody was told these codes, so they cannot be entered or guessed.
         assert set(codes.scalars()) == {None}
+    engine.dispose()
     assert register(client, email).status_code == 202
     # But their number is limited too.
     clock.advance(seconds=61)
@@ -462,7 +464,7 @@ def test_a_stopping_service_sends_the_letters_it_has_promised(
         register(client, address)
     mailbox.letters.clear()
     mailbox.open.clear()
-    with TestClient(create_app(database_url, mail=mailbox)) as stopping:
+    with TestClient(app_with(database_url, mail=mailbox)) as stopping:
         for address in emails:
             assert request_reset(stopping, address).status_code == 202
         Timer(0.2, mailbox.open.set).start()
@@ -574,7 +576,7 @@ def test_without_mail_sign_in_works_and_registration_answers_503(
     client, account, database_url, monkeypatch
 ):
     monkeypatch.delenv("SSO_MAIL_TRANSPORT", raising=False)
-    with TestClient(create_app(database_url)) as without_mail:
+    with TestClient(app_with(database_url)) as without_mail:
         tokens = sign_in(without_mail, account)
         assert tokens.status_code == 200
         assert refresh(without_mail, tokens.json()).status_code == 200

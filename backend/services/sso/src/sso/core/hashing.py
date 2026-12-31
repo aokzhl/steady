@@ -1,8 +1,9 @@
 from collections.abc import Callable
 from functools import partial
+from typing import Annotated
 
 from anyio import CapacityLimiter, Semaphore, fail_after, to_thread
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException
 
 # Argon2 takes 64 MB, and the container has 512.
 REQUESTS_AT_ONCE = 2
@@ -38,5 +39,11 @@ class HashingRequests:
             self._slots.release()
 
 
-def hashing(request: Request) -> HashingRequests:
-    return request.app.state.hashing
+async def hashing_requests() -> HashingRequests:
+    # `async`, so that the limits are made on the event loop that waits for them.
+    return HashingRequests()
+
+
+HashingDependency = Annotated[
+    HashingRequests, Depends(hashing_requests, scope="lifespan")
+]

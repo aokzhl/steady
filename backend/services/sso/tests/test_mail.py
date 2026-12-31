@@ -6,9 +6,9 @@ from time import sleep
 from uuid import uuid4
 
 import pytest
+from conftest import app_with
 from fastapi.testclient import TestClient
 
-from sso.app import create_app
 from sso.mail.transports import (
     MailFailure,
     ResendTransport,
@@ -149,7 +149,7 @@ def test_the_service_starts_with_incomplete_mail_settings(monkeypatch, settings)
         monkeypatch.delenv(name, raising=False)
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
-    with TestClient(create_app("postgresql+psycopg://localhost/testing")) as client:
+    with TestClient(app_with("postgresql+psycopg://localhost/testing")) as client:
         response = client.post(
             "/accounts", json={"email": "a@example.test", "password": "password"}
         )
