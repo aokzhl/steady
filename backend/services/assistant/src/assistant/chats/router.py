@@ -8,8 +8,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from sqlalchemy import select
 
+from assistant.chats import past_chats
 from assistant.chats.dependencies import (
     AcceptedReply,
     ReadableReply,
@@ -17,8 +17,7 @@ from assistant.chats.dependencies import (
     RequestedReply,
     not_found,
 )
-from assistant.chats.messages import shown_messages, stored_messages
-from assistant.chats.past_chats import chats_of, delete_chats
+from assistant.chats.messages import shown_messages
 from assistant.chats.schemas import (
     Chat,
     ConflictDetail,
@@ -28,7 +27,6 @@ from assistant.chats.schemas import (
     PastChat,
     PastChats,
 )
-from assistant.chats.tables import chats, replies
 from assistant.core.auth import Owner, verified_owner
 from assistant.core.database import Database
 from assistant.core.http import NO_STORE, UNAUTHORIZED, ErrorDetail, refusal
@@ -126,17 +124,16 @@ async def stop_reply(reply: RequestedReply, service: ReplyService) -> None:
 @router.get("", operation_id="listChats")
 async def list_chats(owner: Owner, engine: Database, response: Response) -> PastChats:
     response.headers.update(NO_STORE)
-    async with engine.connect() as db:
-        return PastChats(
-            chats=[
-                PastChat(
-                    id=chat.id,
-                    title=chat.title,
-                    last_message_at=chat.last_message_at.astimezone(UTC),
-                )
-                for chat in await chats_of(db, owner)
-            ]
-        )
+    return PastChats(
+        chats=[
+            PastChat(
+                id=chat.id,
+                title=chat.title,
+                last_message_at=chat.last_message_at.astimezone(UTC),
+            )
+            for chat in await past_chats.chats_of(engine, owner)
+        ]
+    )
 
 
 @router.delete(
@@ -146,8 +143,7 @@ async def delete_chat(
     chat_id: UUID, owner: Owner, engine: Database, service: ReplyService
 ) -> None:
     """Delete a chat with everything in it. A reply that is being written ends."""
-    async with engine.begin() as db:
-        gone = await delete_chats(db, owner, chat_id)
+    gone = await past_chats.delete_chat(engine, owner, chat_id)
     if gone is None:
         raise not_found()
     service.drop(gone)
@@ -158,19 +154,10 @@ async def get_chat(
     chat_id: UUID, owner: Owner, engine: Database, response: Response
 ) -> Chat:
     response.headers.update(NO_STORE)
-    async with engine.connect() as db:
-        last = (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(chats.c.owner_id == owner, chats.c.id == chat_id)
-                .order_by(replies.c.key.desc())
-                .limit(1)
-            )
-        ).one_or_none()
-        if last is None:
-            raise not_found()
-        stored = await stored_messages(db, last.chat_key)
+    found = await past_chats.chat_of(engine, owner, chat_id)
+    if found is None:
+        raise not_found()
+    last, stored = found
     return Chat(
         id=chat_id,
         messages=shown_messages(stored),

@@ -10,10 +10,9 @@ from uuid import UUID
 
 from sqlalchemy import Row, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_new
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.consent.service import ConsentText
-from assistant.consent.tables import beta_accounts, consents
+from assistant.consent.service import ConsentText, allowed_owners, held_owners
 from assistant.note_search.tables import indexed_texts, text_indexes, text_parts
 
 PART = 1000
@@ -33,48 +32,48 @@ class NotIndexed(Exception):
     """There is no such index: the account has taken its consent back, or has another index by now."""
 
 
-async def refresh_indexes(db: AsyncConnection, text: ConsentText) -> Sequence[Row]:
+async def refresh_indexes(engine: AsyncEngine, text: ConsentText) -> Sequence[Row]:
     """The indexes of now: one for each account that may use the Assistant and has consented to `text`.
 
-    An index without that is deleted here. A withdrawal deletes its own at once (`consent.withdraw`).
+    An index without that is deleted here. A withdrawal deletes its own at once (`forget_texts`).
     """
-    allowed = (
-        select(consents.c.owner_id)
-        .join(beta_accounts, beta_accounts.c.owner_id == consents.c.owner_id)
-        .where(consents.c.version == text.version)
-    )
-    await db.execute(
-        delete(text_indexes).where(text_indexes.c.owner_id.not_in(allowed))
-    )
     has_index = select(text_indexes.c.owner_id)
-    await db.execute(
-        insert_new(text_indexes)
-        .from_select(
-            ["owner_id"],
-            # A withdrawal at the same time goes first, and then there is no consent to find.
-            allowed.where(consents.c.owner_id.not_in(has_index)).with_for_update(
-                read=True, of=consents
-            ),
+    async with engine.begin() as db:
+        await db.execute(
+            delete(text_indexes).where(
+                text_indexes.c.owner_id.not_in(allowed_owners(text))
+            )
         )
-        .on_conflict_do_nothing()
-    )
-    return (await db.execute(select(text_indexes).order_by(text_indexes.c.id))).all()
+        await db.execute(
+            insert_new(text_indexes)
+            .from_select(["owner_id"], held_owners(text, besides=has_index))
+            .on_conflict_do_nothing()
+        )
+        return (
+            await db.execute(select(text_indexes).order_by(text_indexes.c.id))
+        ).all()
+
+
+async def forget_texts(db: AsyncConnection, owner: UUID) -> None:
+    """Delete the index of the account with all it holds."""
+    await db.execute(delete(text_indexes).where(text_indexes.c.owner_id == owner))
 
 
 async def store_texts(
-    db: AsyncConnection, index: int, texts: Sequence[TaskText]
+    engine: AsyncEngine, index: int, texts: Sequence[TaskText]
 ) -> None:
     """Put the texts into the index, each unless a later one of its task has come before."""
-    held = await db.scalar(
-        select(text_indexes.c.id)
-        .where(text_indexes.c.id == index)
-        .with_for_update(read=True)
-    )
-    if held is None:
-        raise NotIndexed
-    # Two requests at the same time take the tasks in one order.
-    for text in sorted(texts, key=lambda text: (text.task_id, text.change)):
-        await _store_text(db, index, text)
+    async with engine.begin() as db:
+        held = await db.scalar(
+            select(text_indexes.c.id)
+            .where(text_indexes.c.id == index)
+            .with_for_update(read=True)
+        )
+        if held is None:
+            raise NotIndexed
+        # Two requests at the same time take the tasks in one order.
+        for text in sorted(texts, key=lambda text: (text.task_id, text.change)):
+            await _store_text(db, index, text)
 
 
 async def _store_text(db: AsyncConnection, index: int, text: TaskText) -> None:

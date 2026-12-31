@@ -84,9 +84,8 @@ class Indexer:
                     await self._try_refused_again()
                     is_new = False
                 if clock() - refreshed > REFRESH_EVERY:
-                    async with self._engine.begin() as db:
-                        # Also of those who have left the beta or agreed to an earlier text.
-                        await refresh_indexes(db, self._consent)
+                    # Also of those who have left the beta or agreed to an earlier text.
+                    await refresh_indexes(self._engine, self._consent)
                     await self._forget_other_models()
                     refreshed = clock()
                 if await self._fill_some():

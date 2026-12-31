@@ -111,24 +111,20 @@ def create_internal_app(
     @app.get("/text-indexes")
     async def list_text_indexes(database: Database, text: ShownText) -> TextIndexes:
         """The accounts whose texts to send. A new index is empty: it needs all the texts of its account."""
-        async with database.begin() as db:
-            return TextIndexes(
-                indexes=[
-                    TextIndex(id=index.id, owner_id=index.owner_id)
-                    for index in await refresh_indexes(db, text)
-                ]
-            )
+        return TextIndexes(
+            indexes=[
+                TextIndex(id=index.id, owner_id=index.owner_id)
+                for index in await refresh_indexes(database, text)
+            ]
+        )
 
     @app.post("/text-indexes/{index}/texts", status_code=204)
     async def take_texts(index: int, sent: SentTexts, database: Database) -> None:
         """Take texts into an index; a repeated or a late one changes nothing. 404 when it is gone."""
         try:
-            async with database.begin() as db:
-                await store_texts(
-                    db,
-                    index,
-                    [TaskText(**text.model_dump()) for text in sent.texts],
-                )
+            await store_texts(
+                database, index, [TaskText(**text.model_dump()) for text in sent.texts]
+            )
         except NotIndexed as error:
             raise HTTPException(404, "Not found", headers=NO_STORE) from error
 

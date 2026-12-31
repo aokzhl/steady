@@ -9,7 +9,7 @@ from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.agent.context import data_for, instructions_for
 from assistant.agent.history import (
@@ -23,6 +23,7 @@ from assistant.chats.past_chats import title_of
 from assistant.chats.replies import Turn, lease_end
 from assistant.chats.schemas import Conflict, ReplyRequest, ToolResult
 from assistant.chats.tables import chats, messages, replies
+from assistant.consent.service import ConsentText, require_access
 from assistant.llm.length import length_of
 from assistant.spending.service import Spending
 from assistant.tools.notes import SEARCH_NOTES
@@ -41,13 +42,29 @@ class DoesNotFit(Exception):
 
 
 async def accept(
+    engine: AsyncEngine,
+    spending: Spending,
+    owner: UUID,
+    chat_id: UUID,
+    text: ConsentText,
+    asked: ReplyRequest,
+) -> Row | Turn:
+    """Store the request and return the turn to run, or the reply that the same request got before.
+
+    The consent and the limits are looked at in the transaction that stores it (ADR-0016).
+    """
+    async with engine.begin() as db:
+        await require_access(db, owner, text)
+        return await _store_request(db, spending, owner, chat_id, asked)
+
+
+async def _store_request(
     db: AsyncConnection,
     spending: Spending,
     owner: UUID,
     chat_id: UUID,
     asked: ReplyRequest,
 ) -> Row | Turn:
-    """Store the request and return the turn to run, or the reply that the same request got before."""
     await db.execute(
         insert(chats)
         .values(

@@ -4,14 +4,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import Row, select
+from sqlalchemy import Row
 
+from assistant.chats.past_chats import reply_of
 from assistant.chats.replies import Replies, Turn
 from assistant.chats.schemas import ReplyRequest
-from assistant.chats.tables import chats, replies
 from assistant.chats.turns import DoesNotFit, accept
 from assistant.consent.dependencies import ShownText
-from assistant.consent.service import AccessDenied, require_access
+from assistant.consent.service import AccessDenied
 from assistant.core.auth import Owner
 from assistant.core.database import Database
 from assistant.core.http import NO_STORE
@@ -37,18 +37,7 @@ def events_deleted() -> HTTPException:
 async def requested_reply(
     chat_id: UUID, reply_id: UUID, owner: Owner, engine: Database
 ) -> Row:
-    async with engine.connect() as db:
-        reply = (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(
-                    chats.c.owner_id == owner,
-                    chats.c.id == chat_id,
-                    replies.c.id == reply_id,
-                )
-            )
-        ).one_or_none()
+    reply = await reply_of(engine, owner, chat_id, reply_id)
     if reply is None:
         raise not_found()
     return reply
@@ -67,9 +56,7 @@ async def accepted_reply(
     text: ShownText,
 ) -> int:
     try:
-        async with engine.begin() as db:
-            await require_access(db, owner, text)
-            accepted = await accept(db, spending, owner, chat_id, asked)
+        accepted = await accept(engine, spending, owner, chat_id, text, asked)
     except AccessDenied as error:
         raise HTTPException(403, error.denial, headers=NO_STORE) from error
     except DoesNotFit as error:

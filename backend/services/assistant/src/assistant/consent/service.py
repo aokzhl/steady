@@ -12,12 +12,11 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from assistant.consent.tables import beta_accounts, consents
-from assistant.note_search.tables import text_indexes
 
 
 @dataclass(frozen=True)
@@ -117,9 +116,27 @@ async def give(db: AsyncConnection, owner: UUID, text: ConsentText) -> None:
 
 
 async def withdraw(db: AsyncConnection, owner: UUID) -> None:
-    """Forget the consent and what is kept only because of it.
-
-    What Focus is just sending to the search index waits for this, and then finds no index.
-    """
+    """What is kept only because of the consent is for the caller to delete, in the same transaction."""
     await db.execute(delete(consents).where(consents.c.owner_id == owner))
-    await db.execute(delete(text_indexes).where(text_indexes.c.owner_id == owner))
+
+
+def allowed_owners(text: ConsentText) -> Select[tuple[UUID]]:
+    """A subquery: the accounts that may use the Assistant and have consented to `text`."""
+    return (
+        select(consents.c.owner_id)
+        .join(beta_accounts, beta_accounts.c.owner_id == consents.c.owner_id)
+        .where(consents.c.version == text.version)
+    )
+
+
+def held_owners(text: ConsentText, besides: Select[tuple[UUID]]) -> Select[tuple[UUID]]:
+    """The allowed ones without `besides`, for whoever begins to keep something of them.
+
+    It holds their consents until the end of the transaction. A withdrawal at the same time goes first, and then
+    there is no consent to find, or it waits, and then finds what the transaction has begun.
+    """
+    return (
+        allowed_owners(text)
+        .where(consents.c.owner_id.not_in(besides))
+        .with_for_update(read=True, of=consents)
+    )
