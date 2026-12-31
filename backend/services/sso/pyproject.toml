@@ -17,6 +17,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "httpx2>=2.18,<3",
+  "import-linter>=2.18,<3",
   "pytest>=9,<10",
   "pytest-cov>=7,<8",
   "ruff>=0.15,<1",
@@ -33,3 +34,37 @@ addopts = ["--strict-config", "--strict-markers"]
 
 [tool.ruff.lint]
 select = ["B", "E4", "E7", "E9", "F", "I", "UP"]
+
+# The rules are in docs/adr/0004-polyglot-monorepo.md, «Фичи внутри сервиса».
+[tool.importlinter]
+root_package = "sso"
+
+[[tool.importlinter.contracts]]
+name = "Фича импортирует только фичи ниже себя, core – ни одной"
+type = "layers"
+containers = ["sso"]
+layers = [
+  "export_openapi",
+  "app",
+  "tables",
+  "registration",
+  "sessions",
+  "accounts",
+  "mail",
+  "core",
+]
+# A new feature has to take its place here.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Таблицы и запросы фичи видит только она сама"
+type = "forbidden"
+source_modules = ["sso.*"]
+# The names of these roles in any feature, also in one that has no such file yet.
+forbidden_modules = ["sso.*.tables", "sso.*.repository"]
+allow_indirect_imports = true
+allowed_imports = [
+  "sso.accounts.** -> sso.accounts.**",
+  "sso.sessions.** -> sso.sessions.**",
+  "sso.tables -> sso.*.tables",
+]
