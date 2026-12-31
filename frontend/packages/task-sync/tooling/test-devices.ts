@@ -100,7 +100,7 @@ export function fakeFocus() {
       revisions: Object.fromEntries(groups.map((g) => [g.name, Number(values[g.revision])])),
     }
   }
-  /** What Focus checks of an occurrence (`valid` in `focus/task_tables.py`). */
+  /** What Focus checks of an occurrence (`valid` in `focus/task_changes/tables/tasks.py`). */
   function isValid(row: Row) {
     const { period = null, planned_time: time = null, scheduled_on: planned = null } = row
     const marked = Boolean(row.completed) === ((row.completed_at ?? null) !== null)

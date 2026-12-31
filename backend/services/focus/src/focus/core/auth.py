@@ -5,8 +5,8 @@ from time import monotonic
 from typing import Annotated
 from urllib.error import URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
 from urllib.request import Request as URLRequest
+from urllib.request import build_opener
 from uuid import UUID
 
 import jwt
@@ -14,17 +14,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
+from focus.core.http import ErrorDetail, NoRedirect
+
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
 log = logging.getLogger(__name__)
 
 
 BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 class SigningKeys:
@@ -79,10 +76,6 @@ class SigningKeys:
 class Account(BaseModel):
     id: UUID
     email: str
-
-
-class ErrorDetail(BaseModel):
-    detail: str
 
 
 def denied() -> HTTPException:
