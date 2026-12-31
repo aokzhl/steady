@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from tokens import ISSUER, KeyEndpoint, public_key
 
-from focus import auth
+from focus.core import auth
 
 FOCUS_ROOT = os.path.dirname(os.path.dirname(__file__))
 POSTGRES_IMAGE = "postgres:17.12-bookworm"

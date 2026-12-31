@@ -24,6 +24,8 @@ from pydantic import (
     WrapValidator,
 )
 
+from focus.task_changes.synced_table import Column, SyncedTable
+
 
 class Unreadable:
     """The value of a column that is missing or of another type: its result is `invalid`."""
@@ -147,3 +149,28 @@ def valid_result(row: Any) -> bool:
     return row["full_pomodoros"] <= most and (
         row["plan"] is None or row["tool"] == "pomodoro"
     )
+
+
+# What the time tools counted: only ever inserted, and it outlives its task (spec #142, «Данные»).
+TIME_TOOL_RESULTS = SyncedTable(
+    "time_tool_results",
+    columns=(
+        Column("session_id", Id, default=required),
+        Column("tool", Tool, default=required),
+        # NULL is a session without a task.
+        Column("task_id", OptionalId, default=None),
+        Column("occurrence_id", OptionalId, default=None),
+        Column("task_title", Caption, default=None),
+        Column("started_at", Moment, default=required),
+        Column("ended_at", Moment, default=required),
+        Column("time_zone", SessionZone, default=required),
+        Column("active_seconds", Count, default=required),
+        Column("full_pomodoros", Count, default=0),
+        Column("end_reason", EndReason, default=required),
+        Column("plan", Plan, default=None),
+        Column("segments", Segments, default=required),
+    ),
+    references={"task_id": "tasks", "occurrence_id": "task_occurrences"},
+    of_same={"occurrence_id": "task_id"},
+    valid=valid_result,
+)

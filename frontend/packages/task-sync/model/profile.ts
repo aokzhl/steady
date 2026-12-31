@@ -25,7 +25,8 @@ export const longestProfileName = 48
 
 /**
  * The characters with nothing to see, from the first to the last of each range: spaces, controls and invisible
- * ones. `VISIBLE` in `focus/task_tables.py` has the same, as neither `trim` nor `\s` is the same in both.
+ * ones. `VISIBLE` in `focus/task_changes/tables/profiles.py` has the same, as neither `trim` nor `\s` is the
+ * same in both.
  */
 const unseen: readonly (readonly [number, number])[] = [
   [0x0000, 0x0020],

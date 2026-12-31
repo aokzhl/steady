@@ -384,7 +384,7 @@ test('the month marks the days as the series will be', async () => {
   expect(marked(null)).toEqual([monday, tuesday])
 })
 
-/** What `focus/recurrence.py` asks of a rule. */
+/** What `focus/task_changes/recurrence.py` asks of a rule. */
 function isValid(rule: { from: string; kind: string; time?: number; last?: string }[]) {
   return rule.every(({ from, kind, time, last }, index) => {
     const next = rule[index + 1]

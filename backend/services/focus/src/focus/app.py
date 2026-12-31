@@ -3,30 +3,20 @@ from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from threading import Thread
-from typing import Literal
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.exc import TimeoutError as PoolTimeout
+from fastapi import FastAPI
 
-from focus.auth import SigningKeys
-from focus.auth import router as auth_router
-from focus.database import database_url as configured_database_url
-from focus.database import open_database
-from focus.task_tables import TASK_TABLES, SyncedTable
-from focus.tasks import task_changes_router
-from focus.unsent_texts import TextSender, assistant_from
-
-
-class ReadyStatus(BaseModel):
-    status: Literal["ready"]
-
-
-class UnavailableStatus(BaseModel):
-    status: Literal["unavailable"]
+from focus.assistant_texts.changed_texts import keep_changed_texts
+from focus.assistant_texts.client import assistant_from
+from focus.assistant_texts.sender import TextSender
+from focus.core import settings
+from focus.core.auth import SigningKeys
+from focus.core.auth import router as auth_router
+from focus.core.database import open_database
+from focus.core.health import router as health_router
+from focus.task_changes.router import task_changes_router
+from focus.task_changes.synced_table import SyncedTable
+from focus.task_changes.tables import TASK_TABLES
 
 
 def create_app(
@@ -34,10 +24,10 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine = open_database(database_url or configured_database_url())
+        engine = open_database(database_url or settings.database_url())
         app.state.database = engine
-        url = os.environ.get("FOCUS_JWKS_URL")
-        app.state.issuer = os.environ.get("FOCUS_ISSUER")
+        url = settings.jwks_url()
+        app.state.issuer = settings.issuer()
         if url and not (app.state.issuer or "").startswith("https://"):
             raise ValueError("FOCUS_ISSUER requires HTTPS")
         keys = SigningKeys(url) if url else None
@@ -70,28 +60,6 @@ def create_app(
     app = FastAPI(title="Steady Focus", version="0.1.0", lifespan=lifespan)
 
     app.include_router(auth_router)
-    app.include_router(task_changes_router(tables))
-
-    @app.get(
-        "/health/ready",
-        operation_id="getFocusReadiness",
-        response_model=ReadyStatus,
-        responses={
-            503: {"model": UnavailableStatus, "description": "PostgreSQL unavailable"}
-        },
-    )
-    def readiness(request: Request, response: Response) -> ReadyStatus | JSONResponse:
-        response.headers["Cache-Control"] = "no-store"
-        engine: Engine = request.app.state.database
-        try:
-            with engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-        except (OperationalError, PoolTimeout):
-            return JSONResponse(
-                status_code=503,
-                content=UnavailableStatus(status="unavailable").model_dump(),
-                headers={"Cache-Control": "no-store"},
-            )
-        return ReadyStatus(status="ready")
-
+    app.include_router(task_changes_router(tables, keep_changed_texts))
+    app.include_router(health_router)
     return app

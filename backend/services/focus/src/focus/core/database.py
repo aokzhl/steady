@@ -1,10 +1,4 @@
-from os import environ
-
 from sqlalchemy import Engine, create_engine
-
-
-def database_url() -> str:
-    return environ["FOCUS_DATABASE_URL"]
 
 
 def open_database(url: str) -> Engine:

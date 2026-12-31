@@ -56,12 +56,13 @@ run = [
 ]
 
 [tasks."focus:check"]
-description = "Проверить сервис Focus"
+description = "Проверить сервис Focus, в том числе границы фич"
 dir = "backend/services/focus"
 depends = ["focus:typecheck"]
 run = [
   "uv run --locked ruff check .",
   "uv run --locked ruff format --check .",
+  "PYTHONPATH=src uv run --locked lint-imports --no-cache --no-logo",
   "uv run --locked pytest --cov=focus --cov-report=term-missing --cov-report=xml:coverage.xml",
 ]
 

@@ -333,7 +333,7 @@ export function assertRepeat(repeat: Repeat): void {
 
 /**
  * The text of `tasks.recurrence`, one for one rule: Focus and the devices compare rules by it. Focus
- * checks its form (`focus/recurrence.py`).
+ * checks its form (`focus/task_changes/recurrence.py`).
  */
 export function storedRule(rule: Recurrence): string {
   return JSON.stringify(
