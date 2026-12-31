@@ -11,7 +11,8 @@ import httpx2
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sso.app import create_app
-from sso.database import database_url, open_database
+from sso.core.database import open_database
+from sso.core.settings import database_url
 
 
 def test_renewal_moves_only_the_active_device_expiration():
@@ -22,7 +23,7 @@ def test_renewal_moves_only_the_active_device_expiration():
     }
     with (
         TestClient(create_app()) as client,
-        patch("sso.sessions.datetime", wraps=datetime) as clock,
+        patch("sso.sessions.service.datetime", wraps=datetime) as clock,
     ):
         clock.now.return_value = start
         mac = client.post("/sessions", json=login).json()["refresh_token"]

@@ -9,8 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sso.app import create_app
-from sso.letters import confirmation_letter
-from sso.mail import MailFailure, ResendTransport, SmtpTransport, configured_transport
+from sso.mail.transports import (
+    MailFailure,
+    ResendTransport,
+    SmtpTransport,
+    configured_transport,
+)
+from sso.registration.letters import confirmation_letter
 
 
 class FakeResend(ThreadingHTTPServer):

@@ -1,10 +1,9 @@
-from os import environ
-
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import DeclarativeBase
 
 
-def database_url() -> str:
-    return environ["SSO_DATABASE_URL"]
+class Base(DeclarativeBase):
+    """The tables of every feature share it, so that foreign keys find each other."""
 
 
 def open_database(url: str) -> Engine:

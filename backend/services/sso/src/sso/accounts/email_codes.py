@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from sso.models import EmailCode
+from sso.accounts.tables import EmailCode
 
 Purpose = Literal["confirm_email", "reset_password"]
 

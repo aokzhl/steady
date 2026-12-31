@@ -5,9 +5,9 @@ from conftest import check_models, migrate
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, make_url, text
 
-from sso.accounts import hash_password
+from sso.accounts.service import hash_password
 from sso.app import create_app
-from sso.sessions import digest
+from sso.sessions.service import digest
 
 
 def test_accounts_and_sessions_of_the_previous_schema_keep_working(

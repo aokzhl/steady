@@ -1,27 +1,17 @@
 """Accounts made by their owners: registration, confirmation of the email, password reset."""
 
 import asyncio
-import re
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AfterValidator, BaseModel, Field, SecretStr
+from fastapi import HTTPException, Request
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from sso.accounts import (
-    REGISTRATION_LIFETIME,
-    hash_password,
-    normalized_email,
-    waiting_registration,
-)
-from sso.email_codes import (
+from sso.accounts.email_codes import (
     Purpose,
     TooManyAttempts,
     TooManyCodes,
@@ -33,87 +23,26 @@ from sso.email_codes import (
     redeem_code,
     request_code,
 )
-from sso.hashing import hashing
-from sso.letters import account_exists_letter, confirmation_letter, reset_letter
-from sso.mail import Letter, Outbox
-from sso.models import Account, DeviceSession, EmailCode, Registration
-from sso.sessions import ErrorDetail
+from sso.accounts.service import (
+    REGISTRATION_LIFETIME,
+    hash_password,
+    waiting_registration,
+)
+from sso.accounts.tables import Account, EmailCode, Registration
+from sso.core.hashing import hashing
+from sso.core.http import NO_STORE
+from sso.mail.outbox import Outbox
+from sso.mail.transports import Letter
+from sso.registration.letters import (
+    account_exists_letter,
+    confirmation_letter,
+    reset_letter,
+)
+from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
+from sso.sessions.tables import DeviceSession
 
-router = APIRouter()
-NO_STORE = {"Cache-Control": "no-store"}
 # The apps wait a little longer than this for the answer.
 DELIVERY_TIMEOUT = 8
-
-ATOM = r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+"
-LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-ADDRESS = re.compile(
-    rf"(?=.{{1,64}}@){ATOM}(?:\.{ATOM})*@(?:{LABEL}\.)+(?=[a-z]){LABEL}"
-)
-
-
-def plain_address(value: str) -> str:
-    """One ASCII address: nothing in it may start a second recipient or a header."""
-    email = normalized_email(value)
-    if len(email) > 254 or not ADDRESS.fullmatch(email):
-        raise ValueError("Expected an email address")
-    return email
-
-
-EmailAddress = Annotated[str, Field(max_length=320), AfterValidator(plain_address)]
-NewPassword = Annotated[SecretStr, Field(min_length=8, max_length=1024)]
-
-
-class NewAccount(BaseModel):
-    email: EmailAddress
-    password: NewPassword
-
-
-class CodeRequest(BaseModel):
-    email: EmailAddress
-
-
-class RedeemedCode(BaseModel):
-    email: EmailAddress
-    code: SecretStr = Field(min_length=6, max_length=6)
-    password: NewPassword
-
-
-async def outbox(request: Request) -> Outbox:
-    ready = request.app.state.outbox
-    if ready is None:
-        raise HTTPException(503, "Mail unavailable", headers=NO_STORE)
-    return ready
-
-
-OutboxDependency = Annotated[Outbox, Depends(outbox)]
-unavailable: dict[int | str, dict[str, Any]] = {
-    503: {
-        "model": ErrorDetail,
-        "description": "Mail is off or failed, or sso is too busy.",
-    }
-}
-code_requested: dict[int | str, dict[str, Any]] = {
-    202: {"description": "The same answer whether or not the email has an account."},
-    422: {"model": ErrorDetail},
-    429: {
-        "model": ErrorDetail,
-        "description": "Requested again too soon or too often.",
-        "headers": {
-            "Retry-After": {
-                "description": "Seconds until the next code.",
-                "required": True,
-                "schema": {"type": "integer"},
-            }
-        },
-    },
-    **unavailable,
-}
-code_redeemed: dict[int | str, dict[str, Any]] = {
-    400: {"model": ErrorDetail, "description": "Wrong or expired code."},
-    422: {"model": ErrorDetail},
-    429: {"model": ErrorDetail, "description": "The code ran out of attempts."},
-    **unavailable,
-}
 
 
 def is_confirmed(db: Session, email: str) -> bool | None:
@@ -171,20 +100,7 @@ def request_letter(
     return letter
 
 
-@router.post(
-    "/accounts",
-    operation_id="register",
-    status_code=202,
-    response_class=Response,
-    responses=code_requested,
-)
-async def register(
-    form: NewAccount, request: Request, outbox: OutboxDependency
-) -> Response:
-    """
-    Send a code to a new email. The owner of an existing account gets a letter saying so, and
-    nothing changes for the account.
-    """
+async def send_registration(form: NewAccount, request: Request, outbox: Outbox) -> None:
     letter = await hashing(request).run(registration_letter, form, request)
     # Every registration sends a letter, so its failure does not tell whether an account exists.
     delivery = asyncio.wrap_future(outbox.send(letter))
@@ -195,7 +111,6 @@ async def register(
     if not delivered:
         await run_in_threadpool(mark_undelivered, request, letter.id)
         raise HTTPException(503, "Mail unavailable", headers=NO_STORE)
-    return Response(status_code=202, headers=NO_STORE)
 
 
 def registration_letter(form: NewAccount, request: Request) -> Letter:
@@ -228,18 +143,7 @@ def mark_undelivered(request: Request, letter_id: UUID) -> None:
         )
 
 
-@router.post(
-    "/accounts/confirmation/code",
-    operation_id="resendConfirmationCode",
-    status_code=202,
-    response_class=Response,
-    responses=code_requested,
-)
-def resend_confirmation_code(
-    form: CodeRequest, request: Request, outbox: OutboxDependency
-) -> Response:
-    """Send a new code for the email of an unfinished registration."""
-
+def confirmation_code_letter(form: CodeRequest, request: Request) -> Letter | None:
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email)
         confirmed = is_confirmed(db, form.email)
@@ -247,78 +151,24 @@ def resend_confirmation_code(
             return confirmation_letter(id, form.email, code), True
         return account_exists_letter(id, form.email) if registered else None, False
 
-    return answer_before_sending(
-        outbox, request_letter(request, form.email, "confirm_email", compose)
-    )
+    return request_letter(request, form.email, "confirm_email", compose)
 
 
-@router.post(
-    "/password-resets",
-    operation_id="requestPasswordReset",
-    status_code=202,
-    response_class=Response,
-    responses=code_requested,
-)
-def request_password_reset(
-    form: CodeRequest, request: Request, outbox: OutboxDependency
-) -> Response:
-    """Send a code that lets the owner of the email set a new password."""
-
+def reset_code_letter(form: CodeRequest, request: Request) -> Letter | None:
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter | None, bool]:
         registered = is_registered(db, form.email)
         if is_confirmed(db, form.email) is not None or registered:
             return reset_letter(id, form.email, code), True
         return None, False
 
-    return answer_before_sending(
-        outbox, request_letter(request, form.email, "reset_password", compose)
-    )
+    return request_letter(request, form.email, "reset_password", compose)
 
 
-def answer_before_sending(outbox: Outbox, letter: Letter | None) -> Response:
-    # An unknown email gets no letter. Waiting for the mail service, or passing on its failure,
-    # would show which emails are known.
-    sending = BackgroundTask(outbox.send, letter) if letter else None
-    return Response(status_code=202, headers=NO_STORE, background=sending)
-
-
-@router.post(
-    "/accounts/confirmation",
-    operation_id="confirmEmail",
-    status_code=204,
-    response_class=Response,
-    responses=code_redeemed,
-    dependencies=[Depends(outbox)],
-)
-async def confirm_email(form: RedeemedCode, request: Request) -> Response:
-    """
-    Finish a registration. The account gets the password given here: someone else may have
-    registered the email in between with a password of their own.
-    """
-    return await set_password(form, request, "confirm_email")
-
-
-@router.post(
-    "/password-resets/confirmation",
-    operation_id="resetPassword",
-    status_code=204,
-    response_class=Response,
-    responses=code_redeemed,
-    dependencies=[Depends(outbox)],
-)
-async def reset_password(form: RedeemedCode, request: Request) -> Response:
-    """Set a new password, confirm the email and close every device session of the account."""
-    return await set_password(form, request, "reset_password")
-
-
-async def set_password(
-    form: RedeemedCode, request: Request, purpose: Purpose
-) -> Response:
+async def set_password(form: RedeemedCode, request: Request, purpose: Purpose) -> None:
     # A wrong code is refused without hashing: the answer itself tells that it is wrong, and a
     # flood of guesses costs no more than a query.
     await run_in_threadpool(redeem, form, request, purpose)
     await hashing(request).run(redeem_with_password, form, request, purpose)
-    return Response(status_code=204, headers=NO_STORE)
 
 
 def redeem_with_password(form: RedeemedCode, request: Request, purpose: Purpose):

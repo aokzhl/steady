@@ -11,7 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
 
-from sso import accounts
+from sso.accounts import __main__ as accounts_command
+from sso.accounts import service as accounts
 from sso.app import create_app
 
 PASSWORD = "first password"
@@ -66,7 +67,7 @@ def wrong(code):
 
 @pytest.fixture
 def clock():
-    with patch("sso.registration.datetime", wraps=datetime) as clock:
+    with patch("sso.registration.service.datetime", wraps=datetime) as clock:
         clock.now.return_value = datetime.now(UTC)
 
         def advance(**delta):
@@ -347,7 +348,9 @@ def test_a_sign_in_overtaken_by_a_reset_opens_no_session(client, mailbox, accoun
         assert reset(client, account, code).status_code == 204
         return valid
 
-    patched = patch("sso.accounts.verify_password", side_effect=reset_after_checking)
+    patched = patch(
+        "sso.accounts.service.verify_password", side_effect=reset_after_checking
+    )
     patched.start()
     assert sign_in(client, account).status_code == 401
 
@@ -388,7 +391,7 @@ def test_a_refused_sign_in_always_checks_two_passwords(client, account):
     registered = f"{uuid4()}@example.test"
     register(client, registered)
     with patch(
-        "sso.accounts.verify_password", side_effect=accounts.verify_password
+        "sso.accounts.service.verify_password", side_effect=accounts.verify_password
     ) as verified:
         for email in (account, registered, "nobody@example.test"):
             verified.reset_mock()
@@ -443,7 +446,7 @@ def test_failed_letters_do_not_use_up_the_hourly_limit(client, mailbox, email, c
 
 
 def test_a_mail_service_that_hangs_answers_in_time(client, mailbox, email, monkeypatch):
-    monkeypatch.setattr("sso.registration.DELIVERY_TIMEOUT", 0.2)
+    monkeypatch.setattr("sso.registration.service.DELIVERY_TIMEOUT", 0.2)
     mailbox.open.clear()
     assert register(client, email).status_code == 503
     mailbox.open.set()
@@ -487,7 +490,7 @@ def test_an_unconfirmed_registration_is_forgotten_in_a_week(
 
 
 def test_passwords_are_checked_two_at_a_time(client, account, monkeypatch):
-    monkeypatch.setattr("sso.hashing.LONGEST_WAIT", 30)
+    monkeypatch.setattr("sso.core.hashing.LONGEST_WAIT", 30)
     running, most = 0, 0
     lock = Lock()
     verify = accounts._hasher.verify
@@ -514,7 +517,7 @@ def test_passwords_are_checked_two_at_a_time(client, account, monkeypatch):
 def test_a_flood_of_sign_ins_does_not_hold_up_the_rest(
     client, mailbox, account, monkeypatch
 ):
-    monkeypatch.setattr("sso.hashing.LONGEST_WAIT", 0.3)
+    monkeypatch.setattr("sso.core.hashing.LONGEST_WAIT", 0.3)
     session = sign_in(client, account).json()
     request_reset(client, account)
     code = mailbox.code(account)
@@ -529,7 +532,7 @@ def test_a_flood_of_sign_ins_does_not_hold_up_the_rest(
     # More than the threads the other requests share.
     emails = [account, unknown] * 25
     with (
-        patch("sso.accounts.verify_password", side_effect=slow),
+        patch("sso.accounts.service.verify_password", side_effect=slow),
         ThreadPoolExecutor(len(emails)) as pool,
     ):
         flood = [pool.submit(sign_in, client, email, "wrong") for email in emails]
@@ -558,12 +561,12 @@ def test_the_command_creates_an_account_and_ends_its_registration(
     monkeypatch.setenv("SSO_DATABASE_URL", database_url)
     monkeypatch.setattr("sys.argv", ["accounts", "--password-stdin", email])
     monkeypatch.setattr("sys.stdin", StringIO("chosen by hand\n"))
-    accounts.main()
+    accounts_command.main()
     assert sign_in(client, email, "chosen by hand").status_code == 200
     assert confirm(client, email, mailbox.code(email)).status_code == 400
     monkeypatch.setattr("sys.stdin", StringIO("chosen by hand\n"))
     with pytest.raises(SystemExit):
-        accounts.main()
+        accounts_command.main()
     assert "already has an account" in capsys.readouterr().err
 
 
