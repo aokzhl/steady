@@ -50,7 +50,7 @@ async def delete_chats(
     Returns the replies that were in them, for whoever writes one now; None if there was no such chat. Only the
     number of a chat stays, so that a late message from a device that still shows it cannot bring it back.
     """
-    keys = await repository.empty_chats(db, owner, chat_id)
+    keys = await repository.clear_chats(db, owner, chat_id)
     if not keys:
         return None
     return list(await repository.delete_replies(db, keys))

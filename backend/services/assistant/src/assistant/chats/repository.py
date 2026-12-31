@@ -52,10 +52,10 @@ async def chats_of(db: AsyncConnection, owner: UUID) -> Sequence[Row]:
     ).all()
 
 
-async def empty_chats(
+async def clear_chats(
     db: AsyncConnection, owner: UUID, chat_id: UUID | None
 ) -> Sequence[int]:
-    """Leave only the number of one chat of the account, or of all; the keys of those that were not deleted yet."""
+    """Delete one chat of the account, or all, but for their numbers; the keys of those that were not deleted yet."""
     chosen = [chats.c.owner_id == owner, chats.c.deleted_at.is_(None)]
     if chat_id is not None:
         chosen.append(chats.c.id == chat_id)
@@ -305,10 +305,10 @@ async def events_besides(
     ).all()
 
 
-async def give_up_some_events(
+async def mark_events_deleted(
     db: AsyncConnection, lifetime: timedelta
 ) -> Sequence[int]:
-    """The replies that ended longer ago than that, now marked as ones without events."""
+    """Mark some replies that ended longer ago than `lifetime`; their events are for `delete_events`."""
     old = (
         select(replies.c.key)
         .where(~replies.c.events_deleted, replies.c.finished_at < func.now() - lifetime)
@@ -341,7 +341,7 @@ async def add_messages(
     )
 
 
-async def messages_of(db: AsyncConnection, chat_key: int) -> Sequence[Row]:
+async def messages_of_chat(db: AsyncConnection, chat_key: int) -> Sequence[Row]:
     """The groups in their order, each a reply with its `group_key` and `payload`."""
     return (
         await db.execute(
@@ -359,5 +359,5 @@ async def change_messages(db: AsyncConnection, group_key: int, payload: str) -> 
     )
 
 
-async def delete_messages_of(db: AsyncConnection, reply_key: int) -> None:
+async def delete_messages_of_reply(db: AsyncConnection, reply_key: int) -> None:
     await db.execute(delete(messages).where(messages.c.reply_key == reply_key))

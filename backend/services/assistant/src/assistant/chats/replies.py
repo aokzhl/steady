@@ -506,6 +506,6 @@ class Replies:
 
     async def _delete_old_events(self) -> None:
         async with self._engine.begin() as db:
-            keys = await repository.give_up_some_events(db, EVENT_LIFETIME)
+            keys = await repository.mark_events_deleted(db, EVENT_LIFETIME)
             if keys:
                 await repository.delete_events(db, keys)

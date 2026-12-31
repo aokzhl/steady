@@ -74,7 +74,7 @@ async def _store_request(
     tries_again = bool(last and _tries_again(last, asked))
     if last and tries_again:
         # The new reply takes the place of the one that broke off.
-        await repository.delete_messages_of(db, last.key)
+        await repository.delete_messages_of_reply(db, last.key)
     elif asked.message and await repository.has_message(db, chat_key, asked.message.id):
         raise DoesNotFit("message_already_answered")
     answered = await _take_results(db, chat_key, asked)

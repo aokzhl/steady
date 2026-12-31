@@ -12,9 +12,13 @@ from assistant.chats.router import refuse_over_limit
 from assistant.chats.router import router as chats_router
 from assistant.consent.dependencies import ShownText
 from assistant.core.auth import KeysOfSso
-from assistant.core.database import Database
+from assistant.core.database import Database, shared_engine
 from assistant.core.health import router as health_router
-from assistant.note_search.dependencies import ConfiguredAccess, TextIndexer
+from assistant.note_search.dependencies import (
+    ConfiguredAccess,
+    TextIndexer,
+    configured_access,
+)
 from assistant.note_search.internal_api import internal_server
 from assistant.spending.dependencies import SpendingService
 from assistant.spending.service import LimitReached
@@ -56,7 +60,7 @@ async def service_for_focus(
     access: ConfiguredAccess,
     text: ShownText,
 ) -> AsyncGenerator[None]:
-    """The internal API. The rest works before Focus comes in and as long as it may, so this stops first."""
+    """The internal API. Focus may call only while all the rest works, so it starts last and stops first."""
     async with internal_server(engine, access, text):
         yield
 
@@ -67,8 +71,14 @@ def create_app() -> FastAPI:
         version="0.1.0",
         max_body_size=MAX_BODY,
         webhooks=webhooks,
-        # No request asks for it, and it brings with it all that runs.
-        dependencies=[Depends(service_for_focus, scope="lifespan")],
+        # The order of the start, and the stop goes back through it. Wrong settings stop the start before any work
+        # begins: those not named here are read for what `background_tasks` needs. No route asks for the last two.
+        dependencies=[
+            Depends(shared_engine, scope="lifespan"),
+            Depends(configured_access, scope="lifespan"),
+            Depends(background_tasks, scope="lifespan"),
+            Depends(service_for_focus, scope="lifespan"),
+        ],
     )
 
     app.include_router(access_router)

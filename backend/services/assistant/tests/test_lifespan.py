@@ -7,6 +7,7 @@ from socket import create_connection
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from focus_side import FocusSide, internal_access
 from script import Gate, Script
@@ -30,7 +31,9 @@ from assistant.spending.service import Spending
 
 UNREACHABLE = "postgresql+psycopg://assistant:test@127.0.0.1:1/assistant"
 TENDED = ["replies", "spending", "index", "keys"]
-OPENED = ["replies", "spending", "chat model", "vectors", "database"]
+CLOSED = ["replies", "spending", "chat model", "embedder", "database"]
+WHOLE_STOP = ["internal API", *(f"tending {name}" for name in TENDED), *CLOSED]
+"""In its order."""
 
 
 @pytest.fixture
@@ -80,9 +83,11 @@ def life(monkeypatch, key_endpoint):
 
     @asynccontextmanager
     async def internal_server(*arguments):
-        async with serving(*arguments):
-            yield
-        stopped.append("internal API")
+        try:
+            async with serving(*arguments):
+                yield
+        finally:
+            stopped.append("internal API")
 
     def open_database(url):
         engine = opening(url)
@@ -98,7 +103,7 @@ def life(monkeypatch, key_endpoint):
         tended(owner, name)
     closing(Replies, "shut_down", "replies")
     closing(Spending, "shut_down", "spending")
-    closing(ScriptedEmbedder, "close", "vectors")
+    closing(ScriptedEmbedder, "close", "embedder")
     billing = Mock()
     billing.close = AsyncMock(side_effect=lambda: stopped.append("chat model"))
     paid = ChatModel(Script([]).model, billing)
@@ -129,7 +134,7 @@ def test_what_needs_no_request_runs_from_the_start_and_stops_in_its_order(life):
         assert sorted(started) == sorted(TENDED)
         until(lambda: is_listening(access))
         assert stopped == []
-    assert stopped == ["internal API", *(f"tending {name}" for name in TENDED), *OPENED]
+    assert stopped == WHOLE_STOP
     assert not is_listening(access)
 
 
@@ -142,24 +147,39 @@ def is_listening(access: InternalAccess) -> bool:
 
 
 @pytest.mark.parametrize(
-    ("failing", "closed"),
+    ("setting", "closed"),
     [
-        (configured_limits, OPENED[2:]),
-        (auth.configured_keys, OPENED),
-        (configured_access, [*(f"tending {name}" for name in TENDED), *OPENED]),
+        (configured_access, ["database"]),
+        (configured_limits, ["chat model", "embedder", "database"]),
+        (auth.configured_keys, CLOSED),
     ],
-    ids=["limits", "keys", "internal API"],
+    ids=["internal API", "limits", "keys"],
 )
-def test_a_start_that_fails_halfway_leaves_nothing_behind(life, failing, closed):
-    def wrong_settings():
+def test_wrong_settings_stop_the_start_before_any_work_begins(life, setting, closed):
+    def wrong():
         raise ValueError("wrong settings")
 
-    _, stopped = life
     app = app_with(UNREACHABLE)
-    app.dependency_overrides[failing] = wrong_settings
+    app.dependency_overrides[setting] = wrong
     with pytest.raises(ValueError, match="wrong settings"), TestClient(app):
         pass
-    assert stopped == closed
+    assert life == ([], closed)
+
+
+def test_a_start_that_fails_at_its_last_step_leaves_nothing_behind(life):
+    started, stopped = life
+    access = internal_access()
+
+    def fails():
+        until(lambda: len(started) == len(TENDED) and is_listening(access))
+        raise RuntimeError("the last step of the start")
+
+    app = app_with(UNREACHABLE, internal=access)
+    app.get("/last", dependencies=[Depends(fails, scope="lifespan")])(lambda: None)
+    with pytest.raises(RuntimeError, match="the last step"), TestClient(app):
+        pass
+    assert stopped == WHOLE_STOP
+    assert not is_listening(access)
 
 
 @pytest.mark.parametrize(
@@ -176,9 +196,7 @@ def test_a_start_that_fails_halfway_leaves_nothing_behind(life, failing, closed)
     ],
     ids=str,
 )
-def test_the_service_does_not_start_with_wrong_settings(
-    key_endpoint, monkeypatch, changed, error, told
-):
+def test_what_wrong_settings_are_told(key_endpoint, monkeypatch, changed, error, told):
     monkeypatch.setenv("ASSISTANT_DATABASE_URL", UNREACHABLE)
     for name, value in changed.items():
         if value is None:

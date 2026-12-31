@@ -65,7 +65,7 @@ async def hold_index(db: AsyncConnection, index: int) -> bool:
 
 
 async def lock_text(db: AsyncConnection, index: int, task_id: UUID) -> Row:
-    """The text of the task as it is kept, with `change` 0 if there was none."""
+    """The text of the task as it is kept. One that is new gets its row here, with `change` 0."""
     await db.execute(
         insert_new(indexed_texts)
         .values(index_id=index, task_id=task_id, change=0)

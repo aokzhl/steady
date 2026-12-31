@@ -19,18 +19,20 @@ def shared_vectors(embedder: ConfiguredEmbedder, spending: SpendingService) -> V
 SharedVectors = Annotated[Vectors, Depends(shared_vectors, scope="lifespan")]
 
 
-def note_search(engine: Database, vectors: SharedVectors) -> NoteSearch:
+def shared_search(engine: Database, vectors: SharedVectors) -> NoteSearch:
     return NoteSearch(engine, vectors)
 
 
-SearchService = Annotated[NoteSearch, Depends(note_search, scope="lifespan")]
+SearchService = Annotated[NoteSearch, Depends(shared_search, scope="lifespan")]
 
 
-def text_indexer(engine: Database, vectors: SharedVectors, text: ShownText) -> Indexer:
+def shared_indexer(
+    engine: Database, vectors: SharedVectors, text: ShownText
+) -> Indexer:
     return Indexer(engine, vectors, text)
 
 
-TextIndexer = Annotated[Indexer, Depends(text_indexer, scope="lifespan")]
+TextIndexer = Annotated[Indexer, Depends(shared_indexer, scope="lifespan")]
 
 
 def configured_access() -> InternalAccess | None:

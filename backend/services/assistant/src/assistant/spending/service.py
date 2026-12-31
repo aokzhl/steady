@@ -106,7 +106,7 @@ class Spending:
         return await repository.add_request(db, owner, reply_key, model, most)
 
     async def _reached(
-        self, db: AsyncConnection, limit: Limit, period: Literal["day", "month"]
+        self, db: AsyncConnection, limit: Limit, period: repository.Period
     ) -> LimitReached:
         again = await repository.next_beginning(db, period, self._limits.time_zone)
         return LimitReached(limit, again)

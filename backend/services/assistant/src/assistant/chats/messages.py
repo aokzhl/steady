@@ -35,7 +35,7 @@ def _payload(added: Sequence[ModelMessage]) -> str:
 
 async def stored_messages(db: AsyncConnection, chat_key: int) -> StoredMessages:
     """The messages of the chat in their order, each group with the reply that added it."""
-    rows = await repository.messages_of(db, chat_key)
+    rows = await repository.messages_of_chat(db, chat_key)
     return [(row, ModelMessagesTypeAdapter.validate_json(row.payload)) for row in rows]
 
 
