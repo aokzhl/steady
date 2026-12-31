@@ -5,12 +5,16 @@ import getpass
 import sys
 import uuid
 
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from sso.accounts.email_codes import forget_codes, lock_email
-from sso.accounts.service import hash_password, normalized_email
-from sso.accounts.tables import Account, Registration
+from sso.accounts.email_codes import lock_email
+from sso.accounts.service import (
+    end_registration,
+    find_account_id,
+    hash_password,
+    normalized_email,
+)
+from sso.accounts.tables import Account
 from sso.core.database import open_database
 from sso.core.settings import database_url
 
@@ -19,7 +23,7 @@ def existing_account(email: str) -> uuid.UUID | None:
     engine = open_database(database_url())
     try:
         with Session(engine) as db:
-            return db.scalar(select(Account.id).where(Account.email == email))
+            return find_account_id(db, email)
     finally:
         engine.dispose()
 
@@ -62,10 +66,9 @@ def main() -> None:
         with Session(engine) as db, db.begin():
             # The owner may be confirming the same email right now.
             lock_email(db, email)
-            if db.scalar(select(Account.id).where(Account.email == email)):
+            if find_account_id(db, email):
                 parser.exit(1, "The email already has an account\n")
-            db.execute(delete(Registration).where(Registration.email == email))
-            forget_codes(db, email)
+            end_registration(db, email)
             db.add(
                 Account(
                     id=account_id,

@@ -1,15 +1,20 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 from fastapi import HTTPException, Request
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
-from sso.accounts.service import EmailNotConfirmed, authenticate
-from sso.accounts.tables import Account
+from sso.accounts.service import (
+    Account,
+    EmailNotConfirmed,
+    account_by_id,
+    authenticate,
+    lock_same_password,
+)
 from sso.core.signing import SigningKey, signer
 from sso.sessions.schemas import ACCESS_LIFETIME, SignIn, Tokens
 from sso.sessions.tables import DeviceSession, SpentRefreshToken
@@ -60,12 +65,7 @@ def start_session(form: SignIn, request: Request) -> Tokens:
     tokens = issue_tokens(key, request.app.state.issuer, account, now)
     with Session(engine) as db, db.begin():
         # A password reset may have closed the sessions since the password was checked.
-        current = db.scalar(
-            select(Account.password_hash)
-            .where(Account.id == account.id)
-            .with_for_update(read=True)
-        )
-        if current != account.password_hash:
+        if not lock_same_password(db, account):
             raise denied
         db.add(
             DeviceSession(
@@ -106,7 +106,7 @@ def rotate_session(value: str, request: Request) -> Tokens:
         elif current.expires_at <= now:
             db.delete(current)
         else:
-            account = db.get_one(Account, current.account_id)
+            account = account_by_id(db, current.account_id)
             issued = issue_tokens(key, request.app.state.issuer, account, now)
             db.add(SpentRefreshToken(digest=presented, session_id=current.id))
             current.refresh_digest = digest(issued.refresh_token)
@@ -132,3 +132,12 @@ def end_session(value: str, request: Request) -> None:
                     SpentRefreshToken.digest == presented
                 )
                 connection.execute(revoke.where(DeviceSession.id.in_(spent)))
+
+
+def close_sessions(db: Session, account_id: UUID) -> None:
+    """
+    Closes every session of an account whose password the caller has changed under its lock, in the
+    same transaction. A sign-in with the old password cannot add a session behind this: it checks
+    the password again under the lock of the account.
+    """
+    db.execute(delete(DeviceSession).where(DeviceSession.account_id == account_id))

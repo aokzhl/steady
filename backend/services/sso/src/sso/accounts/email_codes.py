@@ -6,9 +6,9 @@ import math
 import secrets
 from datetime import datetime, timedelta
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Connection, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from sso.accounts.tables import EmailCode
@@ -41,8 +41,8 @@ def lock_email(db: Session, email: str) -> None:
 
 def request_code(db: Session, email: str, purpose: Purpose, now: datetime) -> EmailCode:
     """
-    A request within the limits of the email, without a code yet. Once added, it counts and
-    retires the previous code. The caller holds the lock of the email.
+    A request within the limits of the email, without a code yet. Once `store_code` adds it, it
+    counts and retires the previous code. The caller holds the lock of the email.
     """
     requests = db.execute(
         select(EmailCode.sent_at, EmailCode.undelivered)
@@ -98,6 +98,24 @@ def code_digest(key: bytes, request: EmailCode, code: str) -> str:
 
 def new_code() -> str:
     return f"{secrets.randbelow(1_000_000):06}"
+
+
+def store_code(
+    db: Session, key: bytes, request: EmailCode, code: str, *, sent: bool
+) -> None:
+    """Adds the request. A code that no letter carries is not kept, though it costs the same."""
+    digest = code_digest(key, request, code)
+    request.digest = digest if sent else None
+    db.add(request)
+
+
+def void_undelivered_code(connection: Connection, id: UUID) -> None:
+    """The next code need not wait, and the one nobody was told about cannot be guessed."""
+    connection.execute(
+        update(EmailCode)
+        .where(EmailCode.id == id)
+        .values(undelivered=True, digest=None)
+    )
 
 
 def redeem_code(

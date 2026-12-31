@@ -3,11 +3,10 @@
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import HTTPException, Request
-from sqlalchemy import Engine, delete, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -15,20 +14,23 @@ from sso.accounts.email_codes import (
     Purpose,
     TooManyAttempts,
     TooManyCodes,
-    code_digest,
-    forget_codes,
     forget_old_codes,
     lock_email,
     new_code,
     redeem_code,
     request_code,
+    store_code,
+    void_undelivered_code,
 )
 from sso.accounts.service import (
-    REGISTRATION_LIFETIME,
+    end_registration,
+    forget_old_registrations,
     hash_password,
+    is_confirmed,
+    own_account,
+    store_registration,
     waiting_registration,
 )
-from sso.accounts.tables import Account, EmailCode, Registration
 from sso.core.hashing import hashing
 from sso.core.http import NO_STORE
 from sso.mail.outbox import Outbox
@@ -39,31 +41,14 @@ from sso.registration.letters import (
     reset_letter,
 )
 from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
-from sso.sessions.tables import DeviceSession
+from sso.sessions.service import close_sessions
 
 # The apps wait a little longer than this for the answer.
 DELIVERY_TIMEOUT = 8
 
 
-def is_confirmed(db: Session, email: str) -> bool | None:
-    return db.scalar(select(Account.confirmed).where(Account.email == email))
-
-
 def is_registered(db: Session, email: str) -> bool:
     return waiting_registration(db, email, datetime.now(UTC)) is not None
-
-
-def forget_old_registrations(db: Session, now: datetime) -> None:
-    outdated = (
-        select(Registration.email)
-        .where(Registration.requested_at <= now - REGISTRATION_LIFETIME)
-        .limit(100)
-        .with_for_update(skip_locked=True)
-    )
-    db.execute(
-        delete(Registration).where(Registration.email.in_(outdated)),
-        execution_options={"synchronize_session": False},
-    )
 
 
 def request_letter(
@@ -84,10 +69,10 @@ def request_letter(
             now = datetime.now(UTC)
             code_request = request_code(db, email, purpose, now)
             code = new_code()
-            digest = code_digest(request.app.state.code_key, code_request, code)
             letter, carries_code = compose(db, code_request.id, code)
-            code_request.digest = digest if carries_code else None
-            db.add(code_request)
+            store_code(
+                db, request.app.state.code_key, code_request, code, sent=carries_code
+            )
             # Last, as nothing after it waits for a row another request may hold.
             forget_old_codes(db, now)
             forget_old_registrations(db, now)
@@ -117,12 +102,7 @@ def registration_letter(form: NewAccount, request: Request) -> Letter:
     password_hash = hash_password(form.password.get_secret_value())
 
     def compose(db: Session, id: UUID, code: str) -> tuple[Letter, bool]:
-        stored = {"password_hash": password_hash, "requested_at": datetime.now(UTC)}
-        db.execute(
-            insert(Registration)
-            .values(email=form.email, **stored)
-            .on_conflict_do_update(index_elements=[Registration.email], set_=stored)
-        )
+        store_registration(db, form.email, password_hash, datetime.now(UTC))
         if is_confirmed(db, form.email):
             return account_exists_letter(id, form.email), False
         return confirmation_letter(id, form.email, code), True
@@ -133,14 +113,9 @@ def registration_letter(form: NewAccount, request: Request) -> Letter:
 
 
 def mark_undelivered(request: Request, letter_id: UUID) -> None:
-    """The next code need not wait, and the one nobody was told about cannot be guessed."""
     engine: Engine = request.app.state.database
     with engine.begin() as connection:
-        connection.execute(
-            update(EmailCode)
-            .where(EmailCode.id == letter_id)
-            .values(undelivered=True, digest=None)
-        )
+        void_undelivered_code(connection, letter_id)
 
 
 def confirmation_code_letter(form: CodeRequest, request: Request) -> Letter | None:
@@ -198,26 +173,10 @@ def redeem(
         except TooManyAttempts:
             raise HTTPException(429, "Too many attempts", headers=NO_STORE) from None
         if redeemed and password_hash:
-            own_account(db, form.email, password_hash)
+            existing_account = own_account(db, form.email, password_hash)
+            if existing_account:
+                close_sessions(db, existing_account)
+            end_registration(db, form.email)
     # Commit the failed attempt before signaling the refusal to the caller.
     if not redeemed:
         raise HTTPException(400, "Wrong or expired code", headers=NO_STORE)
-
-
-def own_account(db: Session, email: str, password_hash: str) -> None:
-    """The account of the person who has just proved that the email is theirs."""
-    account = db.scalar(select(Account).where(Account.email == email).with_for_update())
-    if account is None:
-        db.add(
-            Account(
-                id=uuid4(), email=email, password_hash=password_hash, confirmed=True
-            )
-        )
-    else:
-        account.password_hash = password_hash
-        account.confirmed = True
-        # A sign-in with the old password cannot add a session behind this: it checks the
-        # password again under the lock of the account.
-        db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.id))
-    db.execute(delete(Registration).where(Registration.email == email))
-    forget_codes(db, email)
