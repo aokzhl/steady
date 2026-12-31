@@ -17,13 +17,13 @@ from pydantic_ai.toolsets import FunctionToolset
 from sqlalchemy import Float, Integer, Row, case, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant import functions
-from assistant.embedder import EmbeddingFailed
-from assistant.functions import FoundNote, NotesFound, SearchNotes
-from assistant.spending import LimitReached
-from assistant.tables import Vector, indexed_texts, text_indexes, text_parts
-from assistant.text_index import folded
-from assistant.vectors import Vectors
+from assistant.llm.embedder import EmbeddingFailed
+from assistant.note_search.tables import Vector, indexed_texts, text_indexes, text_parts
+from assistant.note_search.text_index import folded
+from assistant.note_search.vectors import Vectors
+from assistant.spending.service import LimitReached
+from assistant.tools import notes
+from assistant.tools.notes import FoundNote, NotesFound, SearchNotes
 
 log = logging.getLogger(__name__)
 
@@ -183,5 +183,5 @@ async def search_notes(
 
 
 def note_functions() -> FunctionToolset[Answering]:
-    described = getdoc(functions.search_notes)
+    described = getdoc(notes.search_notes)
     return FunctionToolset([Tool(search_notes, description=described)])

@@ -28,10 +28,10 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.chat_model import Billing, ChatModel
-from assistant.history import length_of
-from assistant.settings import Limits
-from assistant.tables import message_days, model_requests
+from assistant.llm.chat_model import Billing, ChatModel
+from assistant.llm.length import length_of
+from assistant.spending.limits import Limits
+from assistant.spending.tables import message_days, model_requests
 
 log = logging.getLogger(__name__)
 

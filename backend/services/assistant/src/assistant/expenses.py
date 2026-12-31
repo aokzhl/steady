@@ -4,10 +4,10 @@ import os
 
 from sqlalchemy import create_engine, func, select
 
-from assistant.database import database_url
-from assistant.settings import limits_from
-from assistant.spending import taken
-from assistant.tables import model_requests
+from assistant.core.settings import database_url
+from assistant.spending.limits import limits_from
+from assistant.spending.service import taken
+from assistant.spending.tables import model_requests
 
 
 def main() -> None:

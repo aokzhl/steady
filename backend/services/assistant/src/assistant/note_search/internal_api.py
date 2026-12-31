@@ -5,8 +5,9 @@ service leads to another one. The secret is for the case that it is published by
 """
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager, nullcontext
+from dataclasses import dataclass
 from secrets import compare_digest
 from typing import Annotated
 from uuid import UUID
@@ -16,14 +17,41 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant.auth import BearerCredentials
-from assistant.consent import ConsentText
-from assistant.endpoints import NO_STORE, Database, ShownText
-from assistant.settings import InternalAccess
-from assistant.text_index import NotIndexed, TaskText, refresh_indexes, store_texts
+from assistant.consent.dependencies import ShownText
+from assistant.consent.service import ConsentText
+from assistant.core.auth import BearerCredentials
+from assistant.core.database import Database
+from assistant.core.http import NO_STORE
+from assistant.note_search.text_index import (
+    NotIndexed,
+    TaskText,
+    refresh_indexes,
+    store_texts,
+)
 
 # Focus sends up to a million characters of texts, and one note of fifty thousand always fits.
 MAX_BODY = 8 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class InternalAccess:
+    """Where Focus hands over the texts of the tasks, and the secret both of them know."""
+
+    host: str
+    port: int
+    secret: SecretStr
+
+
+def internal_access_from(environ: Mapping[str, str]) -> InternalAccess | None:
+    """None without `ASSISTANT_INTERNAL_SECRET`: then nobody can hand anything over."""
+    secret = environ.get("ASSISTANT_INTERNAL_SECRET")
+    if not secret:
+        return None
+    address = environ.get("ASSISTANT_INTERNAL_ADDRESS") or "0.0.0.0:8001"
+    host, _, port = address.rpartition(":")
+    if not host or not port.isdecimal():
+        raise ValueError("ASSISTANT_INTERNAL_ADDRESS must be such as 0.0.0.0:8001")
+    return InternalAccess(host, int(port), SecretStr(secret))
 
 
 class TextIndex(BaseModel):

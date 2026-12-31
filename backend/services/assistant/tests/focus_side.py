@@ -8,7 +8,7 @@ from uuid import uuid4
 import httpx2
 from pydantic import SecretStr
 
-from assistant.settings import InternalAccess
+from assistant.note_search.internal_api import InternalAccess
 
 SECRET = "the secret of both"
 

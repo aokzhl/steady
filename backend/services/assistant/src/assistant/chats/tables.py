@@ -1,25 +1,19 @@
-"""Who may use the Assistant, the chats with their replies and events, the messages the model is shown and what
-they cost.
+"""The chats with their replies and events, and the messages the model is shown.
 
 A client names a chat and a reply itself, so their numbers are unique only within the account and
 the chat. Nobody learns from a refusal that somebody else has used the same number.
 """
 
 from sqlalchemy import (
-    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
     Column,
-    Date,
     DateTime,
     ForeignKey,
-    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
-    MetaData,
-    Numeric,
     Table,
     Text,
     UniqueConstraint,
@@ -28,23 +22,8 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.types import UserDefinedType
 
-metadata = MetaData()
-
-
-class Vector(UserDefinedType):
-    """The type of pgvector, only written and compared here: `[1,2,3]` as text."""
-
-    cache_ok = True
-
-    def get_col_spec(self, **_: object) -> str:
-        return "vector"
-
-    def bind_processor(self, dialect: object):
-        return lambda value: value and f"[{','.join(map(str, value))}]"
-
+from assistant.core.database import metadata
 
 chats = Table(
     "chats",
@@ -152,123 +131,4 @@ messages = Table(
     Column("payload", Text, nullable=False),
     Index("ix_messages_chat_key_key", "chat_key", "key"),
     Index("ix_messages_reply_key", "reply_key"),
-)
-
-# The accounts of sso that may use the Assistant. `assistant.beta` changes the list.
-beta_accounts = Table(
-    "beta_accounts",
-    metadata,
-    Column("owner_id", Uuid, primary_key=True),
-    Column(
-        "added_at",
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    ),
-)
-
-# The consent of an account that has not taken it back: to which version of the text, and whom it named.
-consents = Table(
-    "consents",
-    metadata,
-    Column("owner_id", Uuid, primary_key=True),
-    Column("version", Text, nullable=False),
-    Column("recipients", ARRAY(Text), nullable=False),
-    Column("given_at", DateTime(timezone=True), nullable=False),
-)
-
-# How many messages an account has sent on a day. Apart from the chats: deleting one gives no messages back.
-message_days = Table(
-    "message_days",
-    metadata,
-    Column("owner_id", Uuid, primary_key=True),
-    Column("day", Date, primary_key=True),
-    Column("messages", Integer, nullable=False, server_default="0"),
-)
-
-# Every request to a model that costs money, in dollars. It outlives the reply it was sent for.
-model_requests = Table(
-    "model_requests",
-    metadata,
-    Column("key", BigInteger, Identity(always=True), primary_key=True),
-    Column("owner_id", Uuid, nullable=False),
-    Column("reply_key", BigInteger, ForeignKey("replies.key", ondelete="SET NULL")),
-    Column("model", Text, nullable=False),
-    Column(
-        "created_at",
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    ),
-    # The most it could cost. It counts until the provider has told the cost.
-    Column("reserved", Numeric, nullable=False),
-    Column("cost", Numeric),
-    # The number of the request at the provider.
-    Column("generation", Text),
-    Index("ix_model_requests_created_at", "created_at"),
-    Index("ix_model_requests_reply_key", "reply_key"),
-)
-
-# The search index of an account that has consented. Deleting it deletes all it holds; the next one has another
-# id, so what Focus still sends to this one gets nowhere.
-text_indexes = Table(
-    "text_indexes",
-    metadata,
-    Column("id", BigInteger, Identity(always=True), primary_key=True),
-    Column("owner_id", Uuid, nullable=False, unique=True),
-    Column(
-        "created_at",
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    ),
-)
-
-indexed_texts = Table(
-    "indexed_texts",
-    metadata,
-    Column(
-        "index_id",
-        BigInteger,
-        ForeignKey("text_indexes.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    Column("task_id", Uuid, primary_key=True),
-    # Grows with every text Focus sends of the task: an earlier one that comes later is dropped.
-    Column("change", BigInteger, nullable=False),
-    # None is a deleted task, of which only this row is left, for its earlier texts.
-    Column("title", Text),
-)
-
-# What is searched: the title with a part of the note. A part without the vector of the present model waits for it.
-text_parts = Table(
-    "text_parts",
-    metadata,
-    Column("key", BigInteger, Identity(always=True), primary_key=True),
-    Column("index_id", BigInteger, nullable=False),
-    Column("task_id", Uuid, nullable=False),
-    # The part of the note; empty for a task without one.
-    Column("text", Text, nullable=False),
-    Column("words", TSVECTOR, nullable=False),
-    # Of any length: the setting names the model. The search goes over the parts of one account, so it needs no
-    # index of vectors, which would find less than all.
-    Column("vector", Vector),
-    Column("vector_model", Text),
-    Column(
-        "retry_at",
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    ),
-    ForeignKeyConstraint(
-        ["index_id", "task_id"],
-        ["indexed_texts.index_id", "indexed_texts.task_id"],
-        ondelete="CASCADE",
-    ),
-    Index("ix_text_parts_index_id_task_id", "index_id", "task_id"),
-    Index(
-        "ix_text_parts_without_vector",
-        "key",
-        postgresql_where=text("vector_model IS NULL"),
-    ),
 )

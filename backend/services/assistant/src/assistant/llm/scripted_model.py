@@ -16,7 +16,7 @@ from uuid import uuid4
 from pydantic_ai import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from assistant.functions import SEARCH_NOTES
+from assistant.tools.notes import SEARCH_NOTES
 
 WORD_PAUSE = 0.05
 TASKS_PHRASE = "Завтра врач в 10, к среде собрать документы: паспорт и справка, по понедельникам зал"

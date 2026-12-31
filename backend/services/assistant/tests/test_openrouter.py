@@ -17,8 +17,9 @@ from service import (
 )
 from test_functions import CONTEXT
 
-from assistant import expenses, replies
+from assistant import expenses
 from assistant.app import create_app
+from assistant.chats import replies
 
 FIND_TASKS = ToolDefinition(
     name="find_tasks", parameters_json_schema={"type": "object"}

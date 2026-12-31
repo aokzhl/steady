@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import Row, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.tables import chats, replies
+from assistant.chats.tables import chats, replies
 
 LONGEST_TITLE = 200
 

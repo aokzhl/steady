@@ -8,8 +8,9 @@ from unittest.mock import patch
 from script import Gate, Script
 from tokens import KeyEndpoint
 
-from assistant import auth, replies
 from assistant.app import create_app
+from assistant.chats import replies
+from assistant.core import auth
 
 
 def create():

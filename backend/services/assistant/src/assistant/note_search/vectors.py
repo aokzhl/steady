@@ -12,11 +12,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant.consent import ConsentText
-from assistant.embedder import Embedder, EmbeddingFailed, Kind
-from assistant.spending import LimitReached, Spending
-from assistant.tables import indexed_texts, text_indexes, text_parts
-from assistant.text_index import refresh_indexes
+from assistant.consent.service import ConsentText
+from assistant.llm.embedder import Embedder, EmbeddingFailed, Kind
+from assistant.note_search.tables import indexed_texts, text_indexes, text_parts
+from assistant.note_search.text_index import refresh_indexes
+from assistant.spending.service import LimitReached, Spending
 
 log = logging.getLogger(__name__)
 

@@ -9,9 +9,9 @@ from collections.abc import Sequence
 from pydantic_ai import Agent, DeferredToolRequests, ExternalToolset, ToolDefinition
 from pydantic_ai.models import Model
 
-from assistant.functions import CLIENT_FUNCTIONS
-from assistant.instructions import ROLE
-from assistant.note_search import Answering, note_functions
+from assistant.agent.instructions import ROLE
+from assistant.note_search.search import Answering, note_functions
+from assistant.tools.registry import CLIENT_FUNCTIONS
 
 ReplyAgent = Agent[Answering, str | DeferredToolRequests]
 

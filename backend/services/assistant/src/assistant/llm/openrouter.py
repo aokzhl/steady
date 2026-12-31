@@ -12,8 +12,8 @@ from pydantic_ai.models import StreamedResponse, create_async_httpx2_client
 from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettings
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
-from assistant.chat_model import ChatModel, Found
-from assistant.embedder import Embedded, EmbeddingFailed, Kind
+from assistant.llm.chat_model import ChatModel, Found
+from assistant.llm.embedder import Embedded, EmbeddingFailed, Kind
 
 API = "https://openrouter.ai/api/v1"
 LONGEST_ANSWER = 8_000

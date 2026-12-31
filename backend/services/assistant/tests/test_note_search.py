@@ -15,9 +15,11 @@ from service import Account, message, results, until
 from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
 
-from assistant import beta, expenses, vectors
-from assistant.settings import Limits, providers_from
-from assistant.tables import text_indexes
+from assistant import beta, expenses
+from assistant.consent.providers import providers_from
+from assistant.note_search import vectors
+from assistant.note_search.tables import text_indexes
+from assistant.spending.limits import Limits
 
 QUESTION = "страховка"
 

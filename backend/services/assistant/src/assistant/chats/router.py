@@ -1,102 +1,44 @@
 """The chats of an account: a message or the results of functions come in, a numbered stream goes out."""
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, Field, JsonValue
-from sqlalchemy import Row, select
+from sqlalchemy import select
 
-from assistant.auth import ErrorDetail, Owner, verified_owner
-from assistant.consent import AccessDenied, Denial, require_access
-from assistant.endpoints import (
-    NO_STORE,
-    UNAUTHORIZED,
-    Database,
+from assistant.chats.dependencies import (
+    AcceptedReply,
+    ReadableReply,
     ReplyService,
-    ShownText,
-    SpendingService,
-    refusal,
+    RequestedReply,
+    not_found,
 )
-from assistant.history import shown_messages, stored_messages
-from assistant.past_chats import chats_of, delete_chats
-from assistant.replies import Status, Turn
-from assistant.spending import Limit, LimitReached
-from assistant.tables import chats, replies
-from assistant.turns import Conflict, DoesNotFit, ReplyRequest, accept
+from assistant.chats.messages import shown_messages, stored_messages
+from assistant.chats.past_chats import chats_of, delete_chats
+from assistant.chats.schemas import (
+    Chat,
+    ConflictDetail,
+    DenialDetail,
+    LastReply,
+    LimitDetail,
+    PastChat,
+    PastChats,
+)
+from assistant.chats.tables import chats, replies
+from assistant.core.auth import Owner, verified_owner
+from assistant.core.database import Database
+from assistant.core.http import NO_STORE, UNAUTHORIZED, ErrorDetail, refusal
+from assistant.spending.service import LimitReached
 
 router = APIRouter(
     prefix="/chats",
     dependencies=[Depends(verified_owner)],
     responses=UNAUTHORIZED,
 )
-
-
-class ConflictDetail(BaseModel):
-    detail: Conflict
-
-
-class DenialDetail(BaseModel):
-    detail: Denial
-
-
-class LimitDetail(BaseModel):
-    detail: Limit
-    answers_again_at: Annotated[
-        datetime, Field(description="When a message will be answered again")
-    ]
-
-
-async def refuse_over_limit(_: Request, error: Exception) -> JSONResponse:
-    assert isinstance(error, LimitReached)
-    detail = LimitDetail(
-        detail=error.limit, answers_again_at=error.answers_again_at.astimezone(UTC)
-    )
-    return JSONResponse(detail.model_dump(mode="json"), 429, headers=NO_STORE)
-
-
-class LastReply(BaseModel):
-    id: UUID
-    status: Status
-
-
-class Chat(BaseModel):
-    id: UUID
-    messages: Annotated[
-        list[dict[str, JsonValue]],
-        Field(
-            description="UIMessage[] of the AI SDK 7. A call that waits for its result is `input-available`."
-        ),
-    ]
-    last_reply: Annotated[
-        LastReply,
-        Field(description="The text of a running reply comes only with its events"),
-    ]
-
-
-class PastChat(BaseModel):
-    id: UUID
-    title: Annotated[str, Field(description="The beginning of its first message")]
-    last_message_at: Annotated[
-        datetime, Field(description="When the person last wrote in it")
-    ]
-
-
-class PastChats(BaseModel):
-    chats: Annotated[list[PastChat], Field(description="The last used first")]
-
-
-def not_found() -> HTTPException:
-    """The same for a number nobody has used and for one of another account."""
-    return HTTPException(404, "Not found", headers=NO_STORE)
-
-
-def events_deleted() -> HTTPException:
-    return HTTPException(410, "Events deleted", headers=NO_STORE)
 
 
 NOT_FOUND = refusal(404, ErrorDetail, "The account has none")
@@ -107,67 +49,12 @@ GONE = refusal(
 )
 
 
-async def requested_reply(
-    chat_id: UUID, reply_id: UUID, owner: Owner, engine: Database
-) -> Row:
-    async with engine.connect() as db:
-        reply = (
-            await db.execute(
-                select(replies)
-                .join(chats)
-                .where(
-                    chats.c.owner_id == owner,
-                    chats.c.id == chat_id,
-                    replies.c.id == reply_id,
-                )
-            )
-        ).one_or_none()
-    if reply is None:
-        raise not_found()
-    return reply
-
-
-RequestedReply = Annotated[Row, Depends(requested_reply)]
-
-
-# The refusals below are dependencies: once an endpoint streams, its status is already sent.
-
-
-async def accepted_reply(
-    chat_id: UUID,
-    asked: ReplyRequest,
-    owner: Owner,
-    engine: Database,
-    service: ReplyService,
-    spending: SpendingService,
-    text: ShownText,
-) -> int:
-    try:
-        async with engine.begin() as db:
-            await require_access(db, owner, text)
-            accepted = await accept(db, spending, owner, chat_id, asked)
-    except AccessDenied as error:
-        raise HTTPException(403, error.denial, headers=NO_STORE) from error
-    except DoesNotFit as error:
-        raise HTTPException(409, error.conflict, headers=NO_STORE) from error
-    if isinstance(accepted, Turn):
-        service.start(accepted)
-        return accepted.reply_key
-    if accepted.events_deleted:
-        raise events_deleted()
-    return accepted.key
-
-
-AcceptedReply = Annotated[int, Depends(accepted_reply)]
-
-
-def readable_reply(reply: RequestedReply) -> int:
-    if reply.events_deleted:
-        raise events_deleted()
-    return reply.key
-
-
-ReadableReply = Annotated[int, Depends(readable_reply)]
+async def refuse_over_limit(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, LimitReached)
+    detail = LimitDetail(
+        detail=error.limit, answers_again_at=error.answers_again_at.astimezone(UTC)
+    )
+    return JSONResponse(detail.model_dump(mode="json"), 429, headers=NO_STORE)
 
 
 def stream_headers(response: Response) -> None:

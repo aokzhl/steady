@@ -10,8 +10,8 @@ from uuid import UUID
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from assistant.database import database_url
-from assistant.tables import beta_accounts
+from assistant.consent.tables import beta_accounts
+from assistant.core.settings import database_url
 
 
 def main() -> None:

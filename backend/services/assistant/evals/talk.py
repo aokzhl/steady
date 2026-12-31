@@ -25,24 +25,25 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage, UsageLimits
 
-from assistant.agent import ReplyAgent, assistant_agent
-from assistant.chat_model import ChatModel
-from assistant.context import (
+from assistant.agent.agent import ReplyAgent, assistant_agent
+from assistant.agent.context import (
     Seen,
     WithClientData,
     changing,
     data_for,
     instructions_for,
 )
-from assistant.history import length_of, pending_calls
-from assistant.note_search import Answering
-from assistant.replies import (
+from assistant.agent.history import pending_calls
+from assistant.chats.replies import (
     ANSWER_TIMEOUT,
     FIRST_WORD_TIMEOUT,
     MOST_CALLS,
     MOST_REQUESTS,
 )
-from assistant.spending import UNSEEN
+from assistant.llm.chat_model import ChatModel
+from assistant.llm.length import length_of
+from assistant.note_search.search import Answering
+from assistant.spending.service import UNSEEN
 from evals.account import ACCOUNT, Account, Client, Refused
 
 READING = {"find_tasks", "get_task", "get_report", "search_notes"}

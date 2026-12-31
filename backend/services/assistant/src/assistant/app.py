@@ -2,57 +2,41 @@ import os
 from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager, suppress
-from typing import Literal
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from fastapi import FastAPI
 from pydantic_ai import ToolDefinition
 from pydantic_ai.models import Model
-from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.exc import TimeoutError as PoolTimeout
-from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant.access import router as access_router
-from assistant.agent import assistant_agent
-from assistant.auth import SigningKeys
-from assistant.chat_model import ChatModel
-from assistant.chats import refuse_over_limit
-from assistant.chats import router as chats_router
-from assistant.consent import ConsentText
-from assistant.database import database_url as configured_database_url
-from assistant.database import open_database
-from assistant.embedder import Embedder
-from assistant.functions import CLIENT_FUNCTIONS, webhooks
-from assistant.internal_api import internal_server
-from assistant.note_search import NoteSearch
-from assistant.replies import Replies
-from assistant.settings import (
+from assistant.access.router import router as access_router
+from assistant.agent.agent import assistant_agent
+from assistant.chats.replies import Replies
+from assistant.chats.router import refuse_over_limit
+from assistant.chats.router import router as chats_router
+from assistant.consent.providers import providers_from
+from assistant.consent.service import ConsentText
+from assistant.core import settings
+from assistant.core.auth import SigningKeys
+from assistant.core.database import open_database
+from assistant.core.health import router as health_router
+from assistant.llm.chat_model import ChatModel
+from assistant.llm.dependencies import chat_model_from, embedder_from
+from assistant.llm.embedder import Embedder
+from assistant.note_search.internal_api import (
     InternalAccess,
-    Limits,
-    chat_model_from,
-    embedder_from,
     internal_access_from,
-    limits_from,
-    providers_from,
+    internal_server,
 )
-from assistant.spending import LimitReached, Spending
-from assistant.vectors import Indexer, Vectors
+from assistant.note_search.search import NoteSearch
+from assistant.note_search.vectors import Indexer, Vectors
+from assistant.spending.limits import Limits, limits_from
+from assistant.spending.service import LimitReached, Spending
+from assistant.tools.registry import CLIENT_FUNCTIONS, webhooks
 
 # Its banner asks pydantic.dev for newer versions once a day; a server has nobody to show them to.
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
 # The results of functions carry up to fifty tasks with their notes.
 MAX_BODY = 4 * 1024 * 1024
-
-
-class ReadyStatus(BaseModel):
-    status: Literal["ready"]
-
-
-class UnavailableStatus(BaseModel):
-    status: Literal["unavailable"]
 
 
 def create_app(
@@ -77,10 +61,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine = open_database(database_url or configured_database_url())
+        engine = open_database(database_url or settings.database_url())
         app.state.database = engine
-        url = os.environ.get("ASSISTANT_JWKS_URL")
-        app.state.issuer = os.environ.get("ASSISTANT_ISSUER")
+        url = settings.jwks_url()
+        app.state.issuer = settings.issuer()
         if url and not (app.state.issuer or "").startswith("https://"):
             raise ValueError("ASSISTANT_ISSUER requires HTTPS")
         keys = SigningKeys(url) if url else None
@@ -127,30 +111,7 @@ def create_app(
 
     app.include_router(access_router)
     app.include_router(chats_router)
+    app.include_router(health_router)
     app.add_exception_handler(LimitReached, refuse_over_limit)
-
-    @app.get(
-        "/health/ready",
-        operation_id="getAssistantReadiness",
-        response_model=ReadyStatus,
-        responses={
-            503: {"model": UnavailableStatus, "description": "PostgreSQL unavailable"}
-        },
-    )
-    async def readiness(
-        request: Request, response: Response
-    ) -> ReadyStatus | JSONResponse:
-        response.headers["Cache-Control"] = "no-store"
-        engine: AsyncEngine = request.app.state.database
-        try:
-            async with engine.connect() as connection:
-                await connection.execute(text("SELECT 1"))
-        except (OperationalError, PoolTimeout):
-            return JSONResponse(
-                status_code=503,
-                content=UnavailableStatus(status="unavailable").model_dump(),
-                headers={"Cache-Control": "no-store"},
-            )
-        return ReadyStatus(status="ready")
 
     return app

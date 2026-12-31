@@ -2,7 +2,7 @@
 
 This text is the only one: the clients show it as it comes, and a consent holds for the version it was given
 to. The version follows from the words, so a change of any of them, or of the recipients, asks everybody again.
-The recipients are the providers the settings let the requests go to (`settings.providers_from`).
+The recipients are the providers the settings let the requests go to (`providers.py`).
 """
 
 import hashlib
@@ -16,7 +16,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.tables import beta_accounts, consents, text_indexes
+from assistant.consent.tables import beta_accounts, consents
+from assistant.note_search.tables import text_indexes
 
 
 @dataclass(frozen=True)

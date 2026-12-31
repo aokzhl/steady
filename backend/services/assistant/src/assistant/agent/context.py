@@ -25,8 +25,8 @@ from pydantic_ai import ModelMessage, ModelRequest, RunContext, UserPromptPart
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import ModelRequestContext
 
-from assistant.functions import Time
-from assistant.history import is_asked
+from assistant.agent.history import is_asked
+from assistant.tools.common import Time
 
 WEEK_DAYS = [
     "понедельник",

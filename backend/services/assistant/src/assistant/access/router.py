@@ -1,64 +1,29 @@
 """Whether an account may use the Assistant: its place on the list of the beta and its consent."""
 
 from dataclasses import asdict
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant import consent
-from assistant.auth import Owner, verified_owner
-from assistant.consent import ConsentText
-from assistant.endpoints import (
-    NO_STORE,
-    UNAUTHORIZED,
-    Database,
-    ReplyService,
-    ShownText,
-    refusal,
+from assistant.access.schemas import (
+    Access,
+    ConsentChanged,
+    GivenConsent,
+    NotInBeta,
+    ShownConsent,
 )
-from assistant.past_chats import delete_chats
+from assistant.chats.dependencies import ReplyService
+from assistant.chats.past_chats import delete_chats
+from assistant.consent import service as consent
+from assistant.consent.dependencies import ShownText
+from assistant.consent.service import ConsentText
+from assistant.core.auth import Owner, verified_owner
+from assistant.core.database import Database
+from assistant.core.http import NO_STORE, UNAUTHORIZED, refusal
 
 router = APIRouter(dependencies=[Depends(verified_owner)], responses=UNAUTHORIZED)
-
-
-class ShownConsent(BaseModel):
-    """The text to agree to. A client shows it as it is, under headings of its own."""
-
-    version: str
-    recipients: list[str]
-    purpose: str
-    sent: str
-    recipients_note: str
-    changes: str
-    summary: Annotated[str, Field(description="All of it in a line, for the settings")]
-
-
-class Access(BaseModel):
-    in_beta: bool
-    consent_given: Annotated[
-        bool,
-        Field(description="Whether the account has agreed to exactly this text"),
-    ]
-    consent: ShownConsent
-
-
-class GivenConsent(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    version: Annotated[
-        str, Field(max_length=64, description="The version the person was shown")
-    ]
-
-
-class NotInBeta(BaseModel):
-    detail: Literal["not_in_beta"]
-
-
-class ConsentChanged(BaseModel):
-    detail: Literal["consent_changed"]
 
 
 async def access_of(db: AsyncConnection, owner: UUID, text: ConsentText) -> Access:

@@ -12,14 +12,9 @@ from sqlalchemy import Row, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_new
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.consent import ConsentText
-from assistant.tables import (
-    beta_accounts,
-    consents,
-    indexed_texts,
-    text_indexes,
-    text_parts,
-)
+from assistant.consent.service import ConsentText
+from assistant.consent.tables import beta_accounts, consents
+from assistant.note_search.tables import indexed_texts, text_indexes, text_parts
 
 PART = 1000
 """Characters of a note in one part: about a thought or two, which is what a question is about."""

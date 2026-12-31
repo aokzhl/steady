@@ -1,10 +1,11 @@
-from os import environ
+from typing import Annotated
 
+from fastapi import Depends, Request
+from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-
-def database_url() -> str:
-    return environ["ASSISTANT_DATABASE_URL"]
+metadata = MetaData()
+"""The tables of every feature share it, so that foreign keys find each other."""
 
 
 def open_database(url: str) -> AsyncEngine:
@@ -16,3 +17,10 @@ def open_database(url: str) -> AsyncEngine:
         # The parameters hold what people have written, and an error goes to the log.
         hide_parameters=True,
     )
+
+
+def database(request: Request) -> AsyncEngine:
+    return request.app.state.database
+
+
+Database = Annotated[AsyncEngine, Depends(database)]

@@ -17,7 +17,7 @@ TESTS = Path(__file__).parent
 
 @pytest.fixture
 def short_lease(monkeypatch):
-    monkeypatch.setattr("assistant.replies.LEASE", timedelta(seconds=1))
+    monkeypatch.setattr("assistant.chats.replies.LEASE", timedelta(seconds=1))
 
 
 @pytest.fixture

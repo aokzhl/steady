@@ -15,7 +15,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from tokens import ISSUER, KeyEndpoint, public_key
 
-from assistant import auth, openrouter, spending
+from assistant.core import auth
+from assistant.llm import openrouter
+from assistant.spending import service as spending
 
 ASSISTANT_ROOT = os.path.dirname(os.path.dirname(__file__))
 # PostgreSQL with pgvector, as in production.

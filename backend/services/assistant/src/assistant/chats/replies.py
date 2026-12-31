@@ -67,27 +67,27 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from assistant.agent import ReplyAgent
-from assistant.context import (
+from assistant.agent.agent import ReplyAgent
+from assistant.agent.context import (
     ClientContext,
     WithClientData,
     changing,
     data_for,
     instructions_for,
 )
-from assistant.history import (
+from assistant.agent.history import (
     call_ids,
     calls_since_message,
     pending_calls,
-    store_messages,
     without_calls,
     without_pending_calls,
 )
-from assistant.instructions import CALLS_DROPPED, CALLS_USED_UP
-from assistant.note_search import Answering, NoteSearch
-from assistant.spending import Spending
-from assistant.tables import chats, replies, reply_events
-from assistant.unique_calls import UniqueCalls
+from assistant.agent.instructions import CALLS_DROPPED, CALLS_USED_UP
+from assistant.agent.unique_calls import UniqueCalls
+from assistant.chats.messages import store_messages
+from assistant.chats.tables import chats, replies, reply_events
+from assistant.note_search.search import Answering, NoteSearch
+from assistant.spending.service import Spending
 
 log = logging.getLogger(__name__)
 

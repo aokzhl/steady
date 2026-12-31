@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from assistant.functions import CLIENT_FUNCTIONS
+from assistant.tools.registry import CLIENT_FUNCTIONS
 from evals.account import id_of, occurrence_of
 from evals.talk import READING, Talk
 

@@ -1,162 +1,36 @@
 """Decides what a request for a reply means: a repeated one, a new turn, or one that does not fit the chat."""
 
-import hashlib
-from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
     JsonValue,
-    StringConstraints,
-    model_validator,
 )
-from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart, ToolReturnPart
+from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from pydantic_ai.ui.vercel_ai.request_types import TextUIPart, UIMessage
 from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from assistant.context import ClientContext, data_for, instructions_for
-from assistant.functions import SEARCH_NOTES
-from assistant.history import (
+from assistant.agent.context import data_for, instructions_for
+from assistant.agent.history import (
     call_ids,
-    change_results,
-    length_of,
     pending_calls,
     results_in,
     shortened,
-    store_messages,
-    stored_messages,
 )
-from assistant.past_chats import title_of
-from assistant.replies import Turn, lease_end
-from assistant.spending import Spending
-from assistant.tables import chats, messages, replies
-
-ShortId = Annotated[
-    str, StringConstraints(min_length=1, max_length=128, pattern=r"^[ -~]+$")
-]
-
-
-class HumanMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: ShortId
-    text: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True,
-            min_length=1,
-            max_length=20_000,
-            pattern=r"^[^\x00]*$",
-        ),
-    ]
-
-    def for_model(self) -> UIMessage:
-        return UIMessage(id=self.id, role="user", parts=[TextUIPart(text=self.text)])
-
-
-class ToolResult(BaseModel):
-    """What came of a function, or why it could not be carried out, such as wrong arguments."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    tool_call_id: ShortId
-    output: JsonValue = None
-    error: Annotated[
-        str | None,
-        StringConstraints(min_length=1, max_length=20_000),
-        Field(description="For the model, in place of `output`"),
-    ] = None
-
-    @model_validator(mode="after")
-    def one_end(self) -> "ToolResult":
-        if self.model_fields_set >= {"output", "error"} or not (
-            self.model_fields_set & {"output", "error"}
-        ):
-            raise ValueError("Expected either an output or an error")
-        return self
-
-    def answers(self, call: ToolCallPart | ToolReturnPart) -> ToolReturnPart:
-        """The result under the name of the call the model has made."""
-        failed = self.error is not None
-        return ToolReturnPart(
-            tool_name=call.tool_name,
-            content=self.error if failed else self.output,
-            tool_call_id=self.tool_call_id,
-            outcome="failed" if failed else "success",
-        )
-
+from assistant.chats.messages import change_results, store_messages, stored_messages
+from assistant.chats.past_chats import title_of
+from assistant.chats.replies import Turn, lease_end
+from assistant.chats.schemas import Conflict, ReplyRequest, ToolResult
+from assistant.chats.tables import chats, messages, replies
+from assistant.llm.length import length_of
+from assistant.spending.service import Spending
+from assistant.tools.notes import SEARCH_NOTES
 
 NOT_CARRIED_OUT: JsonValue = {"status": "cancelled", "closed_by_message": True}
 """The result of a call the person has written past, unless the client gives another one."""
 ANSWERED: JsonValue = {"status": "answered_by_message"}
 """The result of a question with choices: the message that closes it is the answer."""
-
-
-class ReplyRequest(BaseModel):
-    """A message of the person, the results of the functions that the last reply has asked for, or both.
-
-    There is no place for a history here: the service keeps it.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Annotated[
-        UUID,
-        Field(
-            description="The id of the reply, made up by the client. "
-            "A repeated request with it gets the same reply."
-        ),
-    ]
-    message: Annotated[
-        HumanMessage | None,
-        Field(
-            description="To retry a reply that was stopped or interrupted, "
-            "send its message again under a new id of the reply."
-        ),
-    ] = None
-    tool_results: Annotated[
-        list[ToolResult] | None,
-        Field(
-            min_length=1,
-            max_length=32,
-            description="The results of the functions that the last reply has asked for: without a "
-            "message, of all of them. The result of an earlier call takes the place of the one it "
-            "has, as when the person has undone what they applied.",
-        ),
-    ] = None
-    context: Annotated[
-        ClientContext | None,
-        Field(
-            description="A repeated request may have another one: only the first counts."
-        ),
-    ] = None
-
-    @model_validator(mode="after")
-    def some_input(self) -> "ReplyRequest":
-        if self.message is None and self.tool_results is None:
-            raise ValueError("Expected a message or tool results")
-        ids = [result.tool_call_id for result in self.tool_results or []]
-        if len(ids) != len(set(ids)):
-            raise ValueError("Expected one result of a call")
-        return self
-
-    def digest(self) -> str:
-        asked = self.model_dump_json(exclude={"context"})
-        return hashlib.sha256(asked.encode()).hexdigest()
-
-
-Conflict = Literal[
-    "reply_id_reused",
-    "reply_in_progress",
-    "message_already_answered",
-    "tool_results_not_requested",
-    "chat_deleted",
-]
 
 
 class DoesNotFit(Exception):

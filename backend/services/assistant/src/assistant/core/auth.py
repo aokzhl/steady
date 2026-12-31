@@ -12,7 +12,6 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
 
 AUDIENCE = "steady-assistant"
 bearer = HTTPBearer(auto_error=False)
@@ -74,10 +73,6 @@ class SigningKeys:
         if self.keys is None:
             raise HTTPException(503, "Identity provider unavailable")
         return self.keys.get(kid)
-
-
-class ErrorDetail(BaseModel):
-    detail: str
 
 
 def denied() -> HTTPException:
