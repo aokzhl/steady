@@ -56,7 +56,7 @@ export * from './proposed-edits.ts'
 export * from './proposed-repeat.ts'
 export * from './proposed-tools.ts'
 
-/** The most tasks one Proposal has, as the service describes the function (`functions.py`). */
+/** The most tasks one Proposal has, as the service describes the function (`assistant/tools`). */
 export const mostProposed = 50
 
 /** A new task as the model proposes it, or as the user has corrected it. */

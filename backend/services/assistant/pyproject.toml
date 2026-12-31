@@ -16,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "httpx2>=2.18,<3",
+  "import-linter>=2.18,<3",
   "pydantic-evals>=2.85,<3",
   "pytest>=9,<10",
   "pytest-cov>=7,<8",
@@ -36,3 +37,45 @@ concurrency = ["greenlet", "thread"]
 
 [tool.ruff.lint]
 select = ["B", "E4", "E7", "E9", "F", "I", "UP"]
+
+# The rules are in docs/adr/0004-polyglot-monorepo.md, «Фичи внутри сервиса».
+[tool.importlinter]
+root_package = "assistant"
+
+[[tool.importlinter.contracts]]
+name = "Фича импортирует только фичи ниже себя, core – ни одной"
+type = "layers"
+containers = ["assistant"]
+layers = [
+  # For the migrations alone: through it any module would reach the tables of every feature.
+  "tables",
+  "export_openapi",
+  "app",
+  "beta | expenses",
+  "access",
+  "chats",
+  "agent",
+  "note_search",
+  "spending",
+  "llm",
+  "consent",
+  "tools",
+  "core",
+]
+# A new feature has to take its place here.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Таблицы и запросы фичи видит только она сама"
+type = "forbidden"
+source_modules = ["assistant.*"]
+# The names of these roles in any feature, also in one that has no such file yet.
+forbidden_modules = ["assistant.*.tables", "assistant.*.repository"]
+allow_indirect_imports = true
+allowed_imports = [
+  "assistant.consent.** -> assistant.consent.**",
+  "assistant.spending.** -> assistant.spending.**",
+  "assistant.note_search.** -> assistant.note_search.**",
+  "assistant.chats.** -> assistant.chats.**",
+  "assistant.tables -> assistant.*.tables",
+]

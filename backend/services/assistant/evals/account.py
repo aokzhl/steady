@@ -11,11 +11,14 @@ from datetime import date, timedelta
 from typing import Any, get_type_hints
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 
-from assistant import functions
-from assistant.context import ClientContext, Named, Seen
-from assistant.functions import FindTasks, FoundNote, GetReport, NotesFound
+from assistant.agent.context import ClientContext, Named, Seen
+from assistant.tools.notes import FoundNote, NotesFound, ShowNotes
+from assistant.tools.reading import FindTasks, GetReport, GetTask, ShowTasks
+from assistant.tools.registry import TOPICS
+from assistant.tools.screens import AskChoice, OpenScreen
 
 TODAY = date(2026, 12, 29)
 """A Tuesday: the next Monday is of the next year."""
@@ -166,12 +169,12 @@ class Client:
         """Ids the model has made up."""
         self._functions: dict[str, tuple[type[BaseModel], Callable[[Any], Any]]] = {
             "find_tasks": (FindTasks, self._find_tasks),
-            "get_task": (functions.GetTask, self._get_task),
+            "get_task": (GetTask, self._get_task),
             "get_report": (GetReport, self._get_report),
-            "show_tasks": (functions.ShowTasks, self._show_tasks),
-            "show_notes": (functions.ShowNotes, self._show_notes),
-            "ask_choice": (functions.AskChoice, self._ask_choice),
-            "open_screen": (functions.OpenScreen, self._open_screen),
+            "show_tasks": (ShowTasks, self._show_tasks),
+            "show_notes": (ShowNotes, self._show_notes),
+            "ask_choice": (AskChoice, self._ask_choice),
+            "open_screen": (OpenScreen, self._open_screen),
         }
         self._by_id = {id_of(task.key): task for task in account.tasks} | {
             id_of(f"{task.key}/{title}"): Task(f"{task.key}/{title}", title)
@@ -347,7 +350,7 @@ class Client:
         }
         return {name: value for name, value in told.items() if value}
 
-    def _get_task(self, asked: functions.GetTask) -> dict[str, Any]:
+    def _get_task(self, asked: GetTask) -> dict[str, Any]:
         each = self._named(asked.id)
         note = each.task.note
         return {
@@ -413,11 +416,11 @@ class Client:
 
     # Showing and asking
 
-    def _show_tasks(self, asked: functions.ShowTasks) -> dict[str, Any]:
+    def _show_tasks(self, asked: ShowTasks) -> dict[str, Any]:
         self.shown += [self._named(each).id for each in asked.tasks]
         return {"status": "shown"}
 
-    def _show_notes(self, asked: functions.ShowNotes) -> dict[str, Any]:
+    def _show_notes(self, asked: ShowNotes) -> dict[str, Any]:
         for each in asked.notes:
             task = self._named(each.id).task
             if each.words and _key(each.words) not in _key(task.note or ""):
@@ -428,11 +431,11 @@ class Client:
             self.shown.append(id_of(task.key))
         return {"status": "shown"}
 
-    def _ask_choice(self, asked: functions.AskChoice) -> dict[str, Any]:
+    def _ask_choice(self, asked: AskChoice) -> dict[str, Any]:
         self.asked += [asked.question, *asked.options]
         return {"status": "answered_by_message"}
 
-    def _open_screen(self, asked: functions.OpenScreen) -> dict[str, Any]:
+    def _open_screen(self, asked: OpenScreen) -> dict[str, Any]:
         if asked.screen == "task":
             self._named(asked.id or "")
         elif asked.screen in ("project", "label"):
@@ -496,7 +499,13 @@ class Client:
 
 
 def _arguments_of(name: str) -> type[BaseModel]:
-    return get_type_hints(getattr(functions, name))["arguments"]
+    [function] = [
+        route.endpoint
+        for topic in TOPICS
+        for route in topic.webhooks.routes
+        if isinstance(route, APIRoute) and route.path == name
+    ]
+    return get_type_hints(function)["arguments"]
 
 
 def _days_of(task: Task, first: str, last: str) -> Iterator[Occurrence]:

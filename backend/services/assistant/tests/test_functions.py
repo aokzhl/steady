@@ -7,8 +7,8 @@ from uuid import uuid4
 from script import Script, call
 from service import message, read_events, results, results_of
 
-from assistant.functions import ProposeCreate
-from assistant.scripted_model import TASKS_PHRASE
+from assistant.llm.scripted_model import TASKS_PHRASE
+from assistant.tools.tasks import ProposeCreate
 
 PROJECT = {"id": "5a0c6b0e-2f0e-4a55-9a53-0a5cf3a2b0c1", "name": "Личное"}
 LABEL = {"id": "9c1d7a52-6d0f-4f3c-8f0e-1b7f6f7f3c11", "name": "важное"}

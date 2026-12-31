@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from tokens import headers
 
 from assistant.app import create_app
-from assistant.tables import beta_accounts
+from assistant.consent.tables import beta_accounts
 
 Event = tuple[int, dict[str, Any] | str]
 

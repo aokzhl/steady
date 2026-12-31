@@ -7,7 +7,8 @@ from script import Gate
 from service import message, read_events, read_until, results, text_of, types_of, until
 from test_openrouter import FIND_TASKS
 
-from assistant import expenses, replies
+from assistant import expenses
+from assistant.chats import replies
 
 FIRST, SECOND = "somebody/good-model", "another/spare-model"
 

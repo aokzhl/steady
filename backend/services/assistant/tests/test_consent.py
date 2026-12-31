@@ -13,7 +13,7 @@ from script import Gate, Script, call
 from service import message, read_events, read_until, results, text_of, types_of
 from test_openrouter import FIND_TASKS
 
-from assistant.settings import providers_from
+from assistant.consent.providers import providers_from
 
 
 def refusal(response):

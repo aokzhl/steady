@@ -21,8 +21,8 @@ from service import (
 from sqlalchemy import create_engine, text
 from test_openrouter import FIND_TASKS
 
-from assistant import history
-from assistant.settings import Limits
+from assistant.agent import history
+from assistant.spending.limits import Limits
 
 ALMATY = ZoneInfo("Asia/Almaty")
 

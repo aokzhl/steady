@@ -9,8 +9,8 @@ from script import Gate, Script
 from service import message, read_events, read_until
 from tokens import KeyEndpoint, headers, public_key
 
-from assistant import auth
 from assistant.app import create_app
+from assistant.core import auth
 
 
 @pytest.fixture

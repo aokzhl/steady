@@ -99,7 +99,7 @@ def test_an_id_that_could_not_come_back_is_replaced(serve, unusable):
 def test_an_id_of_a_message_the_model_is_not_shown_any_more_is_taken(
     serve, monkeypatch
 ):
-    monkeypatch.setattr("assistant.history.LONGEST_HISTORY", 1)
+    monkeypatch.setattr("assistant.agent.history.LONGEST_HISTORY", 1)
     script = Script(
         [call("find_tasks", "{}", "call-0")],
         ["Готово"],
