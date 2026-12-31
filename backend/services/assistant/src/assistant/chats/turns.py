@@ -2,9 +2,7 @@
 
 from uuid import UUID
 
-from pydantic import (
-    JsonValue,
-)
+from pydantic import JsonValue
 from pydantic_ai import ModelMessage, ModelRequest, ToolCallPart
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from sqlalchemy import Row, delete, exists, func, select, update
@@ -12,12 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from assistant.agent.context import data_for, instructions_for
-from assistant.agent.history import (
-    call_ids,
-    pending_calls,
-    results_in,
-    shortened,
-)
+from assistant.agent.history import call_ids, pending_calls, results_in, shortened
 from assistant.chats.messages import change_results, store_messages, stored_messages
 from assistant.chats.past_chats import title_of
 from assistant.chats.replies import Turn, lease_end
