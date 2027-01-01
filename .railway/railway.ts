@@ -66,7 +66,7 @@ export default defineRailway(() => {
   const database = (role: string, name: string, driver = "postgresql+psycopg") =>
     `${driver}://${role}:\${{postgres.${role.toUpperCase()}_DB_PASSWORD}}@\${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${name}`;
 
-  // There is no sign-up yet. Create a confirmed account from a `railway ssh -s sso` session:
+  // People sign up in the app. An account without a letter is made from a `railway ssh -s sso` session:
   //   cd /app && PYTHONPATH=src /opt/venv/bin/python -m sso.accounts <email>
   // The SSH shell does not inherit the image PATH and locale, hence the full Python path;
   // run `export LANG=C.UTF-8` first so that a corrected typo leaves no stray bytes.
@@ -89,6 +89,12 @@ export default defineRailway(() => {
       // Google answers 503.
       SSO_GOOGLE_CLIENT_ID: preserve(),
       SSO_GOOGLE_CLIENT_SECRET: preserve(),
+      // Letters go through Resend from mail.steadyamal.com; the key and the sender are set in the dashboard (#191).
+      SSO_MAIL_TRANSPORT: "resend",
+      SSO_MAIL_FROM: preserve(),
+      SSO_RESEND_API_KEY: preserve(),
+      // Time to send the letters of requests that are answered already.
+      RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "25",
     },
   });
 
