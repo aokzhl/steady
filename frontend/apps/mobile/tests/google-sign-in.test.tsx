@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native'
-import { Linking, Platform } from 'react-native'
+import { Platform } from 'react-native'
 import { redirectSystemPath } from '@/app/+native-intent'
 import { AccountMenu, accountStore, hasReturned, useSessionLifecycle } from '@/modules/account'
 import { fakeSso, mailCode, offline, settle, type Google } from './account-sso'
@@ -15,6 +15,10 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: async (key: string, value: string) => void mockSso.keychain.set(key, value),
   deleteItemAsync: async (key: string) => void mockSso.keychain.delete(key),
 }))
+
+/** What has started the app. */
+let mockAddress: string | null = null
+jest.mock('expo-linking', () => ({ getLinkingURL: () => mockAddress }))
 
 const secretKey = 'steady.provider-sign-in'
 const anna = 'anna@gmail.com'
@@ -76,7 +80,10 @@ beforeEach(async () => {
   Object.assign(browser, { pages: [], isMissing: false, end: null })
   close.mockClear()
 })
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  mockAddress = null
+  jest.restoreAllMocks()
+})
 
 test('Google makes an account only after «Создать аккаунт»', async () => {
   await openPage()
@@ -345,10 +352,10 @@ test('a return that starts the app anew goes on with the same questions', async 
   expect(hasReturned()).toBe(false)
 })
 
-test('the address that starts the app is not lost when the router has not waited for it', async () => {
+test('the address that starts the app is not lost when the router did not get it', async () => {
   await beginAndEnd()
   const address = mockSso.googleReturns({ email: anna })
-  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(address)
+  mockAddress = address
   await renderHook(() => useSessionLifecycle())
   await settle()
   expect(hasReturned()).toBe(true)

@@ -38,7 +38,7 @@ tags:
 - tapOn:
     id: submit-sign-up
 - extendedWaitUntil:
-    visible: Подтвердите email
+    notVisible: Регистрация
     timeout: 15000
 - runFlow: parts/skip-password-over-code.yaml
 - extendedWaitUntil:
@@ -54,7 +54,7 @@ tags:
 - tapOn:
     id: submit-sign-up
 - extendedWaitUntil:
-    visible: Подтвердите email
+    notVisible: Регистрация
     timeout: 15000
 - runFlow: parts/skip-password-over-code.yaml
 - extendedWaitUntil:

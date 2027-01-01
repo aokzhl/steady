@@ -1,9 +1,9 @@
 appId: app.steady.mobile
-tags:
-  - account
 # A guest with a task makes an account through Google with the real sso and its stand-in for Google, and moves into it:
 # the task leaves for Focus (account-google.sql). The next sign-in through the same Google leads to the same account.
 # Everything else of Google is checked by guest-google and guest-google-ended.
+tags:
+  - account
 ---
 - extendedWaitUntil:
     visible: Гостевое письмо, Сегодня
