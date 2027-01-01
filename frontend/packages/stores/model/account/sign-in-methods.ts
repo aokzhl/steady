@@ -93,10 +93,10 @@ export class SignInMethodsStore {
   }
 
   /** Runs a request; what it brings once the settings are closed is not heard. */
-  private async ask(send: (isCurrent: () => boolean) => Promise<void>) {
+  private async ask(send: (isCurrent: () => boolean) => Promise<void>, keepsProblem = false) {
     if (this.isBusy) return
     const { visit } = this
-    runInAction(() => (this.problem = null))
+    if (!keepsProblem) runInAction(() => (this.problem = null))
     await this.request.run(() => send(() => visit === this.visit))
   }
   private tell({ reason }: ProviderFailure, texts: ProblemTexts) {
@@ -104,9 +104,9 @@ export class SignInMethodsStore {
     if (reason === 'session_ended') this.api.onSessionEnded()
   }
 
-  /** Also after a change: what sso has is what is shown. */
+  /** What sso has is what is shown. What is told of a link stays told. */
   read() {
-    return this.ask((isCurrent) => this.reread(isCurrent))
+    return this.ask((isCurrent) => this.reread(isCurrent), !this.isUnread)
   }
   private async reread(isCurrent: () => boolean) {
     const answer = await this.api.readMethods().catch(() => failed)
@@ -130,15 +130,20 @@ export class SignInMethodsStore {
       else runInAction(() => (this.isWaiting = true))
     })
   }
-  cancelLink() {
+  async cancelLink() {
     runInAction(() => (this.isWaiting = false))
-    void this.api.cancel().catch(() => {})
+    await this.api.cancel().catch(() => {})
+    // The browser may have come back at the same moment.
+    await this.read()
   }
   /** What the browser has brought. */
   async take(answer: ProviderAnswer) {
     this.visit++
     this.request.reset()
-    runInAction(() => (this.isWaiting = false))
+    runInAction(() => {
+      this.isWaiting = false
+      this.problem = null
+    })
     await this.read()
     if (answer.step === 'failed') this.tell(answer, linkProblems)
   }

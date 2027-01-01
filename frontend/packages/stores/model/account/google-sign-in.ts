@@ -49,6 +49,11 @@ export class GoogleSignIn {
   opened: OpenedAccount | null = null
   /** The same once it was taken: nobody enters it twice. */
   entering: OpenedAccount | null = null
+  /**
+   * The device is on its way into an account, by Google or by the password of `existing`. Its space changes
+   * meanwhile, and a dialog that is drawn anew must not take the steps over.
+   */
+  isHeld = false
   readonly code = new LetterCode(signInProblems)
   private readonly api: GoogleSignInApi
   private readonly starting: Command<void, ProviderFailure | null>
@@ -62,7 +67,7 @@ export class GoogleSignIn {
     this.request = new Command((send) => send())
     makeObservable(this, {
       ...{ step: observable, email: observable, problem: observable },
-      ...{ opened: observableRef, entering: observableRef },
+      ...{ opened: observableRef, entering: observableRef, isHeld: observable },
       ...{ isBusy: computed, isOn: computed },
     })
   }
@@ -76,6 +81,10 @@ export class GoogleSignIn {
   get isOn() {
     const isEntering = this.opened !== null || this.entering !== null
     return this.step !== null || this.problem !== null || isEntering || this.isBusy
+  }
+
+  hold(isHeld: boolean) {
+    runInAction(() => (this.isHeld = isHeld))
   }
 
   takeOpened() {

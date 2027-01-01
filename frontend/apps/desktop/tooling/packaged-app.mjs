@@ -147,9 +147,13 @@ export function forgetBundle() {
 /**
  * The app asks for less motion, so that a check never waits for what moves or meets it halfway; `moves`
  * leaves it all, for the check of the motion itself. `production` is only for the check that is meant for it: the
- * app goes to the addresses it was packaged with.
+ * app goes to the addresses it was packaged with. `address` is the one that starts the app, as from a browser.
  */
-export async function openPackagedApp(scratch, env, { moves = false, production = false } = {}) {
+export async function openPackagedApp(
+  scratch,
+  env,
+  { moves = false, production = false, address = null } = {},
+) {
   // Without the addresses of a stand the packaged app goes to production.
   if (!production)
     for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
@@ -166,6 +170,7 @@ export async function openPackagedApp(scratch, env, { moves = false, production 
       '--remote-debugging-port=0',
       ...(isLinux ? withoutScreen : []),
       `--user-data-dir=${join(scratch, 'profile')}`,
+      ...(address === null ? [] : [address]),
     ],
     // The checked app stays behind the apps the developer works in.
     // Only the checks that name an address have the Assistant, and only the one of production has that one.

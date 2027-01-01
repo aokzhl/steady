@@ -22,6 +22,7 @@ type Answer = [status: number, body?: unknown, headers?: Record<string, string>]
 function device(tokens: SessionState['tokens'] = null, kept: StartedProvider | null = null) {
   let state: SessionState = { tokens, pendingRevocations: [] }
   const revoked: string[] = []
+  const focus = { isDown: false }
   const session = createNativeSession({
     vault: {
       read: async () => structuredClone(state),
@@ -35,7 +36,10 @@ function device(tokens: SessionState['tokens'] = null, kept: StartedProvider | n
         answers['refresh']?.({})
         return { access_token: 'next-access', refresh_token: 'next-refresh' }
       },
-      account: async () => anna,
+      async account() {
+        if (focus.isDown) throw new Error('unavailable')
+        return anna
+      },
       async revoke(token) {
         revoked.push(token)
       },
@@ -78,7 +82,7 @@ function device(tokens: SessionState['tokens'] = null, kept: StartedProvider | n
   }
   return {
     ...{ provider: createProviderSignIn(parts), session, requests, answers, opened, heard, secret },
-    revoked,
+    ...{ revoked, focus },
     vault: () => state,
   }
 }
@@ -244,6 +248,35 @@ test('no network, a slow sso and a named refusal are told apart', async () => {
   assert.deepEqual(heard.pop(), ['signIn', { step: 'failed', reason: 'offline' }])
   answers['/result'] = () => [200, signedIn]
   assert.equal(await provider.returned(back + '?code=c0de'), true)
+})
+
+test('a sign-in whose account Focus has not named is over and can begin again', async () => {
+  const { provider, answers, heard, focus, revoked, session } = device()
+  await provider.start('signIn')
+  answers['/result'] = () => [200, signedIn]
+  focus.isDown = true
+  await provider.returned(back + '?code=c0de')
+  assert.deepEqual(heard.pop(), ['signIn', { step: 'failed', reason: 'account_unconfirmed' }])
+  await session.flushRevocations()
+  assert.deepEqual(revoked, [google.refresh_token])
+  focus.isDown = false
+  await provider.start('signIn')
+  await provider.returned(back + '?code=c0de')
+  assert.equal(heard.pop()![1].step, 'opened')
+  // The app quits while the person is asked whether to enter it.
+  await provider.close()
+  await session.flushRevocations()
+  assert.equal(revoked.length, 2)
+})
+
+test('a code sso could not look at leaves the sign-in to the real one', async () => {
+  const { provider, answers } = device()
+  await provider.start('signIn')
+  answers['/result'] = () => [500, detail('Internal')]
+  assert.equal(await provider.returned(back + '?code=foreign'), true)
+  answers['/result'] = () => [200, signedIn]
+  assert.equal(await provider.returned(back + '?code=c0de'), true)
+  assert.deepEqual(await provider.enter(), anna)
 })
 
 test('the code from the letter goes on until it is right', async () => {

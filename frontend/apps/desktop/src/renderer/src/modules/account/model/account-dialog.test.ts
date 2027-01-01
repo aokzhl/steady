@@ -241,6 +241,22 @@ test('a sign-in to an account there is links the Google, also after a new passwo
   expect(api.cancel).not.toHaveBeenCalled()
 })
 
+test('a dialog drawn anew while the device enters an account does not take the steps over', async () => {
+  const { dialog, google, account, signIn } = openDialog()
+  google.take(missing)
+  dialog.chooseExisting()
+  const seen: unknown[] = []
+  account.signIn.mockImplementation(async () => {
+    seen.push(google.isHeld, google.step)
+    return 'wrongPassword'
+  })
+  await signIn('old@steady.test', 'не тот')
+  expect([...seen, google.isHeld]).toEqual([true, 'existing', false])
+  account.signIn.mockRejectedValueOnce(new Error('offline'))
+  await signIn('old@steady.test', 'верный')
+  expect(google.isHeld).toBe(false)
+})
+
 test('an account of Google that could not be entered says so under the button', async () => {
   const { dialog, google, account, settled } = openDialog()
   account.enterGoogle.mockRejectedValueOnce(new Error('disk'))

@@ -23,7 +23,7 @@ export function googlePage(address: string) {
   return isSafe ? url!.href : null
 }
 
-type GoogleAccountParts = {
+type GoogleSignInPorts = {
   /** The address of sso. */
   origin: string
   session: ReturnType<typeof createDesktopSession>
@@ -33,12 +33,7 @@ type GoogleAccountParts = {
 }
 
 /** The sign-in through Google and «Способы входа» on the Mac. */
-export function createGoogleAccount({
-  origin,
-  session,
-  openBrowser,
-  onReturn,
-}: GoogleAccountParts) {
+export function createGoogleSignIn({ origin, session, openBrowser, onReturn }: GoogleSignInPorts) {
   return createProviderSignIn({
     api: createProviderApi({
       origin,

@@ -49,11 +49,21 @@ test('a Google of another account changes nothing and says so; a cancel says not
   expect(store.methods?.google).toBeNull()
   await store.link()
   expect(store.problem).toBeNull()
-  store.cancelLink()
+  await store.cancelLink()
   expect([store.isWaiting, api.cancel.mock.calls.length]).toEqual([false, 1])
   await store.link()
   await store.take(failed('cancelled'))
   expect(store.problem).toBeNull()
+})
+
+test('what came of a link is still told once the settings open for it', async () => {
+  const { store, close } = await opened()
+  close()
+  // The return has started the app: the account is not known yet, and the settings open after it.
+  await store.take(failed('linked_to_other_account'))
+  store.open()
+  await vi.waitFor(() => expect(store.isBusy).toBe(false))
+  expect(store.problem).toContain('Этот Google уже привязан к другому аккаунту')
 })
 
 test('the last way in stays, and a Google with the email of the account comes back', async () => {

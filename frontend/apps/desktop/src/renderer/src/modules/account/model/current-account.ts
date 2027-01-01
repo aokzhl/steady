@@ -64,7 +64,7 @@ class CurrentAccount {
    */
   guestImport: GuestImport | null = null
   /** The guest has signed in and was not asked yet: the account may take a while to be confirmed. */
-  asksGuest = false
+  private asksGuest = false
   /** What the guest has is being read. */
   private readsGuest = false
   /** What to tell about the Google of the account once the guest is not asked any more. */
@@ -75,7 +75,7 @@ class CurrentAccount {
   private read: Promise<AccountContext> | null = null
 
   constructor() {
-    makeObservable<this, 'readsGuest' | 'notice'>(this, {
+    makeObservable<this, 'asksGuest' | 'readsGuest' | 'notice'>(this, {
       ...{ state: observableRef, guestImport: observableRef },
       ...{ earlierPassword: observable, signInAsked: observable, signOutAsked: observable },
       ...{ asksGuest: observable, readsGuest: observable, notice: observable },

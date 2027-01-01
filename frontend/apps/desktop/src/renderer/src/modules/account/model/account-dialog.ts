@@ -72,6 +72,7 @@ export class AccountDialog {
     const { form, mayLeave, account, google } = parts
     this.login = new Command(
       async (entry) => {
+        google.hold(true)
         if (entry.by === 'password')
           return account.signIn({ email: form.getValues('email'), password: entry.password })
         if (entry.creates && !(await google.createAccount())) return 'notCreated'
@@ -79,6 +80,7 @@ export class AccountDialog {
       },
       {
         onDone: (answer, entry) => {
+          google.hold(false)
           if (answer === 'signedIn') return this.entered(entry)
           if (answer === 'notCreated') return this.warn(null)
           if (answer === 'notEntered') return this.leaveGoogle('failed')
@@ -90,6 +92,7 @@ export class AccountDialog {
           void this.codeRequest.run(() => this.steps.confirmBeforeSignIn(form.getValues('email')))
         },
         onFailed: ({ by }) => {
+          google.hold(false)
           if (by === 'google') return this.leaveGoogle('failed')
           if (!this.settleDoubt('failed')) this.backToSignIn()
         },
@@ -174,6 +177,11 @@ export class AccountDialog {
 
   /** Signs in with the email of the form, once nothing keeps the person where they are. */
   readonly signIn = (password: string) => void this.checkSwitch.run({ by: 'password', password })
+
+  /** Opens for the steps of Google that go on, and stays with the sign-in after them. */
+  showGoogle() {
+    runInAction(() => (this.isOpen = true))
+  }
 
   /** Enters the account Google has led to, in the same way. */
   enterGoogle() {

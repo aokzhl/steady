@@ -113,7 +113,9 @@ export function createProviderSignIn({
         return { step: 'emailCode', email: outcome.email }
       case 'signed_in': {
         pending = null
-        const next = await session.open(outcome.tokens)
+        const next = await session.open(outcome.tokens).catch(() => {
+          throw new ProviderRefused('account_unconfirmed')
+        })
         if (next && own !== attempt) await next.drop()
         if (!next || own !== attempt) return { step: 'failed', reason: 'cancelled' }
         opened = next
@@ -155,9 +157,9 @@ export function createProviderSignIn({
     }
     const reason = answer.step === 'failed' ? answer.reason : null
     if (reason === 'invalid_sign_in') return false
-    // Without an answer the code may still be good: the page in the browser can bring it again. Otherwise it is
-    // spent, and a secret that could not be removed is of no use.
-    if (reason !== 'offline') await forgetSecret().catch(() => {})
+    // Without an answer that says so the code is not spent: the page in the browser can bring it again, and a
+    // foreign one does not take the place of the real. A secret that could not be removed is of no use.
+    if (reason !== 'offline' && reason !== 'failed') await forgetSecret().catch(() => {})
     if (own === attempt) onReturn(purpose, answer)
     return true
   }
@@ -199,6 +201,9 @@ export function createProviderSignIn({
       attempt++
       await Promise.all([store(() => secret.write(null)), forget()])
     },
+
+    /** Before the app quits: closes a session that waits to be entered. A return can still start the app anew. */
+    close: forget,
 
     /**
      * Takes the address the system has opened the app with. False if it is of no sign-in of this app: the code

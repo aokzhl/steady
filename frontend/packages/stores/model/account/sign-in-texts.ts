@@ -12,7 +12,9 @@ const mail = {
   too_many_attempts: 'Слишком много попыток — запросите новый код',
   mail_unavailable: 'Не удалось отправить письмо с кодом. Повторите попытку.',
 }
-const lastMethod = 'Google – единственный способ входа. Чтобы отвязать его, сначала задайте пароль.'
+/** Under the list, and for an unlink that came too late. */
+export const lastMethodNote =
+  'Google – единственный способ входа. Чтобы отвязать его, сначала задайте пароль.'
 const signInFailed = 'Не удалось войти через Google. Повторите попытку.'
 const linkFailed = 'Не удалось привязать Google. Повторите попытку.'
 
@@ -20,6 +22,7 @@ export const signInProblems: ProblemTexts = {
   ...mail,
   offline,
   no_browser: noBrowser,
+  account_unconfirmed: 'Не удалось открыть аккаунт. Проверьте соединение и начните вход снова.',
   cancelled: null,
   provider_failed: signInFailed,
   provider_unavailable: signInFailed,
@@ -30,7 +33,7 @@ export const signInProblems: ProblemTexts = {
   account_has_other_link: 'К аккаунту привязан другой Google. Войдите через него или по паролю.',
   linked_to_other_account: 'Этот Google уже привязан к другому аккаунту.',
   // A sign-in meets neither.
-  last_sign_in_method: lastMethod,
+  last_sign_in_method: lastMethodNote,
   session_ended: sessionEnded,
 }
 
@@ -77,7 +80,3 @@ export function notLinkedNotice(reason: ProviderProblem) {
   if (reason === 'linked_to_other_account') return 'Этот Google уже привязан к другому аккаунту'
   return 'Вы вошли, но Google не привязан. Привяжите его в настройках'
 }
-
-/** A wait too long to watch a clock for. */
-export const tooManyCodes = (seconds: number) =>
-  `Слишком много запросов. Повторите через ${Math.ceil(seconds / 60)} мин.`

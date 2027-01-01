@@ -10,7 +10,7 @@ import { googleApi } from '@/shared/api'
 import { AccountDialog, type AccountInput } from '../model/account-dialog'
 import type { AccountStep } from '../model/account-steps'
 import { currentAccount } from '../model/current-account'
-import { googleSignIn, signInMethods } from '../model/google-account'
+import { googleSignIn, signInMethods } from '../model/google-sign-in'
 import { Alert, EmailField, Field, type AccountForm } from './account-fields'
 import { GoogleButton } from './google-button'
 import { AccountMissingStep, ExistingNote, GoogleCodeStep, WaitingStep } from './google-steps'
@@ -73,11 +73,17 @@ export const AccountMenu = observer(function AccountMenu({
       }),
     [],
   )
-  // It comes from the browser, maybe to a dialog that was closed: the window or the app was opened anew.
-  const { opened } = googleSignIn
+  // The browser may come back to a dialog that is closed: the window was drawn or the app opened anew.
+  const isGoogleOn = googleSignIn.isOn && !googleSignIn.isHeld
   useEffect(() => {
-    if (opened) dialog.enterGoogle()
-  }, [opened, dialog])
+    if (isGoogleOn) dialog.showGoogle()
+  }, [isGoogleOn, dialog])
+  // Until it is known whose the device is, nobody can tell what they would leave.
+  const { opened } = googleSignIn
+  const isKnown = state.kind !== 'checking'
+  useEffect(() => {
+    if (opened && isKnown) dialog.enterGoogle()
+  }, [opened, isKnown, dialog])
   const toSettings = useRef(false)
   const { steps, warning, login, logout, codeRequest } = dialog
   /** For the parts that follow whether it waits by themselves. */
@@ -106,7 +112,6 @@ export const AccountMenu = observer(function AccountMenu({
       open={
         currentAccount.guestImport === null &&
         (dialog.isOpen ||
-          googleSignIn.isOn ||
           currentAccount.signInAsked ||
           currentAccount.earlierPassword ||
           warning !== null ||

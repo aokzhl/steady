@@ -22,6 +22,8 @@ export type ProviderProblem =
   | 'failed'
   /** The system has not opened the browser. */
   | 'no_browser'
+  /** sso has opened a session, and Focus has not named its account: the sign-in is over and can begin again. */
+  | 'account_unconfirmed'
 
 // The record makes the compiler ask for a name the contract gets later.
 const named: Record<NamedRefusal | 'session_ended', true> = {

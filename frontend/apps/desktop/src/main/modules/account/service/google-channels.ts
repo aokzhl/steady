@@ -4,10 +4,10 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 
 import { googleChannels, type GoogleReturn } from '../../../../ipc'
-import type { createGoogleAccount } from './google-account'
+import type { createGoogleSignIn } from './google-sign-in'
 
-type GoogleChannelsParts = {
-  google: ReturnType<typeof createGoogleAccount>
+type GoogleChannelsPorts = {
+  google: ReturnType<typeof createGoogleSignIn>
   assertWindow: (event: IpcMainInvokeEvent) => void
   /** The device has entered an account: the space of the one before closes. */
   onEntered: (account: Account) => Promise<void>
@@ -16,7 +16,7 @@ type GoogleChannelsParts = {
 }
 
 const code = z.string().regex(/^\d{6}$/)
-const entry = z.object({
+const entry = z.strictObject({
   email: z.string().min(1).max(320),
   code,
   password: z.string().refine((password) => newPasswordProblem(password) === null),
@@ -25,7 +25,7 @@ const entry = z.object({
 /** What the window may ask of the sign-in through Google. None of it takes or gives a token or a secret. */
 export function handleGoogleChannels(
   ipc: Pick<IpcMain, 'handle'>,
-  { google, assertWindow, onEntered, takeReturn }: GoogleChannelsParts,
+  { google, assertWindow, onEntered, takeReturn }: GoogleChannelsPorts,
 ) {
   function handle<T>(channel: string, schema: z.ZodType<T>, answer: (input: T) => unknown) {
     ipc.handle(channel, (event, input: unknown) => {

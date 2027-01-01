@@ -9,11 +9,6 @@ export const googleSignIn = new GoogleSignIn(googleApi)
 
 /** «Способы входа» of the settings. */
 export const signInMethods = new SignInMethodsStore({
-  readMethods: () => googleApi.readMethods(),
-  start: (purpose) => googleApi.start(purpose),
-  cancel: () => googleApi.cancel(),
-  unlink: () => googleApi.unlink(),
-  requestPasswordCode: (email) => googleApi.requestPasswordCode(email),
-  setPassword: (entry) => googleApi.setPassword(entry),
+  ...googleApi,
   onSessionEnded: () => void currentAccount.refresh(),
 })

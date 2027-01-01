@@ -47,8 +47,8 @@ async function shot(name) {
   await page.emulateMedia({ colorScheme: 'light' })
 }
 
-async function open() {
-  app = await openPackagedApp(scratch, { ...process.env, ...fixture.env })
+async function open(address = null) {
+  app = await openPackagedApp(scratch, { ...process.env, ...fixture.env }, { address })
   page = app.window
   page.setDefaultTimeout(15_000)
   await page.emulateMedia({ colorScheme: 'light' })
@@ -226,7 +226,7 @@ try {
   await shot('settings-methods-taken')
   await press(settings(), 'Отмена')
 
-  // From a session sso has closed another account of Google waits for the consent to leave what is not sent.
+  // From a session sso has closed the account of another Google waits for the consent to leave what is not sent.
   const accountTask = 'Не отправлена'
   await page.getByLabel('Новая задача').fill(accountTask)
   await page.getByLabel('Новая задача').press('Enter')
@@ -236,14 +236,23 @@ try {
   await press(settings(), 'Войти')
   await toBrowser(signInStep())
   comeBack('gleb@mail.test')
-  const warning = step('Войти в другой аккаунт?')
-  await expect(warning).toContainText('Изменения ещё не отправлены.')
-  await press(warning, 'Отмена')
+  const warning = () => step('Войти в другой аккаунт?')
+  await expect(warning()).toContainText('Изменения ещё не отправлены.')
+  await press(warning(), 'Отмена')
   await expect(signInStep()).toContainText(`Сессия ${email} завершилась.`)
   await expect(problem()).toHaveCount(0)
   expect(await page.evaluate(readKind)).toBe('signInRequired')
 
-  // Steady was closed while the person was in the browser: the return finishes the sign-in all the same.
+  // Steady was closed while the person was in the browser: the return starts it, asks the same and finishes the
+  // sign-in, or finds it started again.
+  await toBrowser(signInStep())
+  const stranger = google.googleReturns('gleb@mail.test')
+  await app.close()
+  await open(stranger)
+  await expect(warning()).toContainText('Изменения ещё не отправлены.')
+  expect(await page.evaluate(readKind)).toBe('signInRequired')
+  await press(warning(), 'Отмена')
+  await expect(signInStep()).toContainText(`Сессия ${email} завершилась.`)
   await toBrowser(signInStep())
   const address = google.googleReturns(email)
   await app.close()

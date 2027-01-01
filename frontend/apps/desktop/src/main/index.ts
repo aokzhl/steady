@@ -22,7 +22,7 @@ import { createAppLinks } from './app-links'
 import { outliveOutput } from './closed-output'
 import {
   createDesktopSession,
-  createGoogleAccount,
+  createGoogleSignIn,
   handleGoogleChannels,
   returnAddress,
 } from './modules/account'
@@ -359,7 +359,9 @@ function startApplication() {
     openSteady: life.show,
     assertPanel: (event) => assertSender(event, 'panel'),
   })
-  closeBeforeQuit(app, spaces.close)
+  closeBeforeQuit(app, async () => {
+    await Promise.all([spaces.close(), google.close()])
+  })
   pauseWhenAway(powerMonitor, spaces.suspendSession)
   let retry: NodeJS.Timeout | undefined
   function flushRevocations() {
@@ -991,7 +993,7 @@ function startApplication() {
     return spaces.keepOnly(signedIn.id)
   }
   let returned: GoogleReturn | null = null
-  const google = createGoogleAccount({
+  const google = createGoogleSignIn({
     origin: origins.sso,
     session: account,
     openBrowser: openOutside,
@@ -1068,6 +1070,7 @@ if (app.requestSingleInstanceLock()) {
     if (app.isReady()) life.show()
     links.handedOver(argv, data)
   })
+  links.handedOver(process.argv, null)
   void app.whenReady().then(startApplication)
 } else {
   links.handOver()

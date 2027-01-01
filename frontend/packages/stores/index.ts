@@ -5,7 +5,7 @@ export {
 } from './model/account/google-sign-in.ts'
 export type { LetterCode } from './model/account/letter-code.ts'
 export { SignInMethodsStore, type SignInMethodsApi } from './model/account/sign-in-methods.ts'
-export { tooManyCodes } from './model/account/sign-in-texts.ts'
+export { lastMethodNote } from './model/account/sign-in-texts.ts'
 export { CalendarStore } from './model/calendar.ts'
 export { Command } from './model/command.ts'
 export type { Problem } from './model/command-runner.ts'

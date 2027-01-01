@@ -31,7 +31,10 @@ export function createAppLinks({ app, isOwn }: AppLinksPorts) {
       take = listener
       for (const address of early.splice(0)) listener(address)
     },
-    /** For `second-instance`: what the other copy was opened with. Apart from a Mac it is in its arguments. */
+    /**
+     * What another copy was opened with, for `second-instance`, or this one. Apart from a Mac, as where CI checks
+     * the app, the address is in the arguments.
+     */
     handedOver(argv: string[], data: unknown) {
       const given =
         typeof data === 'object' && data !== null && 'address' in data ? data.address : null

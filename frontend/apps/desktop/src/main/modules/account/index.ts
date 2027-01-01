@@ -1,3 +1,3 @@
 export { createDesktopSession } from './service/account-session'
-export { createGoogleAccount, returnAddress } from './service/google-account'
+export { createGoogleSignIn, returnAddress } from './service/google-sign-in'
 export { handleGoogleChannels } from './service/google-channels'

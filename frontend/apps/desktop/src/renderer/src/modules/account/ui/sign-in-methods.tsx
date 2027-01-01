@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
+import { lastMethodNote } from '@steady/stores'
 import { useForm, useWatch } from 'react-hook-form'
 import { X } from 'lucide-react'
 
@@ -13,7 +14,7 @@ import {
   useFocusBack,
 } from '@/shared/ui/dialog'
 import type { AccountInput } from '../model/account-dialog'
-import { signInMethods as store } from '../model/google-account'
+import { signInMethods as store } from '../model/google-sign-in'
 import { Alert, CodeField, NewPasswordField, Resend } from './account-fields'
 
 type MethodProps = { name: string; state: string; children?: ReactNode }
@@ -68,7 +69,7 @@ export const SignInMethods = observer(function SignInMethods() {
           }
         >
           {isWaiting ? (
-            <Action label="Отмена" onClick={() => store.cancelLink()} />
+            <Action label="Отмена" onClick={() => void store.cancelLink()} />
           ) : (
             methods &&
             (google ? (
@@ -90,11 +91,7 @@ export const SignInMethods = observer(function SignInMethods() {
           )}
         </Method>
       </ul>
-      {isLastGoogle && (
-        <p className="sign-in-note">
-          Google – единственный способ входа. Чтобы отвязать его, сначала задайте пароль.
-        </p>
-      )}
+      {isLastGoogle && <p className="sign-in-note">{lastMethodNote}</p>}
       {problem && <Alert>{problem}</Alert>}
       {isUnread && (
         <div>
