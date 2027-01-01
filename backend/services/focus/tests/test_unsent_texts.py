@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
@@ -167,6 +168,41 @@ def test_a_deleted_task_goes_with_its_subtasks_and_comes_back_with_them(
     until(lambda: set(assistant.texts(owner)) == {"Машина", "Продлить!"})
     # As undoing a creation does it, for good.
     sent_all(focus, access, an_operation("tasks", "delete", task))
+    until(lambda: assistant.texts(owner) == {})
+
+
+def test_a_subtask_added_while_its_task_is_being_deleted_goes_with_it(
+    database_url, focus, assistant, account
+):
+    owner, access = account
+    assistant.indexes[owner] = 1
+    task = str(uuid4())
+    sent_all(focus, access, put("tasks", task, title="Машина"))
+    until(lambda: set(assistant.texts(owner)) == {"Машина"})
+    engine = create_engine(database_url)
+    with ThreadPoolExecutor() as pool, engine.begin() as adding:
+        # The lock of an upload that adds a subtask: the deletion waits for it, other subtasks do not.
+        locked = text("SELECT pg_backend_pid() FROM tasks WHERE id = :id FOR KEY SHARE")
+        holder = adding.execute(locked, {"id": task}).scalar_one()
+
+        def deletion_waits() -> bool:
+            blocked = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+            )
+            with engine.connect() as db:
+                return db.execute(blocked, {"pid": holder}).scalar_one() > 0
+
+        deleting = pool.submit(
+            sent_all, focus, access, an_operation("tasks", "delete", task)
+        )
+        until(deletion_waits)
+        sent_all(
+            focus, access, put("tasks", str(uuid4()), title="Продлить", parent_id=task)
+        )
+        until(lambda: set(assistant.texts(owner)) == {"Машина", "Продлить"})
+        adding.commit()
+        deleting.result(timeout=5)
+    engine.dispose()
     until(lambda: assistant.texts(owner) == {})
 
 

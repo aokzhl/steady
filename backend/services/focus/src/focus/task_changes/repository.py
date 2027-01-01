@@ -150,4 +150,5 @@ def delete_row(connection: Connection, table: SyncedTable, row_id: UUID) -> None
 
 
 def subtasks(connection: Connection, owner: UUID, task: UUID) -> Collection[UUID]:
+    """All of them only if the caller has locked the row of the task: without it one may be added meanwhile."""
     return connection.scalars(text(SUBTASKS), {"owner": owner, "tasks": [task]}).all()
