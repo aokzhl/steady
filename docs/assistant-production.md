@@ -9,7 +9,7 @@
 | | |
 | --- | --- |
 | Сервис | `assistant` в [`.railway/railway.ts`](../.railway/railway.ts): Амстердам, до 512 МБ памяти. Перед выкладкой идут миграции, новая версия принимает запросы после `/health/ready` |
-| Порт 8000 | Для приложений, на него ведёт единственный публичный домен. Адрес приложения берут из `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`) |
+| Порт 8000 | Для приложений, на него ведут `assistant.steadyamal.com` и прежний адрес `*.up.railway.app`, который нужен установленным раньше копиям. Адрес приложения берут из `productionOrigins` (`frontend/packages/native-session/model/production-origins.ts`) |
 | Порт 8001 | Для Focus, внутри проекта. Домена у него нет и быть не должно. Без `ASSISTANT_INTERNAL_SECRET` его никто не слушает |
 | База | `assistant` в общем PostgreSQL, роль `assistant`, расширение `vector` |
 | Секреты | `ASSISTANT_OPENROUTER_API_KEY`, `ASSISTANT_INTERNAL_SECRET` и его копия `FOCUS_ASSISTANT_SECRET` у Focus – скрытые (sealed). `ASSISTANT_DB_PASSWORD` – обычная, как пароли других ролей |
