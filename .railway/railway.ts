@@ -1,6 +1,6 @@
 // Steady production on Railway: sso, Focus, PowerSync, the Assistant and their PostgreSQL.
 // .github/workflows/railway.yml posts the plan on a pull request and applies it on merge.
-// Public domains and the secrets under preserve() are set by hand: neither belongs in this file.
+// Public domains and the secrets under preserve() are set by hand in the dashboard.
 // Why Railway and a self-run PostgreSQL: docs/adr/0014-railway-with-own-postgres.md.
 import { defineRailway, github, preserve, project, service, volume } from "railway/iac";
 
@@ -80,8 +80,10 @@ export default defineRailway(() => {
     env: {
       PORT: "8000",
       SSO_DATABASE_URL: database("sso", "sso"),
-      // The Railway domain is generated in the dashboard.
-      SSO_ISSUER: "https://${{sso.RAILWAY_PUBLIC_DOMAIN}}",
+      // Written out and not taken from RAILWAY_PUBLIC_DOMAIN, which a new domain in the dashboard changes: sso
+      // then named itself differently from what Focus and the Assistant expect, and nobody could sign in.
+      // Changing it restarts all three, and Google needs the new callback address first.
+      SSO_ISSUER: "https://sso-production-e34d29db.up.railway.app",
       // RSA private key in PEM, set once in the dashboard as a sealed variable. Replacing it
       // keeps users signed in: refresh tokens live in the sso database, not in the key.
       SSO_SIGNING_KEY: preserve(),
