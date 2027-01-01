@@ -707,9 +707,10 @@ test('the subtasks move to another day with their task', async () => {
   await openLists(layout())
   await press('Подзадачи: Макет')
   await otherDevice(() => {
-    stored()[0]!.scheduledOn = '2026-12-01'
+    // The app leaves out the present year, so this one is long over.
+    stored()[0]!.scheduledOn = '2020-12-01'
   })
   await showList(/^Все задачи/)
   await press('Макет › Черновик')
-  expect(screen.getByLabelText('Расписание: 1 дек.')).toBeVisible()
+  expect(screen.getByLabelText('Расписание: 1 дек. 2020')).toBeVisible()
 })
