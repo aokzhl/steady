@@ -1,10 +1,10 @@
 /**
- * The public addresses of Steady in production, which the apps a user installs go to. Railway made them in
- * its dashboard; an own domain replaces them here.
+ * The public addresses of Steady in production, which the apps a user installs go to. The ones Railway gave
+ * the services before, *.up.railway.app, stay on for the copies installed until January 2027.
  */
 export const productionOrigins = {
-  sso: 'https://sso-production-e34d29db.up.railway.app',
-  focus: 'https://focus-production-f0dfd510.up.railway.app',
-  sync: 'https://powersync-production-1ba7b779.up.railway.app',
-  assistant: 'https://assistant-production-2163c2b5.up.railway.app',
+  sso: 'https://auth.steadyamal.com',
+  focus: 'https://api.steadyamal.com',
+  sync: 'https://sync.steadyamal.com',
+  assistant: 'https://assistant.steadyamal.com',
 } as const
