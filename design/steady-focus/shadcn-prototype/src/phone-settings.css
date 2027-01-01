@@ -59,7 +59,7 @@
   border-radius: 16px;
   font-size: 14px;
 }
-.phone-settings-row > span { flex: 1; min-width: 0; }
+.phone-settings-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .phone-settings-row > svg:first-child { color: var(--primary); }
 .phone-settings-row > svg:last-child, .phone-settings-profile > svg:last-child { color: var(--muted-foreground); }
 .phone-settings-row input[type="radio"] { width: 17px; height: 17px; flex: none; accent-color: var(--primary); }
@@ -76,6 +76,7 @@
 .phone-settings-card > .phone-settings-row:first-child:not(:last-child) { border-radius: 16px 16px 0 0; }
 .phone-settings-row small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone-settings-heading { margin: 6px 0 -5px 6px; color: var(--muted-foreground); font-size: 12px; font-weight: 620; }
+.phone-settings [role="alert"] { color: var(--destructive); font-size: 13px; }
 .phone-settings .phone-settings-note { padding-inline: 6px; font-size: 13px; }
 .phone-settings .phone-settings-lead { color: var(--muted-foreground); font-size: 14px; line-height: 1.45; }
 .phone-settings-lead strong { color: var(--foreground); font-weight: 600; }

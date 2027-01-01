@@ -1286,6 +1286,102 @@ Object.assign(phoneShots, {
   },
 })
 
+// «Вход через Google» and «Способы входа» (#398, #399), the same shots on the Mac (#401) and the phones
+// (#402). `google-answer` is what comes back from the browser, see sign-in-methods.tsx.
+const openSignIn = async (actions, values = {}) => {
+  if (actions.platform !== 'mac') return phoneSignIn(actions, values)
+  await seed(actions.page, actions.reload, values)
+  await account()(actions)
+}
+const google = (answer, next) => async (actions) => {
+  await openSignIn(actions, { 'google-answer': answer, 'focus-records': [] })
+  await actions.click('Продолжить с Google')
+  await next?.(actions)
+  await actions.settle()
+}
+const appears = (text) => ({ page }) => page.getByText(text).filter({ visible: true }).first().waitFor()
+const noAccount = appears('Аккаунта с этим Google ещё нет')
+const methods = (google, password, next) => async (actions) => {
+  const values = { ...signedIn, 'sign-in-methods': { google, password }, 'google-answer': 'taken' }
+  if (actions.platform === 'mac') {
+    await seed(actions.page, actions.reload, values)
+    await actions.side(/^Сегодня/)
+    await actions.click(/^Аккаунт$/)
+    await actions.page.getByRole('menuitem', { name: 'Настройки…' }).click()
+  } else {
+    await phoneSettings(actions, values)
+    await actions.click(/^anna@example\.com/)
+  }
+  await next?.(actions)
+  await actions.settle()
+}
+const linkedGoogle = 'anna.steady@gmail.com'
+const signInShots = {
+  'account-google-waiting': google('waiting', appears(/Продолжите в браузере/)),
+  'account-google-error': google('failed', appears(/Не удалось войти через Google/)),
+  'account-google-offline': google('offline', appears(/Нет сети/)),
+  'account-google-no-account': google('new', noAccount),
+  // «Войти в существующий» of that question.
+  'account-google-existing': google('new', async (actions) => {
+    await noAccount(actions)
+    await actions.click('Войти в существующий')
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+  }),
+  'account-google-code': timed(async (actions) => {
+    await openSignIn(actions, { 'google-answer': 'unverified' })
+    await actions.freeze()
+    await actions.click('Продолжить с Google')
+    await actions.tick(1200)
+    await typeIn(actions.page, 'Код', '246810')
+    await actions.tick(12_000)
+  }),
+  // The email had an account: signed in, and the notice after the offer to move the guest data.
+  'account-google-linked': google('existing', async (actions) => {
+    await appears('Перенести гостевые данные в аккаунт?')(actions)
+    await actions.click('Оставить в гостевом режиме')
+  }),
+  'settings-methods': methods(linkedGoogle, true),
+  // The password alone is `settings` on the Mac and `account-menu-pending` on the phones.
+  'settings-methods-google': methods(linkedGoogle, false),
+  'settings-methods-unlink': methods(linkedGoogle, true, ({ click }) => click('Отвязать…')),
+  'settings-methods-taken': methods(null, true, async (actions) => {
+    await actions.click('Привязать')
+    await appears(/уже привязан к другому аккаунту/)(actions)
+  }),
+  'settings-methods-set-password': timed(
+    methods(linkedGoogle, false, async (actions) => {
+      await actions.freeze()
+      await actions.click('Задать…')
+      await typeIn(actions.page, 'Код', '246810')
+      await typeIn(actions.page, 'Новый пароль', 'steady-2026')
+      await actions.tick(5_000)
+    }),
+  ),
+}
+Object.assign(macShots, signInShots)
+Object.assign(phoneShots, signInShots, {
+  // The registration by email, new on the phones; the same states as on the Mac.
+  'account-sign-up': async (actions) => {
+    await phoneSignIn(actions, { 'account-mail-fails': true })
+    await actions.click('Создать аккаунт')
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.click('Создать аккаунт')
+  },
+  'account-confirm-email': timed(async (actions) => {
+    await phoneSignIn(actions)
+    await actions.click('Создать аккаунт')
+    await actions.freeze()
+    await typeIn(actions.page, 'Email', 'anna@example.com')
+    await typeIn(actions.page, 'Пароль', 'steady-2026')
+    await actions.click('Создать аккаунт')
+    await typeIn(actions.page, 'Код', '246801')
+    await actions.click('Подтвердить')
+    await actions.tick(12_000)
+  }),
+})
+
 // «＋» → «Подробнее»: the full form keeps the title of the sheet.
 async function fullForm(actions, title) {
   await list(actions, /^Сегодня/)

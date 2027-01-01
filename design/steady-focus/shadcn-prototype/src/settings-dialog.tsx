@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import type { PomodoroPlan } from "./model";
 import { PomodoroSettingsDialog } from "./pomodoro-settings";
 import { isPhonePreview } from "./preview-platform";
+import { SignInMethods, type Methods } from "./sign-in-methods";
 import { planSummary } from "./task-panels";
 
 // «Настройки» of the MVP (M15 (#136)): the theme of the device, the profile name, the general pomodoro
@@ -33,6 +34,9 @@ export const initialOf = (name: string) => Array.from(name)[0]?.toLocaleUpperCas
 
 export type SettingsProps = {
   account: string | null;
+  methods: Methods;
+  setMethods: (methods: Methods) => void;
+  onPassword: () => void;
   profileName: string;
   setProfileName: (name: string) => void;
   theme: Theme;
@@ -50,7 +54,7 @@ export type SettingsProps = {
 
 // The Mac dialog keeps the layout of the account dialog (#125, #189): its width, the actions on the
 // right with the main one last. The name and the theme apply on «Сохранить».
-export function SettingsDialog({ account, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, onClose, assistant }: SettingsProps) {
+export function SettingsDialog({ account, methods, setMethods, onPassword, profileName, setProfileName, theme, setTheme, plan, setPlan, cycles, resetCycle, signIn, signOut, onClose, assistant }: SettingsProps) {
   const [name, setName] = useState(profileName);
   const [choice, setChoice] = useState<Theme>(theme);
   const [pomodoro, setPomodoro] = useState(false);
@@ -116,6 +120,12 @@ export function SettingsDialog({ account, profileName, setProfileName, theme, se
                 </div>
               )}
             </section>
+            {account && (
+              <section aria-labelledby={`${formId}-methods`}>
+                <h3 id={`${formId}-methods`}>Способы входа</h3>
+                <SignInMethods methods={methods} setMethods={setMethods} onPassword={onPassword} />
+              </section>
+            )}
           </form>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>Отмена</Button>

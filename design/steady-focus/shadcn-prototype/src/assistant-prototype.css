@@ -174,7 +174,7 @@
 .phone-preview .as-composer form > button { width: 36px; height: 36px; border-radius: 12px; }
 .phone-preview .as-decide { max-height: 62%; overflow: auto; padding: 10px 12px calc(var(--safe-bottom) + 6px); border-top: 1px solid var(--border); background: var(--popover); border-radius: 22px 22px 0 0; box-shadow: var(--elevation-popover); }
 .phone-preview .as-decide .as-card { border: 0; background: none; }
-.phone-preview .ios-nav-primary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.phone-preview .ios-nav-primary:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 700px) { .as-switcher { max-width: 100vw; overflow: auto; } .as-switcher b { min-width: 0; } .as-switcher b span { display: none; } }
 @media (prefers-reduced-motion: reduce) { .as-working { animation: none; } }
 .phone-preview .as-head > .ios-session-capsule { width: auto; height: 34px; margin-left: 6px; }

@@ -8,15 +8,21 @@ import {
 import { Input } from "@/components/ui/input";
 import { readPreviewStorage } from "./storage";
 import { SettingsDialog, type SettingsProps } from "./settings-dialog";
+import {
+  ExistingText, googleTitle, linkedNotice, noAccountTitle, NoAccountText, PasswordForm, passwordTitle, Providers, UnverifiedText, useGoogle, useMethods, WaitingText,
+} from "./sign-in-methods";
 
 // The account dialog of the window (#125) with the steps of #189, #190 and the guest import offer of
 // #192, #193. The prototype has no sso: any password signs in, the code is 246810, and
 // `account-mail-fails` in the preview storage makes sending a code fail.
-type Step = "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import";
+// The steps of Google (#398): the question about creating an account, the sign-in that links Google
+// to an account there is, and the code for an email Google does not vouch for.
+type Step = "signIn" | "signUp" | "confirm" | "reset" | "resetCode" | "import" | "noAccount" | "existing" | "unverified";
 export const accountCode = "246810";
 const titles: Record<Step, string> = {
   signIn: "Вход в Steady", signUp: "Регистрация", confirm: "Подтвердите email", reset: "Восстановление пароля",
   resetCode: "Восстановление пароля", import: "Перенести гостевые данные в аккаунт?",
+  noAccount: noAccountTitle, existing: "Вход в Steady", unverified: "Подтвердите email",
 };
 
 export type GuestData = { tasks: number; results: number; settings: boolean };
@@ -85,8 +91,10 @@ export function useImport(onImport: () => void, done: () => void) {
   return { importing, error, start, label: importing ? "Переносим…" : error ? "Повторить" : "Перенести" };
 }
 
-function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
-  open: boolean; onOpenChange: (open: boolean) => void; guest: GuestData; onSignedIn: (email: string) => void; onImport: () => void;
+function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport, onLinked }: {
+  open: boolean; onOpenChange: (open: boolean) => void; guest: GuestData; onImport: () => void;
+  // `google` is the one the account was just entered with or linked to.
+  onSignedIn: (email: string, google: string | null, password: boolean) => void; onLinked: (email: string) => void;
 }) {
   const [step, setStep] = useState<Step>("signIn");
   const [email, setEmail] = useState("");
@@ -95,13 +103,27 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   const [error, setError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
   const [resendAt, setResendAt] = useState(0);
-  const move = useImport(onImport, () => onOpenChange(false));
+  const [googleEmail, setGoogleEmail] = useState("");
+  const [linked, setLinked] = useState(false);
+  const move = useImport(onImport, close);
+  const google = useGoogle("Не удалось войти через Google. Повторите попытку.", result => {
+    setGoogleEmail(result.email);
+    if (result.answer === "existing") googleSignedIn(result.email, true);
+    else if (result.answer === "unverified") sendCode("unverified");
+    else go("noAccount");
+  });
 
-  useEffect(() => { if (open) go("signIn"); }, [open]);
+  useEffect(() => { if (open) { setLinked(false); go("signIn"); } else google.cancel(); }, [open]);
+
+  function close() {
+    onOpenChange(false);
+    if (linked) onLinked(email);
+  }
 
   function go(next: Step) {
     setStep(next);
     setError(null);
+    google.forget();
     setEntered("");
     setAttempts(0);
   }
@@ -117,10 +139,23 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   }
 
   function signedIn() {
-    onSignedIn(email);
+    onSignedIn(email, step === "existing" ? googleEmail : null, true);
+    setLinked(step === "existing");
+    offerImport(email, step === "existing");
+  }
+
+  function googleSignedIn(email: string, password: boolean) {
+    setEmail(email);
+    onSignedIn(email, email, password);
+    setLinked(password);
+    offerImport(email, password);
+  }
+
+  function offerImport(email: string, linked: boolean) {
     // Q20 (#136) (а): the offer comes after every sign-in while the guest has data.
-    if (hasGuestData(guest)) go("import");
-    else onOpenChange(false);
+    if (hasGuestData(guest)) return go("import");
+    onOpenChange(false);
+    if (linked) onLinked(email);
   }
 
   function checkCode(event: FormEvent, after: () => void) {
@@ -141,26 +176,43 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* The import offer needs room for its two actions in one row. */}
-      <DialogContent className={step === "import" ? "w-[min(30rem,calc(100vw-2rem))] gap-4 sm:max-w-[30rem]" : "w-[min(24rem,calc(100vw-2rem))] gap-4"}>
-        <DialogTitle>{titles[step]}</DialogTitle>
-        {step === "signIn" && (
+    <Dialog open={open} onOpenChange={next => next ? onOpenChange(true) : close()}>
+      {/* The import offer and the question about creating an account need room for their two actions in one row. */}
+      <DialogContent onOpenAutoFocus={event => { event.preventDefault(); document.getElementById("account-email")?.focus(); }}
+        className={step === "import" || (step === "noAccount" && !google.waiting) ? "w-[min(30rem,calc(100vw-2rem))] gap-4 sm:max-w-[30rem]" : "w-[min(24rem,calc(100vw-2rem))] gap-4"}>
+        <DialogTitle>{google.waiting ? googleTitle : titles[step]}</DialogTitle>
+        {google.waiting ? <>
+          <DialogDescription><WaitingText /></DialogDescription>
+          {submitRow(<Button variant="outline" onClick={google.cancel}>Отмена</Button>)}
+        </> : <>
+        {step === "noAccount" && <>
+          <DialogDescription><NoAccountText google={googleEmail} /></DialogDescription>
+          {submitRow(<>
+            <Button variant="outline" onClick={() => go("existing")}>Войти в существующий</Button>
+            <Button onClick={() => googleSignedIn(googleEmail, false)}>Создать аккаунт</Button>
+          </>)}
+        </>}
+        {(step === "signIn" || step === "existing") && (
           <form className="grid gap-4" onSubmit={event => { event.preventDefault(); signedIn(); }}>
-            <DialogDescription className="sr-only">Email и пароль аккаунта Steady</DialogDescription>
+            {step === "existing" ? <DialogDescription><ExistingText google={googleEmail} /></DialogDescription> : <>
+              <DialogDescription className="sr-only">Google или email и пароль аккаунта Steady</DialogDescription>
+              <Providers google={google} />
+            </>}
             {emailField}
             <Field id="account-password" label="Пароль">
               <Input id="account-password" type="password" autoComplete="current-password" required maxLength={1024} value={password} onChange={event => setPassword(event.target.value)} />
             </Field>
             <Button type="button" variant="link" size="sm" className="-mt-2 h-auto justify-self-start px-0" onClick={() => go("reset")}>Забыли пароль?</Button>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button type="button" variant="ghost" onClick={() => go("signUp")}>Создать аккаунт</Button>
+              {step === "existing" ? <Button type="button" variant="ghost" onClick={() => go("noAccount")}>Назад</Button> :
+                <Button type="button" variant="ghost" onClick={() => go("signUp")}>Создать аккаунт</Button>}
               <Button type="submit">Войти</Button>
             </div>
           </form>
         )}
         {step === "signUp" && (
           <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (password.length >= 8) sendCode("confirm"); }}>
+            <Providers google={google} />
             <DialogDescription>Мы отправим на email код подтверждения.</DialogDescription>
             {emailField}
             <Field id="account-new-password" label="Пароль" hint="Не короче 8 символов">
@@ -173,14 +225,15 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
             </div>
           </form>
         )}
-        {(step === "confirm" || step === "resetCode") && (
-          <form className="grid gap-4" onSubmit={event => checkCode(event, step === "confirm" ? signedIn : () => password.length >= 8 && signedIn())}>
+        {(step === "confirm" || step === "resetCode" || step === "unverified") && (
+          <form className="grid gap-4" onSubmit={event => checkCode(event, step === "unverified" ? () => go("noAccount") :
+            step === "confirm" ? signedIn : () => password.length >= 8 && signedIn())}>
             <DialogDescription>
-              Код из 6 цифр отправлен на <strong className="text-foreground">{email}</strong>.
+              {step === "unverified" ? <UnverifiedText google={googleEmail} /> : <>Код из 6 цифр отправлен на <strong className="text-foreground">{email}</strong>.</>}
               {step === "confirm" && <> <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={() => go("signUp")}>Изменить email</Button></>}
             </DialogDescription>
             <Field id="account-code" label="Код">
-              <Input id="account-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="account-code" aria-invalid={!!error || undefined}
+              <Input id="account-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="account-code" aria-invalid={!!error || undefined}
                 value={entered} onChange={event => { setEntered(event.target.value.replace(/\D/g, "")); setError(null); }} />
             </Field>
             {error && <Alert>{error}</Alert>}
@@ -190,7 +243,10 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
               </Field>
             )}
             <Resend until={resendAt} send={() => sendCode(step)} />
-            {submitRow(<Button type="submit" disabled={entered.length !== 6}>{step === "confirm" ? "Подтвердить" : "Сменить пароль"}</Button>)}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {step === "unverified" && <Button type="button" variant="ghost" className="mr-auto" onClick={() => go("signIn")}>Назад ко входу</Button>}
+              <Button type="submit" disabled={entered.length !== 6}>{step === "resetCode" ? "Сменить пароль" : "Подтвердить"}</Button>
+            </div>
           </form>
         )}
         {step === "reset" && (
@@ -212,11 +268,12 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
             <ImportList guest={guest} />
             {move.error && <Alert>{move.error}</Alert>}
             {submitRow(<>
-              <Button variant="outline" disabled={move.importing} onClick={() => onOpenChange(false)}>Оставить в гостевом режиме</Button>
+              <Button variant="outline" disabled={move.importing} onClick={close}>Оставить в гостевом режиме</Button>
               <Button disabled={move.importing} onClick={move.start}>{move.label}</Button>
             </>)}
           </>
         )}
+        </>}
       </DialogContent>
     </Dialog>
   );
@@ -224,11 +281,13 @@ function AccountDialog({ open, onOpenChange, guest, onSignedIn, onImport }: {
 
 // The account menu of the window header (#125, #238): «Войти…» or the email with «Выйти», and
 // «Настройки…» for both.
-export function AccountMenu({ account, setAccount, guest, onImport, settings }: {
+export function AccountMenu({ account, setAccount, guest, onImport, notify, settings }: {
   account: string | null; setAccount: (email: string | null) => void; guest: GuestData; onImport: () => void;
-  settings: Omit<SettingsProps, "account" | "signIn" | "signOut" | "onClose">;
+  notify: (text: string) => void;
+  settings: Omit<SettingsProps, "account" | "methods" | "setMethods" | "onPassword" | "signIn" | "signOut" | "onClose">;
 }) {
-  const [dialog, setDialog] = useState<"account" | "settings" | null>(null);
+  const [dialog, setDialog] = useState<"account" | "settings" | "password" | null>(null);
+  const [methods, setMethods] = useMethods();
   return (
     <>
       <DropdownMenu>
@@ -244,11 +303,18 @@ export function AccountMenu({ account, setAccount, guest, onImport, settings }: 
         </DropdownMenuContent>
       </DropdownMenu>
       <AccountDialog open={dialog === "account"} onOpenChange={open => setDialog(open ? "account" : null)} guest={guest}
-        onSignedIn={setAccount} onImport={onImport} />
+        onSignedIn={(email, google, password) => { setAccount(email); setMethods({ google, password }); }} onImport={onImport} onLinked={email => notify(linkedNotice(email))} />
       {dialog === "settings" && (
-        <SettingsDialog {...settings} account={account} onClose={() => setDialog(null)}
+        <SettingsDialog {...settings} account={account} methods={methods} setMethods={setMethods} onPassword={() => setDialog("password")} onClose={() => setDialog(null)}
           signIn={() => setDialog("account")} signOut={() => setAccount(null)} />
       )}
+      <Dialog open={dialog === "password"} onOpenChange={open => setDialog(open ? "password" : "settings")}>
+        <DialogContent className="w-[min(24rem,calc(100vw-2rem))] gap-4">
+          <DialogTitle>{passwordTitle(methods.password)}</DialogTitle>
+          {account && <PasswordForm account={account} has={methods.password} lead={text => <DialogDescription>{text}</DialogDescription>} submitClass="justify-self-end"
+            onDone={() => { setMethods({ ...methods, password: true }); setDialog("settings"); }} />}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
