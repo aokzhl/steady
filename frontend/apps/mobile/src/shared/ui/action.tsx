@@ -11,6 +11,7 @@ import {
   touchTarget,
   typography,
   useColors,
+  useColorTheme,
 } from './theme'
 
 export type ActionProps = {
@@ -65,11 +66,16 @@ export function Action({
   ref,
 }: ActionProps) {
   const colors = useColors()
+  const theme = useColorTheme()
   const surface = {
     filled: { background: colors.primary, foreground: colors['primary-foreground'] },
     danger: { background: colors.destructive, foreground: colors['destructive-foreground'] },
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
-    outline: { background: colors.background, foreground: colors.foreground },
+    // The mockups raise it over the screen in both themes.
+    outline: {
+      background: colors[theme === 'dark' ? 'popover' : 'background'],
+      foreground: colors.foreground,
+    },
     text: { background: 'transparent', foreground: colors.foreground },
     quiet: { background: 'transparent', foreground: colors['muted-foreground'] },
     link: { background: 'transparent', foreground: colors.primary },
