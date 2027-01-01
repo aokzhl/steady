@@ -1,7 +1,8 @@
 """The registry of synced tables: what `POST /task-changes` accepts for each of them.
 
 A synced table or column joins by its description here, a migration and a Sync Stream query;
-the engine in `focus.task_changes.service` has no code of its own per table (docs/task-sync.md).
+the engine in `focus.task_changes.service` has no code of its own per table (docs/task-sync.md),
+except that it notes the `tasks` whose texts an upload changes, for the Assistant.
 """
 
 from focus.task_changes.tables import tasks

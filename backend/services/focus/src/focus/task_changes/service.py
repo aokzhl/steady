@@ -1,6 +1,6 @@
 """`POST /task-changes`: one engine applies changes of every table in the registry."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -40,6 +40,8 @@ class AccountChanges:
 
     def __init__(self, connection: Connection, owner: UUID, now: datetime):
         self.connection, self.owner, self.now = connection, owner, now
+        self.changed_texts: set[UUID] = set()
+        """The tasks whose texts the upload changes."""
 
     def apply(
         self, table: SyncedTable, operation: Any
@@ -213,6 +215,12 @@ class AccountChanges:
             return target.applied({})
         if existing["owner_id"] != self.owner:
             return target.rejected("refused")
+        if target.table.name == "tasks":
+            # The database deletes the subtasks along. Read before the lock of the task, one that another
+            # upload adds meanwhile would go without a word to the Assistant (#416).
+            self.changed_texts.update(
+                repository.subtasks(self.connection, self.owner, target.row_id)
+            )
         try:
             with self.connection.begin_nested():
                 repository.delete_row(self.connection, target.table, target.row_id)
@@ -247,28 +255,21 @@ def apply_changes(
     """Applies the operations of one upload in one transaction, together with the marks of changed texts."""
     with database.begin() as connection:
         changing = AccountChanges(connection, owner, datetime.now(UTC))
-        changed_texts: set[UUID] = set()
         outcomes = []
         for operation in operations:
-            changed_texts.update(texts_changed_by(operation, connection, owner))
+            if changes_text(operation):
+                changing.changed_texts.add(operation.row_id)
             outcomes.append(apply_once(changing, registry[operation.table], operation))
-        if changed_texts:
-            keep_changed_texts(connection, owner, changed_texts)
+        if changing.changed_texts:
+            keep_changed_texts(connection, owner, changing.changed_texts)
     return outcomes
 
 
-def texts_changed_by(
-    operation: Any, connection: Connection, owner: UUID
-) -> Collection[UUID]:
-    """The tasks whose texts the operation changes. Asked before it: a deletion takes the subtasks along."""
+def changes_text(operation: Any) -> bool:
+    """Whether the operation changes the text of the task it names."""
     if operation.table != "tasks":
-        return ()
-    if operation.op == "patch" and not OF_TEXT & operation.data.model_fields_set:
-        return ()
-    if operation.op != "delete":
-        return (operation.row_id,)
-    subtasks = repository.subtasks(connection, owner, operation.row_id)
-    return (operation.row_id, *subtasks)
+        return False
+    return operation.op != "patch" or bool(OF_TEXT & operation.data.model_fields_set)
 
 
 def apply_once(
