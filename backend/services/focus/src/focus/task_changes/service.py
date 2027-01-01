@@ -216,8 +216,8 @@ class AccountChanges:
         if existing["owner_id"] != self.owner:
             return target.rejected("refused")
         if target.table.name == "tasks":
-            # The database deletes the subtasks along. They are read under the lock of the task, which
-            # lets no other upload add one: a subtask added before the lock is among them.
+            # The database deletes the subtasks along. Read before the lock of the task, one that another
+            # upload adds meanwhile would go without a word to the Assistant (#416).
             self.changed_texts.update(
                 repository.subtasks(self.connection, self.owner, target.row_id)
             )
