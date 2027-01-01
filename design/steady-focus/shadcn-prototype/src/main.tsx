@@ -558,7 +558,7 @@ function App() {
                 {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
               </Button>
               {hasAssistant && <Button variant="ghost" size="sm" aria-pressed={assistantOpen} onClick={() => assistantOpen ? setAssistantOpen(false) : showAssistant()}><Sparkles />Ассистент<kbd className="app-kbd"><CommandIcon /> J</kbd></Button>}
-              <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} settings={settings} />
+              <AccountMenu account={account} setAccount={setAccount} guest={guest} onImport={onImport} notify={label => setNotice({ label })} settings={settings} />
               <Button variant="ghost" size="sm" onClick={() => { setGlobalSearch(false); setSearchOpen(true); }} aria-label="Поиск">
                 <Search /><span className="sr-only md:not-sr-only">Поиск</span><kbd className="app-kbd"><CommandIcon /> K</kbd>
               </Button>
@@ -576,7 +576,7 @@ function App() {
             <ModuleSurface show={module === "report"}><ReportPanel tasks={tasks} focus={focus} project={reportProject} onProject={setReportProject} /></ModuleSurface>
             {isPhonePreview && <ModuleSurface show={module === "settings"}>
               <PhoneSettings page={settingsPage} onPageChange={setSettingsPage} account={account} setAccount={setAccount} {...settings}
-                guest={guest} onImport={onImport} pending={focus.records.filter(record => record.delivery === "pending").length} />
+                guest={guest} onImport={onImport} notify={label => setNotice({ label })} pending={focus.records.filter(record => record.delivery === "pending").length} />
             </ModuleSurface>}
             </div>
           </main>
