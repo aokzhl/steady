@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The HTTPS stand: sso, Focus, the Assistant with a scripted model, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
+# The HTTPS stand: sso, a stand-in for Google, Focus, the Assistant with a scripted model, PostgreSQL, Mailpit, a real PowerSync Service and accounts A and B. Run from
 # the root after `mise run setup`; needs Docker. Arguments name the checks to run in order:
-#   auth     registration, password reset, session contracts, token lifetimes of sso and Focus, a reply of the Assistant
+#   auth     registration, password reset, sign-in through Google, session contracts, token lifetimes of sso and Focus, a reply of the Assistant
 #   sync     MVP 27–30 with two package clients on Node as the Mac and the iPhone; `--part 1/2` after it
 #            runs one half of `replication-smoke.ts`, for two machines at the same time
 #   desktop  the packaged Steady.app, packaged again if its sources have changed; the arguments after
@@ -102,9 +102,13 @@ export SSL_CERT_FILE="$scratch/tls.pem" NODE_EXTRA_CA_CERTS="$scratch/tls.pem" S
 # tooling/device-link.mjs answers with the stand's certificate for a closed session.
 export STEADY_API_KEY_FILE="$scratch/tls.key"
 export SSO_SIGNING_KEY_FILE="$scratch/sign.pem"
-export SSO_ISSUER=https://steady.test/sso FOCUS_ISSUER=https://steady.test/sso ASSISTANT_ISSUER=https://steady.test/sso
+free_port() { node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })'; }
+# The browser comes back from Google to the issuer, so it is the address sso really has.
+sso_port=$(free_port)
+export SSO_ISSUER="https://127.0.0.1:$sso_port"
+export FOCUS_ISSUER="$SSO_ISSUER" ASSISTANT_ISSUER="$SSO_ISSUER"
 # Focus hands the texts of the tasks over to the Assistant on a port of its own, with a secret of both.
-internal=127.0.0.1:$(node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
+internal=127.0.0.1:$(free_port)
 ASSISTANT_INTERNAL_SECRET=$(openssl rand -hex 24)
 export ASSISTANT_INTERNAL_ADDRESS="$internal" FOCUS_ASSISTANT_URL="http://$internal"
 export ASSISTANT_INTERNAL_SECRET FOCUS_ASSISTANT_SECRET="$ASSISTANT_INTERNAL_SECRET"
@@ -117,10 +121,10 @@ chmod 644 "$SSL_CERT_FILE"
 openssl genrsa -out "$SSO_SIGNING_KEY_FILE" 2048 2>/dev/null
 
 start_service() {
-  local name=$1 dir="$root/backend/services/$1" addr
+  local name=$1 dir="$root/backend/services/$1" port=${2:-0} addr
   (cd "$dir" && .venv/bin/alembic upgrade head)
   (cd "$dir" && exec .venv/bin/uvicorn "$name.app:create_app" --factory --app-dir src \
-     --host 127.0.0.1 --port 0 --ssl-keyfile "$scratch/tls.key" --ssl-certfile "$SSL_CERT_FILE") \
+     --host 127.0.0.1 --port "$port" --ssl-keyfile "$scratch/tls.key" --ssl-certfile "$SSL_CERT_FILE") \
      >"$scratch/$name.log" 2>&1 &
   pids+=("$!")
   for ((i=0; i<100; i++)); do
@@ -135,7 +139,19 @@ start_service() {
   return 1
 }
 
-start_service sso
+# Answers in place of Google and asks on its page who signs in: see the file. No real key is used here.
+export SSO_GOOGLE_CLIENT_ID=stand SSO_GOOGLE_CLIENT_SECRET=stand-secret
+"$root/backend/services/sso/.venv/bin/python" "$root/backend/services/sso/tests/google_stand_in.py" >"$scratch/google.log" 2>&1 &
+pids+=("$!")
+for ((i=0; i<100; i++)); do
+  SSO_GOOGLE_STAND_IN=$(sed -nE 's|^(http://127\.0\.0\.1:[0-9]+)$|\1|p' "$scratch/google.log")
+  [[ -n $SSO_GOOGLE_STAND_IN ]] && break
+  sleep 0.1
+done
+[[ -n $SSO_GOOGLE_STAND_IN ]] || { cat "$scratch/google.log" >&2; exit 1; }
+export SSO_GOOGLE_STAND_IN
+
+start_service sso "$sso_port"
 export STEADY_SSO_ORIGIN="$service_url" FOCUS_JWKS_URL="$service_url/.well-known/jwks.json"
 export ASSISTANT_JWKS_URL="$FOCUS_JWKS_URL"
 start_service focus
@@ -148,7 +164,6 @@ if [[ $(uname -s) == Linux ]]; then
   # Without Docker Desktop the host alias would lead to the host, but sso listens on loopback
   # only: a forwarder on the stand network's gateway passes PowerSync's JWKS requests to sso.
   gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$network")
-  sso_port=${STEADY_SSO_ORIGIN##*:}
   node -e '
     const net = require("node:net")
     const [host, port] = process.argv.slice(1)
@@ -216,6 +231,7 @@ while (($#)); do
     auth)
       python3 tooling/session-contract-smoke.py || failed+=(session-contract)
       python3 tooling/registration-smoke.py || failed+=(registration)
+      python3 tooling/google-smoke.py "$scratch/sso.log" || failed+=(google)
       python3 tooling/assistant-smoke.py || failed+=(assistant)
       PYTHONPATH="$root/backend/services/sso/src" "$root/backend/services/sso/.venv/bin/python" \
         -m pytest -q tooling/test_session_expiry.py || failed+=(session-expiry)

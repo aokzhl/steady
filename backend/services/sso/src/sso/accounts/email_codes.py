@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from sso.accounts import repository
 from sso.accounts.tables import EmailCode
 
-Purpose = Literal["confirm_email", "reset_password"]
+Purpose = Literal["confirm_email", "reset_password", "provider_sign_in"]
 
 CODE_LIFETIME = timedelta(minutes=15)
 RESEND_INTERVAL = timedelta(seconds=60)

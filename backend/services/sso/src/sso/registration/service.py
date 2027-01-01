@@ -39,8 +39,18 @@ from sso.registration.letters import (
     confirmation_letter,
     reset_letter,
 )
-from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
-from sso.sessions.service import close_sessions
+from sso.registration.schemas import (
+    CodeRequest,
+    NewAccount,
+    NewPasswordByCode,
+    RedeemedCode,
+)
+from sso.sessions.service import (
+    close_other_sessions,
+    close_sessions,
+    lock_current_session,
+    session_ended,
+)
 
 # The apps wait a little longer than this for the answer.
 DELIVERY_TIMEOUT = 8
@@ -86,6 +96,11 @@ async def send_registration(
 ) -> None:
     letter = await hashing.run(registration_letter, form, engine, code_key)
     # Every registration sends a letter, so its failure does not tell whether an account exists.
+    await deliver(letter, engine, outbox)
+
+
+async def deliver(letter: Letter, engine: Engine, outbox: Outbox) -> None:
+    """Waits until the mail service takes the letter of a code. A code it did not take is void."""
     delivery = asyncio.wrap_future(outbox.send(letter))
     try:
         delivered = await asyncio.wait_for(delivery, DELIVERY_TIMEOUT)
@@ -184,7 +199,14 @@ def redeem(
             raise HTTPException(429, "Too many attempts", headers=NO_STORE) from None
         if redeemed and password_hash:
             existing_account = own_account(db, form.email, password_hash)
-            if existing_account:
+            if isinstance(form, NewPasswordByCode) and form.refresh_token:
+                # From the settings: the person stays signed in here, and nowhere else.
+                token = form.refresh_token.get_secret_value()
+                current = lock_current_session(db, token, datetime.now(UTC))
+                if current.account.id != existing_account:
+                    raise session_ended()
+                close_other_sessions(db, current)
+            elif existing_account:
                 close_sessions(db, existing_account)
             end_registration(db, form.email)
     # Commit the failed attempt before signaling the refusal to the caller.

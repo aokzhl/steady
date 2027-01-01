@@ -10,8 +10,10 @@ from http.client import HTTPException as HttpProtocolError
 from typing import Protocol
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 from uuid import UUID
+
+from sso.core.http import NoRedirects
 
 log = logging.getLogger("sso.mail")
 
@@ -34,11 +36,6 @@ class MailFailure(Exception):
 
 class MailTransport(Protocol):
     def send(self, letter: Letter) -> None: ...
-
-
-class NoRedirects(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 class ResendTransport:

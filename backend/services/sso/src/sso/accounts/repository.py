@@ -23,6 +23,14 @@ def account_by_id(db: Session, id: UUID) -> Account:
     return db.get_one(Account, id)
 
 
+def find_account(db: Session, id: UUID) -> Account | None:
+    return db.get(Account, id)
+
+
+def lock_account_by_id(db: Session, id: UUID) -> Account:
+    return db.get_one(Account, id, with_for_update=True, populate_existing=True)
+
+
 def lock_account(db: Session, email: str) -> Account | None:
     return db.scalar(select(Account).where(Account.email == email).with_for_update())
 

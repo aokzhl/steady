@@ -37,3 +37,12 @@ class RedeemedCode(BaseModel):
     email: EmailAddress
     code: SecretStr = Field(min_length=6, max_length=6)
     password: NewPassword
+
+
+class NewPasswordByCode(RedeemedCode):
+    refresh_token: SecretStr | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description="Of the session that sets the password in the settings. That session stays open.",
+    )

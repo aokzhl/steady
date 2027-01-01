@@ -23,6 +23,23 @@ def add_native_session(
     )
 
 
+def native_session(db: Session, refresh_digest: str) -> UUID | None:
+    return db.scalar(
+        select(DeviceSession.id).where(
+            DeviceSession.refresh_digest == refresh_digest,
+            DeviceSession.transport == "native",
+        )
+    )
+
+
+def account_of_session(db: Session, id: UUID) -> UUID | None:
+    return db.scalar(select(DeviceSession.account_id).where(DeviceSession.id == id))
+
+
+def lock_session(db: Session, id: UUID) -> DeviceSession | None:
+    return db.get(DeviceSession, id, with_for_update=True, populate_existing=True)
+
+
 def lock_native_session(db: Session, refresh_digest: str) -> DeviceSession | None:
     return db.scalar(
         select(DeviceSession)
@@ -76,5 +93,10 @@ def delete_native_session_of_spent_token(connection: Connection, digest: str) ->
     )
 
 
-def delete_sessions_of_account(db: Session, account_id: UUID) -> None:
-    db.execute(delete(DeviceSession).where(DeviceSession.account_id == account_id))
+def delete_sessions_of_account(
+    db: Session, account_id: UUID, *, keep: UUID | None = None
+) -> None:
+    closed = delete(DeviceSession).where(DeviceSession.account_id == account_id)
+    if keep:
+        closed = closed.where(DeviceSession.id != keep)
+    db.execute(closed)

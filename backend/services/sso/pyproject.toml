@@ -49,6 +49,7 @@ layers = [
   "tables",
   "export_openapi",
   "app",
+  "providers",
   "registration",
   "sessions",
   "accounts",
@@ -67,6 +68,7 @@ forbidden_modules = ["sso.*.tables", "sso.*.repository"]
 allow_indirect_imports = true
 allowed_imports = [
   "sso.accounts.** -> sso.accounts.**",
+  "sso.providers.** -> sso.providers.**",
   "sso.sessions.** -> sso.sessions.**",
   "sso.tables -> sso.*.tables",
 ]

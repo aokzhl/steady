@@ -39,7 +39,7 @@ class EmailCode(Base):
     __tablename__ = "email_codes"
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('confirm_email', 'reset_password')",
+            "purpose IN ('confirm_email', 'reset_password', 'provider_sign_in')",
             name="ck_email_code_purpose",
         ),
         Index("ix_email_codes_email_purpose_sent_at", "email", "purpose", "sent_at"),

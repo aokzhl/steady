@@ -15,6 +15,11 @@ REGISTRATION_LIFETIME = timedelta(days=7)
 
 _hasher = PasswordHash.recommended()
 
+# Stands in `password_hash` of an account without a password. It looks like any Argon2 hash, but no
+# password is known to give it, so sign-in refuses such an account as it refuses a wrong password:
+# in the same time, and also by the code that knew no such accounts.
+NO_PASSWORD = f"$argon2id$v=19$m=65536,t=3,p=4${'A' * 22}${'A' * 43}"
+
 
 def hash_password(password: str) -> str:
     """Takes 64 MB, so requests come here through `sso.core.hashing`."""
@@ -43,6 +48,10 @@ class KnownAccount:
     id: UUID
     email: str
     password_hash: str = field(repr=False)
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash != NO_PASSWORD
 
 
 def known_account(account: Account) -> KnownAccount:
@@ -75,6 +84,16 @@ def authenticate(engine: Engine, email: str, password: str) -> KnownAccount | No
 
 def account_by_id(db: Session, id: UUID) -> KnownAccount:
     return known_account(repository.account_by_id(db, id))
+
+
+def find_account(db: Session, id: UUID) -> KnownAccount | None:
+    account = repository.find_account(db, id)
+    return known_account(account) if account else None
+
+
+def lock_account(db: Session, id: UUID) -> KnownAccount:
+    """Holds until commit whoever opens a session of the account or changes how it signs in."""
+    return known_account(repository.lock_account_by_id(db, id))
 
 
 def find_account_id(engine: Engine, email: str) -> UUID | None:
@@ -123,6 +142,33 @@ def own_account(db: Session, email: str, password_hash: str) -> UUID | None:
     account.password_hash = password_hash
     account.confirmed = True
     return account.id
+
+
+def take_account(db: Session, email: str) -> KnownAccount | None:
+    """
+    The account of the email, locked, for the person who has just proved that the email is theirs
+    and sets no password. An account whose email nobody had confirmed loses its password: a stranger
+    may have set it. The caller holds the lock of the email.
+    """
+    account = repository.lock_account(db, email)
+    if account is None:
+        return None
+    if not account.confirmed:
+        account.confirmed = True
+        account.password_hash = NO_PASSWORD
+        end_registration(db, email)
+    return known_account(account)
+
+
+def create_account_without_password(db: Session, email: str) -> KnownAccount:
+    """
+    For the person who has proved that the email is theirs. An unfinished registration of it ends
+    with its password. The caller holds the lock of the email and has found no account.
+    """
+    account = KnownAccount(uuid4(), email, NO_PASSWORD)
+    end_registration(db, email)
+    repository.add_confirmed_account(db, account.id, email, account.password_hash)
+    return account
 
 
 def end_registration(db: Session, email: str) -> None:

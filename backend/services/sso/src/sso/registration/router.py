@@ -10,13 +10,19 @@ from sso.mail.dependencies import OutboxDependency, outbox
 from sso.mail.outbox import Outbox
 from sso.mail.transports import Letter
 from sso.registration.dependencies import CodeKeyDependency
-from sso.registration.schemas import CodeRequest, NewAccount, RedeemedCode
+from sso.registration.schemas import (
+    CodeRequest,
+    NewAccount,
+    NewPasswordByCode,
+    RedeemedCode,
+)
 from sso.registration.service import (
     request_confirmation_code,
     request_reset_code,
     send_registration,
     set_password,
 )
+from sso.sessions.router import no_session
 
 router = APIRouter()
 unavailable: dict[int | str, dict[str, Any]] = {
@@ -141,15 +147,18 @@ async def confirm_email(
     operation_id="resetPassword",
     status_code=204,
     response_class=Response,
-    responses=code_redeemed,
+    responses={**code_redeemed, **no_session},
     dependencies=[Depends(outbox)],
 )
 async def reset_password(
-    form: RedeemedCode,
+    form: NewPasswordByCode,
     engine: EngineDependency,
     code_key: CodeKeyDependency,
     hashing: HashingDependency,
 ) -> Response:
-    """Set a new password, confirm the email and close every device session of the account."""
+    """
+    Set a new password, confirm the email and close every device session of the account, except the
+    one whose refresh token is given.
+    """
     await set_password(form, "reset_password", engine, code_key, hashing)
     return Response(status_code=204, headers=NO_STORE)

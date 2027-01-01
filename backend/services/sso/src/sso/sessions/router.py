@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Response
 
@@ -20,6 +20,7 @@ from sso.sessions.schemas import (
     AssistantToken,
     EmailNotConfirmedDetail,
     NativeRefresh,
+    SessionEndedDetail,
     SignIn,
     SyncToken,
     Tokens,
@@ -27,6 +28,14 @@ from sso.sessions.schemas import (
 from sso.sessions.service import end_session, rotate_session, start_session
 
 router = APIRouter()
+
+# Of the changes of an account that ask for its session.
+no_session: dict[int | str, dict[str, Any]] = {
+    401: {
+        "model": SessionEndedDetail,
+        "description": "The refresh token is not the present one of a live session of the account.",
+    }
+}
 
 
 @router.get(
