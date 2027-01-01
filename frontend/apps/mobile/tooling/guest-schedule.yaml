@@ -46,7 +46,7 @@ appId: app.steady.mobile
 - assertVisible: Завтра · 18:00
 - assertVisible: Детали задачи
 
-# A wrong day is told; a typed one opens its month.
+# A wrong day is told; a typed one opens its month. The year is far away: the app leaves out the present one.
 - tapOn:
     id: schedule-chip
 - tapOn:
@@ -60,18 +60,18 @@ appId: app.steady.mobile
     id: schedule-day
     point: '95%,50%'
 - eraseText: 10
-- inputText: '24.12.2027'
+- inputText: '24.12.2099'
 - pressKey: Enter
-- assertVisible: декабрь 2027
+- assertVisible: декабрь 2099
 # The month chooses another day of it.
 - tapOn:
-    id: day-2027-12-25
+    id: day-2099-12-25
 - tapOn:
     id: copy-day
 - assertVisible: Дата скопирована
 - tapOn:
     id: save-schedule
-- assertVisible: 25 дек. 2027 · 18:00
+- assertVisible: 25 дек. 2099 · 18:00
 - tapOn: Назад
 
 - stopApp
@@ -85,7 +85,7 @@ appId: app.steady.mobile
     id: list-all
 - tapOn:
     id: task-title
-- assertVisible: 25 дек. 2027 · 18:00
+- assertVisible: 25 дек. 2099 · 18:00
 
 # «Убрать дату» takes the time away too; «Входящие» lists the task without a day.
 - tapOn:
