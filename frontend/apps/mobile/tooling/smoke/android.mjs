@@ -103,9 +103,18 @@ export async function startAndroid({ build }) {
    * adbd, which ends a `record`, so a run that needs both does this first.
    */
   async function becomeRoot() {
-    if ((await shell('id -u')).trim() === '0') return
-    await device(['root'])
-    await device(['wait-for-device'])
+    const isRoot = async () => (await shell('id -u').catch(() => '')).trim() === '0'
+    if (await isRoot()) return
+    // adbd may end the connection before it answers («unable to connect for root: closed»): what counts is
+    // whether it has become root.
+    await until(
+      async () => {
+        await device(['root']).catch(() => {})
+        await device(['wait-for-device'])
+        return isRoot()
+      },
+      { timeout: 60_000, failure: `Эмулятор ${name} не дал прав root.` },
+    )
   }
 
   let trusted
