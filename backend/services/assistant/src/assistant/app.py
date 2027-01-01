@@ -1,13 +1,16 @@
+import logging
 import os
-from asyncio import CancelledError, create_task
-from collections.abc import AsyncGenerator
+from asyncio import CancelledError, create_task, current_task, sleep
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import suppress
+from time import monotonic
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
 
 from assistant.access.router import router as access_router
 from assistant.chats.dependencies import ReplyService
+from assistant.chats.replies import without_words
 from assistant.chats.router import refuse_over_limit
 from assistant.chats.router import router as chats_router
 from assistant.consent.dependencies import ShownText
@@ -30,6 +33,33 @@ os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 # The results of functions carry up to fifty tasks with their notes.
 MAX_BODY = 4 * 1024 * 1024
 
+log = logging.getLogger(__name__)
+
+PAUSES = (5.0, 15.0, 60.0, 300.0)
+"""Seconds before a background task runs again after it has failed once, twice and so on. The first is short:
+the replies that are being written count as abandoned when nobody tends them for fifteen seconds."""
+
+
+async def kept_going(
+    name: str, tend: Callable[[], Awaitable[None]], pauses: Sequence[float] = PAUSES
+) -> None:
+    """Runs a background task, and runs it again when it fails with an error that it does not expect itself."""
+    failures = 0
+    while True:
+        started = monotonic()
+        try:
+            return await tend()
+        except Exception as error:
+            log.error("The background task %r failed: %s", name, without_words(error))
+        task = current_task()
+        if task and task.cancelling():
+            # It has failed at the stop, in place of the cancellation.
+            return
+        if monotonic() - started > pauses[-1]:
+            failures = 0
+        await sleep(pauses[min(failures, len(pauses) - 1)])
+        failures += 1
+
 
 async def background_tasks(
     replies: ReplyService,
@@ -39,12 +69,13 @@ async def background_tasks(
 ) -> AsyncGenerator[None]:
     """What goes on without a request. It needs all of these, so it stops before any of them."""
     tasks = [
-        create_task(replies.tend()),
-        create_task(spending.tend()),
-        create_task(indexer.tend()),
+        create_task(kept_going("replies", replies.tend)),
+        create_task(kept_going("spending", spending.tend)),
+        create_task(kept_going("index", indexer.tend)),
     ]
     if keys:
-        tasks.append(create_task(keys.tend()))
+        # They are not asked for twice within ten seconds.
+        tasks.append(create_task(kept_going("keys", keys.tend, PAUSES[1:])))
     try:
         yield
     finally:

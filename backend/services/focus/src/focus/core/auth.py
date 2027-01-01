@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from http.client import HTTPException as HTTPClientError
 from threading import Lock
 from time import monotonic
+from traceback import format_tb
 from typing import Annotated
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -97,10 +98,29 @@ def configured_issuer() -> TokenIssuer | None:
     return TokenIssuer(name, SigningKeys(url))
 
 
+UPDATE_EVERY = 300.0
+PAUSES = (15.0, 60.0, UPDATE_EVERY)
+"""Seconds before the next update after one has failed unexpectedly once, twice and so on. `refresh` does nothing
+when ten seconds have not passed."""
+
+
 async def update_keys(keys: SigningKeys) -> None:
+    failures = 0
     while True:
-        await to_thread(keys.refresh)
-        await sleep(300)
+        try:
+            await to_thread(keys.refresh)
+            pause, failures = UPDATE_EVERY, 0
+        except Exception as error:  # Nothing may end the updates.
+            # Without its text, which may quote what has come.
+            frames = "".join(format_tb(error.__traceback__))
+            log.error(
+                "The update of the keys of sso failed: %s\n%s",
+                type(error).__name__,
+                frames,
+            )
+            pause = PAUSES[min(failures, len(PAUSES) - 1)]
+            failures += 1
+        await sleep(pause)
 
 
 async def shared_issuer() -> AsyncGenerator[TokenIssuer | None]:

@@ -1,6 +1,7 @@
 """What the service opens at the start: once for all, closed in its order, also when the start fails."""
 
 import asyncio
+import logging
 from collections import Counter
 from contextlib import asynccontextmanager
 from socket import create_connection
@@ -30,10 +31,17 @@ from assistant.spending.dependencies import configured_limits
 from assistant.spending.service import Spending
 
 UNREACHABLE = "postgresql+psycopg://assistant:test@127.0.0.1:1/assistant"
-TENDED = ["replies", "spending", "index", "keys"]
+TENDED = {
+    "replies": Replies,
+    "spending": Spending,
+    "index": Indexer,
+    "keys": auth.SigningKeys,
+}
 CLOSED = ["replies", "spending", "chat model", "embedder", "database"]
 WHOLE_STOP = ["internal API", *(f"tending {name}" for name in TENDED), *CLOSED]
 """In its order."""
+NOTE = "Полис 123"
+"""What the text of an error may quote."""
 
 
 @pytest.fixture
@@ -98,8 +106,7 @@ def life(monkeypatch, key_endpoint):
         )
         return engine
 
-    owners = [Replies, Spending, Indexer, auth.SigningKeys]
-    for owner, name in zip(owners, TENDED, strict=True):
+    for name, owner in TENDED.items():
         tended(owner, name)
     closing(Replies, "shut_down", "replies")
     closing(Spending, "shut_down", "spending")
@@ -136,6 +143,101 @@ def test_what_needs_no_request_runs_from_the_start_and_stops_in_its_order(life):
         assert stopped == []
     assert stopped == WHOLE_STOP
     assert not is_listening(access)
+
+
+@pytest.fixture
+def failing(life, monkeypatch):
+    """Lets a background task fail with these errors, one at each of its starts, before it works."""
+
+    def fail(name, *errors):
+        works, left = TENDED[name].tend, iter(errors)
+
+        async def tend(tended):
+            if error := next(left, None):
+                raise error
+            await works(tended)
+
+        monkeypatch.setattr(TENDED[name], "tend", tend)
+
+    return fail
+
+
+@pytest.mark.parametrize("name", TENDED)
+def test_a_background_task_that_fails_is_logged_and_runs_again(
+    life, failing, monkeypatch, caplog, name
+):
+    started, stopped = life
+    failing(name, RuntimeError(NOTE))
+    monkeypatch.setattr(assembly, "sleep", AsyncMock())
+    with TestClient(app_with(UNREACHABLE)):
+        until(lambda: len(started) == len(TENDED))
+        assert sorted(started) == sorted(TENDED)
+        assert stopped == []
+        [told] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert f"The background task {name!r} failed: RuntimeError" in told
+    assert stopped == WHOLE_STOP
+    assert NOTE not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("name", "pauses"),
+    [("index", [5, 15, 60, 300, 300, 5]), ("keys", [15, 60, 300, 300, 300, 15])],
+)
+def test_the_pauses_grow_until_the_task_has_worked_for_a_while(
+    life, monkeypatch, name, pauses
+):
+    now, runs, slept = 0, 0, []
+
+    async def tend(_):
+        nonlocal now, runs
+        runs += 1
+        now += 1000 if runs == len(pauses) else 1
+        raise RuntimeError
+
+    async def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) == len(pauses):
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(TENDED[name], "tend", tend)
+    monkeypatch.setattr(assembly, "monotonic", lambda: now)
+    monkeypatch.setattr(assembly, "sleep", sleep)
+    with TestClient(app_with(UNREACHABLE)):
+        until(lambda: len(slept) == len(pauses))
+    assert slept == pauses
+
+
+@pytest.mark.parametrize("name", TENDED)
+def test_the_stop_ends_the_other_tasks_when_one_waits_after_its_failure(
+    life, failing, caplog, name
+):
+    started, stopped = life
+    failing(name, RuntimeError())
+    with TestClient(app_with(UNREACHABLE)):
+        until(lambda: len(started) == len(TENDED) - 1 and "failed" in caplog.text)
+    assert stopped == [each for each in WHOLE_STOP if each != f"tending {name}"]
+
+
+def test_a_task_that_fails_while_it_is_stopped_is_not_run_again(
+    life, monkeypatch, caplog
+):
+    started, stopped = life
+    works = Spending.tend
+
+    async def tend(spending):
+        try:
+            await works(spending)
+        finally:
+            raise RuntimeError(NOTE)
+
+    monkeypatch.setattr(Spending, "tend", tend)
+    monkeypatch.setattr(assembly, "sleep", AsyncMock())
+    with TestClient(app_with(UNREACHABLE)):
+        until(lambda: len(started) == len(TENDED))
+    assert len(started) == len(TENDED)
+    assert stopped == WHOLE_STOP
+    assert "The background task 'spending' failed: RuntimeError" in caplog.text
+    assert NOTE not in caplog.text
 
 
 def is_listening(access: InternalAccess) -> bool:

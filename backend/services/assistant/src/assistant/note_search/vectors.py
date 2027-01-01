@@ -67,18 +67,18 @@ class Indexer:
         self._vectors = vectors
         self._consent = consent
         self._failures = 0
+        self._is_new = True
 
     async def tend(self) -> None:
         clock = asyncio.get_running_loop().time
         refreshed = float("-inf")
-        is_new = True
         while True:
             pause = LOOK_EVERY
             try:
-                if is_new:
-                    # Another model, which comes only with a start, may take what the one before refused.
+                if self._is_new:
+                    # A start of the service may bring another model, which takes what the one before refused.
                     await self._try_refused_again()
-                    is_new = False
+                    self._is_new = False
                 if clock() - refreshed > REFRESH_EVERY:
                     # Also of those who have left the beta or agreed to an earlier text.
                     await refresh_indexes(self._engine, self._consent)
