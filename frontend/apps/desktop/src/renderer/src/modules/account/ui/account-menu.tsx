@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import type { AccountStep } from '@steady/stores'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
 import { CircleUserRound, LogIn, X } from 'lucide-react'
@@ -8,7 +9,6 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 
 import { googleApi } from '@/shared/api'
 import { AccountDialog, type AccountInput } from '../model/account-dialog'
-import type { AccountStep } from '../model/account-steps'
 import { currentAccount } from '../model/current-account'
 import { googleSignIn, signInMethods } from '../model/google-sign-in'
 import { Alert, EmailField, Field, type AccountForm } from './account-fields'

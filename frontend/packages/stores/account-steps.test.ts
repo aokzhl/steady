@@ -1,21 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import {
-  confirmEmail,
-  register,
-  requestPasswordReset,
-  resendConfirmationCode,
-  resetPassword,
-} from '@/shared/api'
-import { AccountSteps } from './account-steps'
+import { AccountSteps } from './index.ts'
 
-vi.mock('@/shared/api', () => ({
+const api = {
   confirmEmail: vi.fn(),
   register: vi.fn(),
   requestPasswordReset: vi.fn(),
   resendConfirmationCode: vi.fn(),
   resetPassword: vi.fn(),
-}))
+}
+const { confirmEmail, register, requestPasswordReset, resendConfirmationCode, resetPassword } = api
 
 const email = 'a@example.test'
 const password = 'long enough'
@@ -33,18 +27,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 test('a registration waits for its code, and the next one waits a minute', async () => {
-  vi.mocked(register).mockResolvedValue({ status: 'sent' })
-  const steps = new AccountSteps()
+  register.mockResolvedValue({ status: 'sent' })
+  const steps = new AccountSteps(api)
   steps.show('signUp')
   await steps.register({ email, password })
   expect(steps).toMatchObject({ step: 'confirm', resendAt: now + 60_000, problem: null })
 })
 
 test('a letter that was not sent keeps the step and can be repeated', async () => {
-  vi.mocked(requestPasswordReset)
+  requestPasswordReset
     .mockRejectedValueOnce(new Error('Mail unavailable'))
     .mockResolvedValueOnce({ status: 'sent' })
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show('reset')
   await steps.requestReset(email)
   expect(steps).toMatchObject({ step: 'reset', problem: notSent })
@@ -53,10 +47,10 @@ test('a letter that was not sent keeps the step and can be repeated', async () =
 })
 
 test('a request within a minute uses the code already sent; the hourly limit is told', async () => {
-  vi.mocked(register)
+  register
     .mockResolvedValueOnce({ status: 'wait', seconds: 1500 })
     .mockResolvedValueOnce({ status: 'wait', seconds: 20 })
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show('signUp')
   await steps.register({ email, password })
   expect(steps).toMatchObject({
@@ -73,10 +67,10 @@ test('a request within a minute uses the code already sent; the hourly limit is 
 })
 
 test('signing in before the confirmation asks for a new code at once', async () => {
-  vi.mocked(resendConfirmationCode)
+  resendConfirmationCode
     .mockResolvedValueOnce({ status: 'wait', seconds: 45 })
     .mockRejectedValueOnce(new Error('Mail unavailable'))
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   await steps.confirmBeforeSignIn(email)
   expect(resendConfirmationCode).toHaveBeenCalledWith(email)
   expect(steps).toMatchObject({ step: 'confirm', resendAt: now + 45_000, problem: null })
@@ -86,11 +80,9 @@ test('signing in before the confirmation asks for a new code at once', async () 
 })
 
 test('each code goes to its own operation and a refusal shows at the code', async () => {
-  vi.mocked(confirmEmail).mockResolvedValue('wrongCode')
-  vi.mocked(resetPassword)
-    .mockResolvedValueOnce('tooManyAttempts')
-    .mockResolvedValueOnce('accepted')
-  const steps = new AccountSteps()
+  confirmEmail.mockResolvedValue('wrongCode')
+  resetPassword.mockResolvedValueOnce('tooManyAttempts').mockResolvedValueOnce('accepted')
+  const steps = new AccountSteps(api)
   steps.show('confirm')
   expect(await steps.redeem(entry)).toBeNull()
   expect(steps.problem).toEqual({ field: 'code', text: 'Неверный или истёкший код' })
@@ -104,7 +96,7 @@ test('each code goes to its own operation and a refusal shows at the code', asyn
   expect(steps.problem).toBeNull()
   expect(confirmEmail).toHaveBeenCalledTimes(1)
   // The step waiting for a reset code sends another one of the same kind.
-  vi.mocked(requestPasswordReset).mockResolvedValue({ status: 'sent' })
+  requestPasswordReset.mockResolvedValue({ status: 'sent' })
   await steps.resend(email)
   expect(resendConfirmationCode).not.toHaveBeenCalled()
 })
@@ -113,9 +105,9 @@ test.each([
   ['confirm', confirmEmail],
   ['resetCode', resetPassword],
 ] as const)('a code of %s whose answer was lost is settled by a sign-in', async (step, redeem) => {
-  vi.mocked(redeem).mockRejectedValueOnce(new Error('Network')).mockResolvedValue('wrongCode')
+  redeem.mockRejectedValueOnce(new Error('Network')).mockResolvedValue('wrongCode')
   const resend = vi.fn()
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show(step)
   expect(await steps.redeem(entry)).toBeNull()
   expect(steps.problem?.text).toBe('Не удалось проверить код. Повторите попытку.')
@@ -133,12 +125,12 @@ test.each([
 })
 
 test('every password whose answer was lost is tried, the first one first', async () => {
-  vi.mocked(resetPassword)
+  resetPassword
     .mockRejectedValueOnce(new Error('Network'))
     .mockRejectedValueOnce(new Error('Network'))
     .mockResolvedValue('wrongCode')
   const resend = vi.fn()
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show('resetCode')
   await steps.redeem(entry)
   await steps.redeem({ ...entry, password: 'typed second' })
@@ -149,9 +141,9 @@ test('every password whose answer was lost is tried, the first one first', async
 })
 
 test('after a lost answer another letter is asked for only if the sign-in is refused', async () => {
-  vi.mocked(confirmEmail).mockRejectedValue(new Error('Network'))
+  confirmEmail.mockRejectedValue(new Error('Network'))
   const resend = vi.fn()
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show('confirm')
   expect(steps.signsInBeforeResend()).toBeNull()
   await steps.redeem(entry)
@@ -161,7 +153,7 @@ test('after a lost answer another letter is asked for only if the sign-in is ref
 })
 
 test('leaving an accepted code tells what it has done', async () => {
-  const steps = new AccountSteps()
+  const steps = new AccountSteps(api)
   steps.show('resetCode')
   steps.showSignInAfterCode()
   expect(steps).toMatchObject({

@@ -41,6 +41,11 @@ export function Lead({ children }: PropsWithChildren) {
   )
 }
 
+/** An address in the muted text of a step. */
+export const Strong = ({ children }: PropsWithChildren) => (
+  <Text style={{ color: useColors().foreground, fontWeight: '600' }}>{children}</Text>
+)
+
 export function ErrorNote({ message }: { message: string }) {
   const colors = useColors()
   useEffect(() => {
@@ -168,13 +173,16 @@ const newPasswordErrors = {
   long: 'Пароль длиннее 1024 символов.',
 }
 
-/** sso takes a new password by its length alone. */
-export function NewPasswordField(props: FieldProps) {
+/** sso takes a new password, also the one of a registration, by its length alone. */
+export function NewPasswordField({
+  label = 'Новый пароль',
+  ...props
+}: FieldProps & { label?: string }) {
   return (
     <AccountField
       {...props}
       name="password"
-      label="Новый пароль"
+      label={label}
       hint="Не короче 8 символов"
       rules={{
         validate(password) {

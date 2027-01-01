@@ -1,5 +1,5 @@
 import type { GuestImportStatus } from '@steady/task-sync'
-import { makeObservable, observableRef, reaction, runInAction } from 'mobx'
+import { computed, makeObservable, observable, observableRef, reaction, runInAction } from 'mobx'
 import { accountStore } from '@/modules/account'
 import { leaveGuestData, moveGuest, readGuestMove } from '@/modules/task-space'
 import { begunMove, openQuestion } from '../api/begun-move'
@@ -26,6 +26,8 @@ class GuestImports {
   shown: GuestImport | null = null
   /** The guest has signed in and was not asked yet: Focus may take a while to confirm the account. */
   private asksGuest = false
+  /** What the guest has is being read. */
+  private readsGuest = false
   /** The account that was looked at for a move that has not ended. */
   private lookedAt: string | null = null
   private looking: Promise<void> = Promise.resolve()
@@ -33,7 +35,18 @@ class GuestImports {
   private before: string | null = null
 
   constructor() {
-    makeObservable(this, { shown: observableRef })
+    makeObservable<this, 'asksGuest' | 'readsGuest'>(this, {
+      ...{ shown: observableRef, asksGuest: observable, readsGuest: observable },
+      isAsking: computed,
+    })
+  }
+
+  /** Whether the guest is asked, or may still be: whatever else there is to tell waits. */
+  get isAsking() {
+    return this.shown !== null || this.asksGuest || this.readsGuest
+  }
+  private setAsksGuest(asks: boolean) {
+    runInAction(() => (this.asksGuest = asks))
   }
 
   private show(next: GuestImport | null) {
@@ -61,12 +74,12 @@ class GuestImports {
         if (owner === null) return
         const starts = this.before === null
         if (owner === 'guest') {
-          this.asksGuest = false
+          this.setAsksGuest(false)
           void openQuestion.set(null)
           this.lookedAt = null
           this.show(null)
         } else if (this.before === 'guest') {
-          this.asksGuest = true
+          this.setAsksGuest(true)
           void openQuestion.set(owner)
         } else if (this.before !== null && this.before !== owner) this.show(null)
         this.before = owner
@@ -79,7 +92,7 @@ class GuestImports {
   /** Goes on with the question the app ended with, before anything else is looked for. */
   private async askAgain(account: string) {
     const asked = (await openQuestion.of()) === account
-    if (asked && this.account === account) this.asksGuest = true
+    if (asked && this.account === account) this.setAsksGuest(true)
     await this.look()
   }
 
@@ -97,7 +110,17 @@ class GuestImports {
     if (this.lookedAt === account && !asks) return
     this.lookedAt = account
     // One question: the account may be read again while this one is on its way.
-    if (asks) this.asksGuest = false
+    runInAction(() => {
+      if (asks) this.asksGuest = false
+      this.readsGuest = true
+    })
+    try {
+      await this.read(account, asks)
+    } finally {
+      runInAction(() => (this.readsGuest = false))
+    }
+  }
+  private async read(account: string, asks: boolean) {
     let status: GuestImportStatus
     try {
       status = await readGuestMove(account)
@@ -106,7 +129,7 @@ class GuestImports {
       // Anybody else did not ask for anything, and their tasks are in the account.
       const concerns = asks || (await begunMove.is())
       if (this.account !== account) return
-      this.asksGuest = asks
+      this.setAsksGuest(asks)
       if (concerns) this.show({ step: 'unread', begun: null, offer: null })
       return
     }
@@ -128,7 +151,7 @@ class GuestImports {
   /** Closes the page and changes nothing: a consent that was given stands, one that was not is refused. */
   close() {
     if (this.shown?.step === 'moving') return
-    this.asksGuest = false
+    this.setAsksGuest(false)
     void openQuestion.set(null)
     this.show(null)
   }

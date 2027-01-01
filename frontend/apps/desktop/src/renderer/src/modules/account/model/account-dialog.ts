@@ -1,9 +1,15 @@
-import { Command, type GoogleSignIn } from '@steady/stores'
+import { AccountSteps, Command, type AccountStep, type GoogleSignIn } from '@steady/stores'
 import { signOutWarning } from '@steady/task-sync/delivery-note'
 import { computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import type { UseFormReturn } from 'react-hook-form'
-import type { CodeEntry } from '@/shared/api'
-import { AccountSteps, type AccountStep } from './account-steps'
+import {
+  confirmEmail,
+  register,
+  requestPasswordReset,
+  resendConfirmationCode,
+  resetPassword,
+  type CodeEntry,
+} from '@/shared/api'
 import type { currentAccount } from './current-account'
 
 /** What the steps of the account dialog share. It lives only while the dialog is open. */
@@ -51,7 +57,10 @@ type AccountDialogProps = {
 export class AccountDialog {
   isOpen = false
   warning: Warning | null = null
-  readonly steps = new AccountSteps()
+  readonly steps = new AccountSteps({
+    ...{ register, resendConfirmationCode, confirmEmail },
+    ...{ requestPasswordReset, resetPassword },
+  })
   readonly login: Command<
     Entry,
     Awaited<ReturnType<LeftAccount['signIn']>> | 'notCreated' | 'notEntered'

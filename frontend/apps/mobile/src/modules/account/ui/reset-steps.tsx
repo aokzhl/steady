@@ -1,10 +1,8 @@
 import { observer } from 'mobx-react-lite'
-import { useEffect, useRef, useState } from 'react'
-import { Keyboard, Text } from 'react-native'
-import { announce } from '@/shared/lib/announcement'
+
+import { Keyboard } from 'react-native'
 import { Action } from '@/shared/ui/action'
-import { useColors } from '@/shared/ui/theme'
-import { limitNote, type PasswordReset } from '../model/password-reset'
+import type { PasswordReset } from '../model/password-reset'
 import {
   CodeField,
   EmailField,
@@ -14,6 +12,7 @@ import {
   PasswordOwner,
 } from './account-fields'
 import type { AccountForm } from './account-fields'
+import { CodeNote, Resend, useNewCode } from './letter-code'
 
 type StepProps = { reset: PasswordReset; form: AccountForm }
 
@@ -66,34 +65,20 @@ type CodeStepProps = StepProps & {
 export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   const { reset, form, signIn, signingIn } = props
   const { problem, pending, email, sent } = reset
-  const colors = useColors()
-  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
-  const [codes, startCode] = useState(0)
+  const code = useNewCode(form, () => reset.requestCode(email))
   const entered = signingIn || pending === 'redeem'
   const busy = entered || pending !== null
-  useEffect(() => {
-    if (sent > 0) announce(`Код из 6 цифр отправлен на ${email}.`)
-  }, [sent, email])
   const submit = form.handleSubmit(async (entry) => {
     Keyboard.dismiss()
     const password = await reset.redeem(entry)
     if (password !== null) await signIn(password)
   })
-  async function resend() {
-    if (!(await reset.requestCode(email))) return
-    form.resetField('code')
-    startCode((count) => count + 1)
-  }
-  const address = <Text style={{ color: colors.foreground, fontWeight: '600' }}>{email}</Text>
   return (
     <>
       <PasswordOwner email={email} />
-      <Lead>
-        {sent > 0 ? 'Код из 6 цифр отправлен на ' : 'Введите последний код, отправленный на '}
-        {address}.
-      </Lead>
+      <CodeNote email={email} sent={sent} />
       <CodeField
-        key={codes}
+        key={code.key}
         form={form}
         testID="reset-code"
         autoFocus
@@ -113,7 +98,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
         key={reset.resendAt}
         until={reset.resendAt}
         disabled={busy}
-        onPress={() => void resend()}
+        onPress={() => void code.resend()}
       />
       <Action
         wide
@@ -125,50 +110,3 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
     </>
   )
 })
-
-const resendLabel = 'Отправить код ещё раз'
-
-function Resend({
-  until,
-  disabled,
-  onPress,
-}: {
-  until: number
-  disabled: boolean
-  onPress: () => void
-}) {
-  const [now, setNow] = useState(Date.now)
-  const left = Math.max(0, Math.ceil((until - now) / 1000))
-  const waits = left > 0
-  useEffect(() => {
-    if (!waits) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [waits])
-  // Until a minute is left the limit stands in place of the button.
-  const limit = left > 60 ? limitNote(left) : ''
-  const limited = limit !== ''
-  useEffect(() => {
-    if (limited) announce(limitNote((until - Date.now()) / 1000))
-  }, [limited, until])
-  // Told once, when the button starts to work.
-  const waited = useRef(waits)
-  useEffect(() => {
-    if (waited.current && !waits) announce('Код можно отправить ещё раз.')
-    waited.current = waits
-  }, [waits])
-  if (limited) return <Lead>{limit}</Lead>
-  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
-  return (
-    <Action
-      label={waits ? `${resendLabel} через ${clock}` : resendLabel}
-      // A screen reader would tell every second.
-      accessibilityLabel={resendLabel}
-      accessibilityHint={waits ? 'Можно через минуту' : undefined}
-      variant="link"
-      testID="resend-code"
-      disabled={disabled || waits}
-      onPress={onPress}
-    />
-  )
-}

@@ -1,4 +1,12 @@
-import { EmailNotConfirmed, httpsBase, type SessionApi } from '@steady/native-session'
+import {
+  codeOutcome,
+  codeRequestOutcome,
+  EmailNotConfirmed,
+  httpsBase,
+  type CodeEntry,
+  type Credentials,
+  type SessionApi,
+} from '@steady/native-session'
 import createClient from 'openapi-fetch'
 import { z } from 'zod'
 import type { TaskChangeOperation } from '@steady/task-sync'
@@ -6,15 +14,6 @@ import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
 
 import { account, exchangedToken, taskChangeOutcomes, tokenPair } from './session-schemas'
-
-/** sso answers the same for every email, so none of these tells whether an account exists. */
-export type CodeRequestOutcome =
-  | { status: 'sent' }
-  /** The last code still stands; the next one can be asked for in `seconds`. */
-  | { status: 'wait'; seconds: number }
-  | { status: 'invalidEmail' }
-export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
-export type CodeEntry = { email: string; code: string; password: string }
 
 export function createSessionApi(
   origins: { sso: string; focus: string },
@@ -57,20 +56,25 @@ export function createSessionApi(
   }
   return {
     ...session,
-    async requestPasswordReset(email: string): Promise<CodeRequestOutcome> {
-      const { response } = await sso().POST('/password-resets', { body: { email } })
-      if (response.status === 202) return { status: 'sent' }
-      if (response.status === 422) return { status: 'invalidEmail' }
-      if (response.status === 429)
-        return { status: 'wait', seconds: Number(response.headers.get('Retry-After')) || 60 }
-      throw new Error('Не удалось отправить письмо с кодом.')
+    async register(credentials: Credentials) {
+      const { response } = await sso().POST('/accounts', { body: credentials })
+      return codeRequestOutcome(response)
     },
-    async resetPassword(entry: CodeEntry): Promise<CodeOutcome> {
+    async resendConfirmationCode(email: string) {
+      const { response } = await sso().POST('/accounts/confirmation/code', { body: { email } })
+      return codeRequestOutcome(response)
+    },
+    async confirmEmail(entry: CodeEntry) {
+      const { response } = await sso().POST('/accounts/confirmation', { body: entry })
+      return codeOutcome(response)
+    },
+    async requestPasswordReset(email: string) {
+      const { response } = await sso().POST('/password-resets', { body: { email } })
+      return codeRequestOutcome(response)
+    },
+    async resetPassword(entry: CodeEntry) {
       const { response } = await sso().POST('/password-resets/confirmation', { body: entry })
-      if (response.status === 204) return 'accepted'
-      if (response.status === 400) return 'wrongCode'
-      if (response.status === 429) return 'tooManyAttempts'
-      throw new Error('Не удалось проверить код.')
+      return codeOutcome(response)
     },
     /** A PowerSync token for the device session; null when sso refuses the access token. */
     async syncToken(accessToken: string) {

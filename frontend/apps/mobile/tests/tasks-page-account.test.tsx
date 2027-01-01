@@ -36,6 +36,7 @@ jest.mock('@/modules/settings', () => ({
   settingsTitles: {},
   useSettingsPlace: () => ({ page: null }),
 }))
+jest.mock('@/modules/guest-import', () => ({ guestImports: { isAsking: false } }))
 jest.mock('@/modules/report', () => ({ ReportScreen: () => null }))
 jest.mock('@/modules/focus', () => ({
   FocusProvider: ({ children }: { children: unknown }) => children,

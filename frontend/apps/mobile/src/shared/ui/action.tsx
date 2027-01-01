@@ -11,6 +11,7 @@ import {
   touchTarget,
   typography,
   useColors,
+  useColorTheme,
 } from './theme'
 
 export type ActionProps = {
@@ -21,11 +22,11 @@ export type ActionProps = {
   accessibilityHint?: string | undefined
   onPress: () => void
   /**
-   * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; text: no
-   * surface; quiet: small and muted, for an action the user seldom needs; link: a line of the text it stands
-   * under.
+   * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; outline: the
+   * other choice beside a main action, in a border; text: no surface; quiet: small and muted, for an action the
+   * user seldom needs; link: a line of the text it stands under.
    */
-  variant?: 'filled' | 'danger' | 'secondary' | 'text' | 'quiet' | 'link'
+  variant?: 'filled' | 'danger' | 'secondary' | 'outline' | 'text' | 'quiet' | 'link'
   icon?: ComponentType<LucideProps>
   trailingIcon?: ComponentType<LucideProps>
   testID?: string
@@ -65,10 +66,16 @@ export function Action({
   ref,
 }: ActionProps) {
   const colors = useColors()
+  const theme = useColorTheme()
   const surface = {
     filled: { background: colors.primary, foreground: colors['primary-foreground'] },
     danger: { background: colors.destructive, foreground: colors['destructive-foreground'] },
     secondary: { background: colors.secondary, foreground: colors['secondary-foreground'] },
+    // The mockups raise it over the screen in both themes.
+    outline: {
+      background: colors[theme === 'dark' ? 'popover' : 'background'],
+      foreground: colors.foreground,
+    },
     text: { background: 'transparent', foreground: colors.foreground },
     quiet: { background: 'transparent', foreground: colors['muted-foreground'] },
     link: { background: 'transparent', foreground: colors.primary },
@@ -96,6 +103,8 @@ export function Action({
         paddingHorizontal: link ? 0 : spacing[quiet ? 'space-1' : rooms[room]],
         paddingVertical: link ? 0 : spacing['space-2'],
         borderRadius: pill ? controlHeight : dimensions['surface-radius'] - 2,
+        borderWidth: variant === 'outline' ? 1 : 0,
+        borderColor: colors.border,
         backgroundColor: surface.background,
         opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
       })}

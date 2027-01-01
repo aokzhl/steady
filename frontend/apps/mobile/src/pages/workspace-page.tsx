@@ -7,7 +7,7 @@ import Timer from 'lucide-react-native/icons/timer'
 import { observer } from 'mobx-react-lite'
 import { router, usePathname } from 'expo-router'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { AccountAction, accountStore } from '@/modules/account'
+import { AccountAction, AccountNotice, accountStore, hasReturned } from '@/modules/account'
 import { AssistantChatScreen, assistantItem, useAssistant } from '@/modules/assistant'
 import { AssistantDeskProvider, TaskOverChat } from '@/modules/assistant-desk'
 import { CalendarScreen } from '@/modules/calendar'
@@ -31,10 +31,11 @@ import {
   useRestoredTasks,
   type OpenSpace,
 } from '@/modules/tasks'
+import { guestImports } from '@/modules/guest-import'
 import { ProjectSummary, ReportScreen } from '@/modules/report'
 import { Action } from '@/shared/ui/action'
 import { BottomNav, useBottomNavHeight, type BottomNavItem } from '@/shared/ui/bottom-nav'
-import { ScreenContent, ScreenFrame } from '@/shared/ui/screen'
+import { ScreenContent, ScreenCorner, ScreenFrame } from '@/shared/ui/screen'
 import {
   SettingsProvider,
   SettingsScreen,
@@ -177,6 +178,9 @@ const Modules = observer(function Modules({
           ),
         }}
       />
+      <ScreenCorner covered={covered}>
+        <AccountNotice waits={pathname !== '/' || guestImports.isAsking} />
+      </ScreenCorner>
       <FocusOver place={overModules} />
       <AssistantChatScreen onSignIn={() => void signInAgain()} />
       <TaskOverChat />
@@ -223,9 +227,10 @@ export const WorkspacePage = observer(function WorkspacePage() {
   const pathname = usePathname()
   const needsSignIn = accountStore.needsSignIn
   const checkFailed = !accountStore.ready && accountStore.checkError !== ''
+  const isCalled = needsSignIn || hasReturned()
   useEffect(() => {
-    if (needsSignIn && pathname === '/') router.push('/account')
-  }, [needsSignIn, pathname])
+    if (isCalled && pathname === '/') router.push('/account')
+  }, [isCalled, pathname])
   return (
     <TasksProvider owner={owner} checking={!checkFailed}>
       <SettingsProvider>

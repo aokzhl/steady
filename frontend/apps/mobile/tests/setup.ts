@@ -28,9 +28,17 @@ jest.mock('react-native/Libraries/Utilities/BackHandler', () => ({
 jest.mock('react-native-enriched-html', () => jest.requireActual('./fake-note-editor'))
 jest.mock('expo-network', () => jest.requireActual('./fake-phone').network)
 // The native random numbers: every id is another one, as on a device.
-jest.mock('expo-crypto', () => ({
-  randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID(),
-}))
+jest.mock('expo-crypto', () => {
+  const crypto = jest.requireActual<typeof import('node:crypto')>('node:crypto')
+  return {
+    CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+    randomUUID: () => crypto.randomUUID(),
+    getRandomBytes: (count: number) => new Uint8Array(crypto.randomBytes(count)),
+    digest: async (_algorithm: string, data: Uint8Array) =>
+      new Uint8Array(crypto.createHash('sha256').update(data).digest()).buffer,
+  }
+})
+jest.mock('expo-web-browser', () => jest.requireActual('./fake-phone').webBrowser)
 // The native clock: here it goes along with the fake timers. `phone.clockMoved` is by how much the user
 // moved the other one, `Date.now()`.
 jest.mock('@/shared/lib/steady-clock', () => ({

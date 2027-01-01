@@ -1,5 +1,7 @@
 export { AccountAction } from './ui/account-action'
 export { AccountMenu } from './ui/account-menu'
+export { AccountNotice } from './ui/account-notice'
 export { accountStore } from './model/account-store'
+export { hasReturned, takeSignInAddress } from './model/google-sign-in'
 export { useSessionLifecycle } from './service/session-lifecycle'
 export { issueAssistantToken, taskSyncSession } from './service/mobile-session'

@@ -129,3 +129,15 @@ test('closed settings give up the browser and hear nothing more', async () => {
   expect(api.cancel).toHaveBeenCalledOnce()
   expect([store.methods, store.isWaiting]).toEqual([null, false])
 })
+
+test('settings closed before the browser opens give it up too', async () => {
+  const { api, store, close } = await opened()
+  let answer = (_failure: null) => {}
+  api.start.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+  const linking = store.link()
+  close()
+  expect(api.cancel).toHaveBeenCalledTimes(1)
+  answer(null)
+  await linking
+  expect(store.isWaiting).toBe(false)
+})

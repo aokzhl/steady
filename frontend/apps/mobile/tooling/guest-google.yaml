@@ -1,0 +1,167 @@
+appId: app.steady.mobile
+# «Продолжить с Google» and «Способы входа» of a guest with a task, in the browser of the system: what is told of a
+# failure, a closed browser, a new account, its password, Google unlinked, one of another account, and the next
+# sign-in, which links Google again. The stub of sso has the page of Google (smoke/sso-stub.mjs); the real sso is
+# checked on the stand (account-google.yaml). The screenshots are for comparing with the references of #402.
+tags:
+  - sso
+---
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 30000
+- tapOn: Войти
+- assertVisible: Продолжить с Google
+- assertVisible: или по email
+- takeScreenshot: account-sign-in
+
+# Without Google or a network no browser opens, and it is told under the button.
+- runScript:
+    file: assistant.js
+    env:
+      DO: setUpGoogle
+      WITH: '[false]'
+- tapOn:
+    id: continue-with-google
+- extendedWaitUntil:
+    visible: Не удалось войти через Google. Повторите попытку.
+    timeout: 15000
+- takeScreenshot: account-google-error
+- runScript:
+    file: assistant.js
+    env:
+      DO: goOffline
+      WITH: '[true]'
+- tapOn:
+    id: continue-with-google
+- extendedWaitUntil:
+    visible: Нет сети. Проверьте соединение и повторите попытку.
+    timeout: 15000
+- takeScreenshot: account-google-offline
+- runScript:
+    file: assistant.js
+    env:
+      DO: goOffline
+      WITH: '[false]'
+- runScript:
+    file: assistant.js
+    env:
+      DO: setUpGoogle
+      WITH: '[true]'
+
+# A closed browser and a refusal at Google lead back without an error.
+- runFlow: parts/google-opens.yaml
+- runFlow: parts/google-closes.yaml
+- extendedWaitUntil:
+    visible: Вход в Steady
+    timeout: 15000
+- assertNotVisible: .*Повторите попытку.*
+- runFlow: parts/google-opens.yaml
+- tapOn: Отказаться
+- extendedWaitUntil:
+    visible: Вход в Steady
+    timeout: 15000
+- assertNotVisible: .*Повторите попытку.*
+
+# No account has this Google: one is made only after the question.
+- runFlow: parts/google-opens.yaml
+- tapOn: Выбрать anna@gmail.com
+- extendedWaitUntil:
+    visible: Аккаунта с этим Google ещё нет
+    timeout: 15000
+- takeScreenshot: account-google-no-account
+- tapOn:
+    id: choose-existing
+- assertVisible: Войдите, и Google anna@gmail.com привяжется к вашему аккаунту.
+- assertNotVisible: Продолжить с Google
+- takeScreenshot: account-google-existing
+- tapOn: Назад
+- tapOn:
+    id: create-google-account
+
+# The guest is asked about their data after it, and keeps them.
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- tapOn:
+    id: leave-guest
+# The stub synchronises nothing.
+- extendedWaitUntil:
+    visible: Нет связи.*
+    timeout: 15000
+
+# Google is the only way in, until there is a password.
+- tapOn: Аккаунт
+- extendedWaitUntil:
+    visible: Не задан
+    timeout: 15000
+- assertVisible:
+    id: last-method
+- takeScreenshot: settings-methods-google
+- tapOn:
+    id: set-password
+- extendedWaitUntil:
+    visible: Код из 6 цифр отправлен на anna@gmail.com. С новым паролем.*
+    timeout: 15000
+- waitForAnimationToEnd
+- inputText: '246810'
+- tapOn:
+    id: method-password
+- inputText: new-test-password
+- takeScreenshot: settings-methods-set-password
+- tapOn:
+    id: save-password
+- runFlow: parts/skip-password.yaml
+- extendedWaitUntil:
+    visible: Задан
+    timeout: 15000
+- takeScreenshot: settings-methods
+- tapOn:
+    id: unlink-google
+- assertVisible: Отвязать Google?
+- takeScreenshot: settings-methods-unlink
+- tapOn:
+    id: ask-confirm
+- extendedWaitUntil:
+    visible: Не привязан
+    timeout: 15000
+- takeScreenshot: account-methods-password
+
+# A Google of another account stays there.
+- runScript:
+    file: assistant.js
+    env:
+      DO: hasGoogle
+      WITH: '["${EMAIL}", "vera@gmail.com"]'
+- runFlow:
+    file: parts/google-opens.yaml
+    env:
+      BUTTON: link-google
+- tapOn: Выбрать vera@gmail.com
+- extendedWaitUntil:
+    visible: Этот Google уже привязан к другому аккаунту.*
+    timeout: 15000
+- assertVisible: Не привязан
+- takeScreenshot: settings-methods-taken
+
+# The next sign-in finds the account by its email and links Google to it. That is told after the question.
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 15000
+- tapOn: Войти
+- runFlow: parts/google-opens.yaml
+- tapOn: Выбрать anna@gmail.com
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- assertNotVisible: Вы вошли как anna@gmail.com. Google привязан к аккаунту
+- tapOn:
+    id: move-guest
+- extendedWaitUntil:
+    visible: Вы вошли как anna@gmail.com. Google привязан к аккаунту
+    timeout: 15000
+- takeScreenshot: account-google-linked
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 15000

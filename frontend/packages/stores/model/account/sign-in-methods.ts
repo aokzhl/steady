@@ -48,6 +48,8 @@ export class SignInMethodsStore {
   readonly code = new LetterCode(passwordProblems)
   private readonly api: SignInMethodsApi
   private readonly request = new Command((send: () => Promise<void>) => send())
+  /** The browser is about to open. */
+  private isStarting = false
   /** What was asked for before the settings closed says nothing after. */
   private visit = 0
 
@@ -82,7 +84,8 @@ export class SignInMethodsStore {
     this.visit++
     this.request.reset()
     this.code.reset()
-    if (this.isWaiting) void this.api.cancel().catch(() => {})
+    if (this.isWaiting || this.isStarting) void this.api.cancel().catch(() => {})
+    this.isStarting = false
     runInAction(() => {
       this.methods = null
       this.problem = null
@@ -124,8 +127,10 @@ export class SignInMethodsStore {
   /** «Привязать» opens the browser; `take` hears what comes of it. */
   link() {
     return this.ask(async (isCurrent) => {
+      this.isStarting = true
       const failure = await this.api.start('link').catch(() => failed)
       if (!isCurrent()) return
+      this.isStarting = false
       if (failure) this.tell(failure, linkProblems)
       else runInAction(() => (this.isWaiting = true))
     })
@@ -140,6 +145,7 @@ export class SignInMethodsStore {
   async take(answer: ProviderAnswer) {
     this.visit++
     this.request.reset()
+    this.isStarting = false
     runInAction(() => {
       this.isWaiting = false
       this.problem = null

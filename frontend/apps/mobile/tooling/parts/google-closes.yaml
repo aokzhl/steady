@@ -1,0 +1,14 @@
+appId: app.steady.mobile
+# The person closes the browser of the system.
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Cancel|Отмена|Close|Закрыть
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- assertNotVisible: Подставной Google

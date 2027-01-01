@@ -27,6 +27,8 @@ export const leastScroll = touchTarget + spacing['space-2']
 
 /** How much the letters of a line of values grow with those of the system: its longest words still fit. */
 export const largestValue = 2.4
+/** The same for a heading: larger than this «Ассистенту» would break inside the word. */
+export const largestHeading = 2.2
 
 /** The floating «＋» of a list, as the phone mockups draw it on each platform. */
 export const floatingSize = Platform.OS === 'android' ? 56 : 54

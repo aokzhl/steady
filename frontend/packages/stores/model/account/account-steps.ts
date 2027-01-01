@@ -1,15 +1,19 @@
+import type {
+  CodeEntry,
+  CodeOutcome,
+  CodeRequestOutcome,
+  Credentials,
+} from '@steady/native-session'
 import { makeObservable, observable, observableRef, runInAction } from 'mobx'
 
-import {
-  confirmEmail,
-  register,
-  requestPasswordReset,
-  resendConfirmationCode,
-  resetPassword,
-  type CodeEntry,
-  type CodeRequestOutcome,
-  type Credentials,
-} from '@/shared/api'
+/** The requests of a registration and of a new password as the app sends them to sso. */
+export type AccountStepsApi = {
+  register(credentials: Credentials): Promise<CodeRequestOutcome>
+  resendConfirmationCode(email: string): Promise<CodeRequestOutcome>
+  confirmEmail(entry: CodeEntry): Promise<CodeOutcome>
+  requestPasswordReset(email: string): Promise<CodeRequestOutcome>
+  resetPassword(entry: CodeEntry): Promise<CodeOutcome>
+}
 
 /** `confirm` waits for the code of a registration, `resetCode` for the code of a new password. */
 export type AccountStep = 'signIn' | 'signUp' | 'confirm' | 'reset' | 'resetCode'
@@ -20,7 +24,7 @@ const wrongCode = 'Неверный или истёкший код'
 
 type Problem = { field: 'email' | 'code' | 'form'; text: string }
 
-/** The steps a guest goes through in the account dialog. The form keeps what they typed. */
+/** The steps a guest goes through to an account with a password. The form keeps what they typed. */
 export class AccountSteps {
   step: AccountStep = 'signIn'
   /** When sso sends the next code, in milliseconds since the epoch. */
@@ -37,8 +41,10 @@ export class AccountSteps {
   // a sign-in can tell.
   private unanswered: string[] = []
   private doubt: 'code' | 'resend' | null = null
+  private readonly api: AccountStepsApi
 
-  constructor() {
+  constructor(api: AccountStepsApi) {
+    this.api = api
     makeObservable(this, {
       step: observable,
       resendAt: observable,
@@ -93,11 +99,11 @@ export class AccountSteps {
   }
 
   register(credentials: Credentials) {
-    return this.requestFirstCode(() => register(credentials), 'confirm')
+    return this.requestFirstCode(() => this.api.register(credentials), 'confirm')
   }
 
   requestReset(email: string) {
-    return this.requestFirstCode(() => requestPasswordReset(email), 'resetCode')
+    return this.requestFirstCode(() => this.api.requestPasswordReset(email), 'resetCode')
   }
 
   /** The password was right at sign-in, but the email still waits for its code. */
@@ -114,12 +120,15 @@ export class AccountSteps {
 
   /** Sends one more code for the step that waits for it. */
   async resend(email: string) {
-    const request = this.step === 'resetCode' ? requestPasswordReset : resendConfirmationCode
+    const { api } = this
+    const isReset = this.step === 'resetCode'
     runInAction(() => {
       this.problem = null
       this.sent = false
     })
-    const outcome = await this.ask(() => request(email))
+    const outcome = await this.ask(() =>
+      isReset ? api.requestPasswordReset(email) : api.resendConfirmationCode(email),
+    )
     if (outcome?.status === 'invalidEmail') this.fail('form', notSent)
     else if (outcome) {
       this.waitForNext(outcome.status === 'sent' ? minute : outcome.seconds)
@@ -167,10 +176,11 @@ export class AccountSteps {
    * `settleDoubt`.
    */
   async redeem(entry: CodeEntry) {
-    const redeem = this.step === 'resetCode' ? resetPassword : confirmEmail
+    const { api } = this
+    const isReset = this.step === 'resetCode'
     this.forgetProblem()
     try {
-      const outcome = await redeem(entry)
+      const outcome = await (isReset ? api.resetPassword(entry) : api.confirmEmail(entry))
       if (outcome === 'accepted') return entry.password
       const [earlier] = this.unanswered
       if (outcome === 'wrongCode' && earlier !== undefined) {
@@ -225,6 +235,7 @@ export class AccountSteps {
   }
 }
 
+/** What a wait of more than a minute says: nobody watches a clock for that long. */
 export function tooManyRequests(seconds: number) {
   return `Слишком много запросов. Повторите через ${Math.ceil(seconds / minute)} мин.`
 }

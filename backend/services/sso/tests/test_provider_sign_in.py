@@ -106,8 +106,10 @@ def test_google_vouches_and_there_is_no_account(client, mailbox, database, perso
     assert app.methods(tokens) == (person["email"], {"google": person["email"]})
     # The choice is made once.
     assert refused(app.create(question["pending"])) == INVALID
-    again = App(client, "android").sign_in(**person).json()
-    assert account_id(again["tokens"]) == account_id(tokens)
+    # An account made on a phone opens on every other device.
+    for device in ("mac", "android"):
+        again = App(client, device).sign_in(**person).json()
+        assert account_id(again["tokens"]) == account_id(tokens)
     assert mailbox.to(person["email"]) == []
 
 

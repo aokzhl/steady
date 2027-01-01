@@ -1,4 +1,4 @@
-import type { Credentials } from '@steady/native-session'
+import LogOut from 'lucide-react-native/icons/log-out'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
@@ -7,11 +7,21 @@ import { Action } from '@/shared/ui/action'
 import { Screen } from '@/shared/ui/screen'
 import { typography, useColors } from '@/shared/ui/theme'
 import { PageBar } from '@/shared/ui/top-bar'
-import { AccountPage, earlierPasswordNote, type AccountInput } from '../model/account-page'
+import {
+  AccountPage,
+  earlierPasswordNote,
+  type AccountInput,
+  type InnerStep,
+} from '../model/account-page'
 import { accountStore as store } from '../model/account-store'
-import { EmailField, ErrorNote, Lead, PasswordField } from './account-fields'
+import { hasReturned, seeReturn, signInMethods } from '../model/google-sign-in'
+import { EmailField, ErrorNote, Lead, PasswordField, Strong } from './account-fields'
 import type { AccountForm } from './account-fields'
+import { GoogleButton } from './google-button'
+import { AccountMissingStep, GoogleCodeStep, WaitingStep } from './google-steps'
+import { ConfirmStep, SignUpStep } from './registration-steps'
 import { CodeStep, EmailStep } from './reset-steps'
+import { PasswordStep, passwordTitle, SignInMethods } from './sign-in-methods'
 
 /** A step of the account screen: a sub-page whose «←» leaves the step. */
 const Page = ({
@@ -52,20 +62,18 @@ const Note = ({ children, muted = false }: PropsWithChildren<{ muted?: boolean }
   )
 }
 
-type SignInFormProps = {
+const SignInForm = observer(function SignInForm({
+  page,
+  form,
+}: {
+  page: AccountPage
   form: AccountForm
-  /** Signs in, or first asks to confirm leaving the account of a closed session. */
-  requestSignIn: (credentials: Credentials) => Promise<void>
-  onForgotten: () => void
-  /** Set while the unsent changes of a closed session decide whether to warn first. */
-  checking: boolean
-}
-
-const SignInForm = observer(function SignInForm(props: SignInFormProps) {
-  const { form, requestSignIn, onForgotten, checking } = props
+}) {
+  const { google, isExisting, isBusy } = page
   const submit = form.handleSubmit(async ({ email, password }) => {
     Keyboard.dismiss()
-    await requestSignIn({ email: email.trim(), password })
+    google.forgetProblem()
+    await page.requestSignIn({ email: email.trim(), password })
   })
   return (
     <>
@@ -80,8 +88,12 @@ const SignInForm = observer(function SignInForm(props: SignInFormProps) {
         label="Забыли пароль?"
         variant="link"
         testID="forgot-password"
-        disabled={store.busy || checking}
-        onPress={onForgotten}
+        disabled={isBusy}
+        onPress={() => {
+          // Android would close the keyboard of the next field together with this one.
+          Keyboard.dismiss()
+          page.openReset()
+        }}
       />
       <ErrorNote message={store.error || store.checkError} />
       <Action
@@ -89,10 +101,116 @@ const SignInForm = observer(function SignInForm(props: SignInFormProps) {
         label="Войти"
         testID="submit-sign-in"
         onPress={() => void submit()}
-        disabled={store.busy || checking}
+        disabled={isBusy}
       />
+      {!isExisting && (
+        <Action
+          wide
+          label="Создать аккаунт"
+          variant="text"
+          testID="open-sign-up"
+          disabled={isBusy}
+          onPress={() => {
+            Keyboard.dismiss()
+            page.openSignUp()
+          }}
+        />
+      )}
     </>
   )
+})
+
+/** «Вход в Steady», also for the account whose session sso has closed, and «Войти в существующий». */
+const SignIn = observer(function SignIn({
+  page,
+  form,
+  pending,
+}: {
+  page: AccountPage
+  form: AccountForm
+  pending: ((owner: string) => ReactNode) | undefined
+}) {
+  const { google, isExisting, isBusy, reset, steps } = page
+  const { lapsed } = store
+  const changed = reset.changed ? 'Пароль изменён. Войдите с новым паролем.' : steps.done
+  return (
+    <>
+      {isExisting ? (
+        <Lead>
+          Войдите, и Google <Strong>{google.email}</Strong> привяжется к вашему аккаунту.
+        </Lead>
+      ) : (
+        <>
+          {lapsed && (
+            <Note>
+              Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
+            </Note>
+          )}
+          {lapsed && pending?.(lapsed.id)}
+          <GoogleButton page={page} />
+        </>
+      )}
+      {changed !== null && <Note>{changed}</Note>}
+      <SignInForm page={page} form={form} />
+      {lapsed && !isExisting && (
+        <Action
+          wide
+          label="Выйти"
+          testID="sign-out"
+          variant="text"
+          disabled={isBusy}
+          onPress={() => void page.requestSignOut()}
+        />
+      )}
+    </>
+  )
+})
+
+const titles: Record<Exclude<InnerStep, 'password'>, string> = {
+  googleWaiting: 'Вход через Google',
+  googleCode: 'Подтвердите email',
+  accountMissing: 'Вход через Google',
+  resetEmail: 'Восстановление пароля',
+  resetCode: 'Восстановление пароля',
+  signUp: 'Регистрация',
+  confirm: 'Подтвердите email',
+}
+
+const Step = observer(function Step({
+  step,
+  page,
+  form,
+}: {
+  step: InnerStep
+  page: AccountPage
+  form: AccountForm
+}) {
+  const { reset } = page
+  switch (step) {
+    case 'googleWaiting':
+      return <WaitingStep page={page} />
+    case 'googleCode':
+      return <GoogleCodeStep page={page} form={form} />
+    case 'accountMissing':
+      return <AccountMissingStep page={page} />
+    case 'resetEmail':
+      return <EmailStep reset={reset} form={form} />
+    case 'resetCode':
+      return (
+        <CodeStep
+          reset={reset}
+          form={form}
+          signIn={(password) => page.requestSignIn({ email: reset.email, password })}
+          signingIn={page.isEntering}
+        />
+      )
+    case 'signUp':
+      return <SignUpStep page={page} form={form} />
+    case 'confirm':
+      return <ConfirmStep page={page} form={form} />
+    case 'password':
+      return <PasswordStep />
+  }
 })
 
 export const AccountMenu = observer(function AccountMenu({
@@ -103,7 +221,7 @@ export const AccountMenu = observer(function AccountMenu({
   pending,
 }: {
   close: () => void
-  /** Set while a swipe from the edge would throw away a started password reset. */
+  /** Set while a swipe from the edge would throw away a step that is begun. */
   holdScreen: (held: boolean) => void
   /** Saves what is typed on other screens; tells what leaving would lose, null for nothing. */
   saveInput: () => Promise<string | null>
@@ -118,13 +236,25 @@ export const AccountMenu = observer(function AccountMenu({
     reValidateMode: 'onSubmit',
   })
   const [page] = useState(() => new AccountPage({ form, close, saveInput, unsentChanges }))
-  const { reset, warning, isChecking } = page
-  const resetting = reset.step !== null
-  useEffect(() => holdScreen(resetting), [holdScreen, resetting])
+  const { warning, isChecking, inner, isExisting, google } = page
+  const isHeld = inner !== null || isExisting || warning !== null
+  useEffect(() => holdScreen(isHeld), [holdScreen, isHeld])
   useEffect(() => {
     void store.restore()
-    return () => store.dismissSignIn()
-  }, [])
+    return () => page.leave()
+  }, [page])
+  const returned = hasReturned()
+  useEffect(() => {
+    if (returned) seeReturn()
+  }, [returned])
+  // Until it is known whose the device is, nobody can tell what they would leave.
+  const comes = google.opened !== null && store.ready && !page.isEntering
+  useEffect(() => {
+    if (comes) page.enterGoogle()
+  }, [comes, page])
+  // «Способы входа» are of the account that is signed in.
+  const accountId = store.account?.id ?? null
+  useEffect(() => (accountId === null ? undefined : signInMethods.open()), [accountId])
   useEffect(() => {
     if (store.takeSignOutAsked()) void page.requestSignOut()
   }, [page])
@@ -134,7 +264,7 @@ export const AccountMenu = observer(function AccountMenu({
     warning.owner === (store.lapsed?.id ?? null) &&
     !store.account
   ) {
-    const { credentials } = warning
+    const { entry } = warning
     return (
       <Page
         key="leave"
@@ -150,7 +280,7 @@ export const AccountMenu = observer(function AccountMenu({
           label="Войти"
           testID="confirm-sign-in"
           disabled={store.busy}
-          onPress={() => void page.signIn(credentials)}
+          onPress={() => void page.signIn(entry)}
         />
         <Action
           wide
@@ -188,52 +318,26 @@ export const AccountMenu = observer(function AccountMenu({
         />
       </Page>
     )
-  if (!store.account && reset.step !== null)
+  if (inner !== null)
     return (
-      <Page key={reset.step} inner title="Восстановление пароля" onBack={page.goBack}>
-        {reset.step === 'email' ? (
-          <EmailStep reset={reset} form={form} />
-        ) : (
-          <CodeStep
-            reset={reset}
-            form={form}
-            signIn={(password) => page.requestSignIn({ email: reset.email, password })}
-            signingIn={store.busy || isChecking}
-          />
-        )}
+      <Page
+        key={inner}
+        inner
+        title={inner === 'password' ? passwordTitle() : titles[inner]}
+        onBack={page.goBack}
+      >
+        <Step step={inner} page={page} form={form} />
       </Page>
     )
   if (!store.account)
     return (
-      <Page key="signIn" title="Вход в Steady" onBack={close}>
-        {store.lapsed && (
-          <Note>
-            Сессия {store.lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
-          </Note>
-        )}
-        {store.lapsed && pending?.(store.lapsed.id)}
-        {reset.changed && <Note>Пароль изменён. Войдите с новым паролем.</Note>}
-        <SignInForm
-          form={form}
-          requestSignIn={page.requestSignIn}
-          checking={isChecking}
-          onForgotten={() => {
-            // Android would close the keyboard of the next field together with this one.
-            Keyboard.dismiss()
-            page.openReset()
-          }}
-        />
-        <Lead>Нет аккаунта? Создайте его в Steady для Mac.</Lead>
-        {store.lapsed && (
-          <Action
-            wide
-            label="Выйти"
-            testID="sign-out"
-            variant="text"
-            disabled={store.busy || isChecking}
-            onPress={() => void page.requestSignOut()}
-          />
-        )}
+      <Page
+        key={isExisting ? 'existing' : 'signIn'}
+        inner={isExisting}
+        title="Вход в Steady"
+        onBack={page.goBack}
+      >
+        <SignIn page={page} form={form} pending={pending} />
       </Page>
     )
   return (
@@ -242,10 +346,13 @@ export const AccountMenu = observer(function AccountMenu({
       <Note>{store.account.email}</Note>
       {store.confirmed && <Note muted>{store.account.id}</Note>}
       {pending?.(store.account.id)}
+      <SignInMethods />
       <ErrorNote message={store.error || store.checkError} />
       <Action
         wide
         label="Выйти"
+        icon={LogOut}
+        variant="outline"
         testID="sign-out"
         disabled={store.busy || isChecking}
         onPress={() => void page.requestSignOut()}

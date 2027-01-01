@@ -177,7 +177,7 @@ async function main() {
       stops.unshift(stand.stop)
     }
     if (needsStub) {
-      stub = await startSsoStub({ platform, ...(released && { ports: releasePorts }) })
+      stub = await startSsoStub({ device, ...(released && { ports: releasePorts }) })
       stops.unshift(stub.stop)
     }
     let metro

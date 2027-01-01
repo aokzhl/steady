@@ -1,0 +1,17 @@
+appId: app.steady.mobile
+# «Продолжить с Google», or «Привязать» with BUTTON, and the browser of the system with the page of the stand-in.
+---
+- tapOn:
+    id: "${typeof BUTTON === 'undefined' ? 'continue-with-google' : BUTTON}"
+# iPhone asks whether Steady may use the address to sign in.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Continue|Продолжить
+          timeout: 15000
+      - tapOn: Continue|Продолжить
+- extendedWaitUntil:
+    visible: Подставной Google
+    timeout: 30000

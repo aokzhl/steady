@@ -1,10 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 /**
- * sso of `session-fixture.mjs` for the sign-in through Google: the answers of the contract, without Google and a
- * browser. `googleReturns` is the person at Google: it gives the address the browser would open Steady with.
+ * sso for the sign-in through Google in the checks of the Mac and of the phones: the answers of the contract,
+ * without Google. `page` is where the browser is sent to, and `googleReturns` the person there: it gives the
+ * address the browser opens Steady with, `returnAddress` with a code.
  */
-export function createGoogleFixture({ accounts, logins, letters, issue, ownerOf, closeOthers }) {
+export function createGoogleFixture({
+  accounts,
+  logins,
+  letters,
+  issue,
+  ownerOf,
+  closeOthers,
+  page,
+  returnAddress,
+}) {
   /** The Google of an account, by the id of the account. */
   const links = new Map()
   const codes = new Map()
@@ -47,13 +57,13 @@ export function createGoogleFixture({ accounts, logins, letters, issue, ownerOf,
     '/sign-in/google/start'(body, json) {
       if (!isSetUp) return refuse(json, 503, 'provider_unavailable')
       started = { challenge: body.code_challenge, account: null }
-      json(200, { authorization_url: 'https://accounts.google.test/auth', expires_in: 900 })
+      json(200, { authorization_url: page, expires_in: 900 })
     },
     '/account/sign-in-methods/google/start'(body, json) {
       const account = ownerOf(body.refresh_token)
       if (!account) return refuse(json, 401, 'session_ended')
       started = { challenge: body.code_challenge, account }
-      json(200, { authorization_url: 'https://accounts.google.test/auth', expires_in: 900 })
+      json(200, { authorization_url: page, expires_in: 900 })
     },
     '/sign-in/result'(body, json) {
       const sign = codes.get(body.code)
@@ -131,11 +141,15 @@ export function createGoogleFixture({ accounts, logins, letters, issue, ownerOf,
     goOffline(offline) {
       isOffline = offline
     },
+    /** The account of `email` can already be entered by the Google with `google`. */
+    hasGoogle(email, google) {
+      links.set(accounts.find((account) => account.email === email).id, google)
+    },
     /** The person has chosen the Google with `email`, or refused with `refusal`. */
     googleReturns(email, { vouches = true, refusal = null } = {}) {
       const code = randomUUID()
       codes.set(code, { ...started, email, vouches, refusal })
-      return 'app.steady.desktop:/sign-in?code=' + code
+      return `${returnAddress}?code=${code}`
     },
   }
 }
