@@ -188,7 +188,7 @@ export function ScreenContent({
 }
 
 /** The bottom left of a screen, where its notices come, over a bar `covered` high. */
-export function ScreenCorner({ covered, children }: PropsWithChildren<{ covered: number }>) {
+export const ScreenCorner = ({ covered, children }: PropsWithChildren<{ covered: number }>) => {
   const insets = useSafeAreaInsets()
   return (
     <View

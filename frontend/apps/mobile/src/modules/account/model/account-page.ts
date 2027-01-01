@@ -240,6 +240,11 @@ export class AccountPage {
     this.steps.show('signIn')
     google.chooseExisting()
   }
+  /** Whether a letter was sent. */
+  readonly resendGoogleCode = async () => {
+    await google.sendCode()
+    return google.code.sent
+  }
   readonly enterGoogleCode = async (code: string) => {
     await google.enterCode(code)
     if (google.step !== 'emailCode') this.props.form.resetField('code')
@@ -270,11 +275,12 @@ export class AccountPage {
     const { password } = redeemed
     if (password !== null) await this.requestSignIn({ email: entry.email, password })
   }
-  /** Asks for one more code, or signs in if the last one may have been accepted. */
-  readonly resendCode = (email: string) => {
+  /** Asks for one more code, or signs in if the last one may have been accepted. Whether a letter was sent. */
+  readonly resendCode = async (email: string) => {
     const password = this.steps.signsInBeforeResend()
-    if (password === null) void this.codeRequest.run(() => this.steps.resend(email))
-    else void this.requestSignIn({ email, password })
+    if (password !== null) await this.requestSignIn({ email, password })
+    else await this.codeRequest.run(() => this.steps.resend(email))
+    return this.steps.step === 'confirm' && this.steps.sent
   }
   /** «Изменить email» */
   readonly changeEmail = () => {

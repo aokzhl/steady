@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite'
-import { useState } from 'react'
+
 import { Keyboard } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import type { PasswordReset } from '../model/password-reset'
@@ -12,7 +12,7 @@ import {
   PasswordOwner,
 } from './account-fields'
 import type { AccountForm } from './account-fields'
-import { CodeNote, Resend } from './letter-code'
+import { CodeNote, Resend, useNewCode } from './letter-code'
 
 type StepProps = { reset: PasswordReset; form: AccountForm }
 
@@ -65,8 +65,7 @@ type CodeStepProps = StepProps & {
 export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
   const { reset, form, signIn, signingIn } = props
   const { problem, pending, email, sent } = reset
-  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
-  const [codes, startCode] = useState(0)
+  const code = useNewCode(form, () => reset.requestCode(email))
   const entered = signingIn || pending === 'redeem'
   const busy = entered || pending !== null
   const submit = form.handleSubmit(async (entry) => {
@@ -74,17 +73,12 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
     const password = await reset.redeem(entry)
     if (password !== null) await signIn(password)
   })
-  async function resend() {
-    if (!(await reset.requestCode(email))) return
-    form.resetField('code')
-    startCode((count) => count + 1)
-  }
   return (
     <>
       <PasswordOwner email={email} />
       <CodeNote email={email} sent={sent} />
       <CodeField
-        key={codes}
+        key={code.key}
         form={form}
         testID="reset-code"
         autoFocus
@@ -104,7 +98,7 @@ export const CodeStep = observer(function CodeStep(props: CodeStepProps) {
         key={reset.resendAt}
         until={reset.resendAt}
         disabled={busy}
-        onPress={() => void resend()}
+        onPress={() => void code.resend()}
       />
       <Action
         wide

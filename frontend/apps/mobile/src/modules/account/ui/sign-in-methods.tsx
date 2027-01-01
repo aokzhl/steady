@@ -3,13 +3,14 @@ import { observer } from 'mobx-react-lite'
 import { useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Keyboard, Text, View } from 'react-native'
+import { useCommand } from '@/shared/lib/use-command'
 import { Action } from '@/shared/ui/action'
 import { AskDialog } from '@/shared/ui/ask-dialog'
 import { spacing, surfaceRadius, touchTarget, typography, useColors } from '@/shared/ui/theme'
 import type { AccountInput } from '../model/account-page'
 import { signInMethods as store } from '../model/google-sign-in'
 import { CodeField, ErrorNote, NewPasswordField, PasswordOwner, Strong } from './account-fields'
-import { CodeNote, Resend } from './letter-code'
+import { CodeNote, Resend, useNewCode } from './letter-code'
 
 /** One way in: its name, how it stands, and what can be done with it. */
 const Method = ({
@@ -166,39 +167,39 @@ export const PasswordStep = observer(function PasswordStep() {
     defaultValues: { email: '', password: '', code: '' },
     reValidateMode: 'onSubmit',
   })
-  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
-  const [codes, startCode] = useState(0)
-  /** A request for one more code leaves the focus where it is. */
-  const [isSaving, setSaving] = useState(false)
+  const newCode = useNewCode(form, async () => {
+    await store.resendCode()
+    return letter.sent
+  })
   const { problem, sent, resendAt } = letter
   const email = methods?.email ?? ''
-  const submit = form.handleSubmit(async ({ code, password }) => {
+  // Apart from a request for one more code, which leaves the focus where it is.
+  const save = useCommand((entry: AccountInput) => store.setPassword(entry.code, entry.password))
+  const submit = form.handleSubmit((entry) => {
     Keyboard.dismiss()
-    setSaving(true)
-    await store.setPassword(code, password)
-    setSaving(false)
+    void save.run(entry)
   })
   return (
     <>
       <PasswordOwner email={email} />
       <CodeNote
         email={email}
-        sent={Number(sent)}
+        sent={sent}
         after=" С новым паролем остальные устройства выйдут из аккаунта."
       />
       <CodeField
-        key={codes}
+        key={newCode.key}
         form={form}
         testID="method-code"
         autoFocus
-        editable={!isSaving}
+        editable={!save.isRunning}
         error={problem?.field === 'code' ? problem.text : undefined}
         onChangeText={() => letter.forgetProblem()}
       />
       <NewPasswordField
         form={form}
         testID="method-password"
-        editable={!isSaving}
+        editable={!save.isRunning}
         onSubmitEditing={() => void submit()}
       />
       <ErrorNote message={problem?.field === 'form' ? problem.text : ''} />
@@ -206,11 +207,7 @@ export const PasswordStep = observer(function PasswordStep() {
         key={resendAt}
         until={resendAt}
         disabled={isBusy}
-        onPress={() => {
-          form.resetField('code')
-          startCode((count) => count + 1)
-          void store.resendCode()
-        }}
+        onPress={() => void newCode.resend()}
       />
       <Action
         wide

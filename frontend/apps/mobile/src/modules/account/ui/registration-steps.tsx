@@ -13,7 +13,7 @@ import {
   type AccountForm,
 } from './account-fields'
 import { GoogleButton } from './google-button'
-import { CodeNote, Resend } from './letter-code'
+import { CodeNote, Resend, useNewCode } from './letter-code'
 
 type StepProps = { page: AccountPage; form: AccountForm }
 
@@ -84,8 +84,7 @@ export const ConfirmStep = observer(function ConfirmStep({ page, form }: StepPro
   const { steps, isBusy } = page
   const { problem, sent, resendAt } = steps
   const [email] = useState(() => form.getValues('email').trim())
-  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
-  const [codes, startCode] = useState(0)
+  const code = useNewCode(form, () => page.resendCode(email))
   const submit = form.handleSubmit(async ({ code, password }) => {
     Keyboard.dismiss()
     await page.enterCode({ email, code, password })
@@ -93,7 +92,7 @@ export const ConfirmStep = observer(function ConfirmStep({ page, form }: StepPro
   return (
     <>
       <PasswordOwner email={email} />
-      <CodeNote email={email} sent={Number(sent)} />
+      <CodeNote email={email} sent={sent} />
       <Action
         label="Изменить email"
         variant="link"
@@ -102,7 +101,7 @@ export const ConfirmStep = observer(function ConfirmStep({ page, form }: StepPro
         onPress={page.changeEmail}
       />
       <CodeField
-        key={codes}
+        key={code.key}
         form={form}
         testID="confirm-code"
         autoFocus
@@ -115,11 +114,7 @@ export const ConfirmStep = observer(function ConfirmStep({ page, form }: StepPro
         key={resendAt}
         until={resendAt}
         disabled={isBusy}
-        onPress={() => {
-          form.resetField('code')
-          startCode((count) => count + 1)
-          page.resendCode(email)
-        }}
+        onPress={() => void code.resend()}
       />
       <Action
         wide

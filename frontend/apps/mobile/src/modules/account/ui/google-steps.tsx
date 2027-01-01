@@ -1,11 +1,11 @@
 import { observer } from 'mobx-react-lite'
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { Keyboard, Text } from 'react-native'
 import { Action } from '@/shared/ui/action'
 import { useColors } from '@/shared/ui/theme'
 import type { AccountPage } from '../model/account-page'
 import { CodeField, ErrorNote, Lead, Strong, type AccountForm } from './account-fields'
-import { CodeNote, Resend } from './letter-code'
+import { CodeNote, Resend, useNewCode } from './letter-code'
 
 type StepProps = { page: AccountPage }
 
@@ -78,8 +78,13 @@ export const GoogleCodeStep = observer(function GoogleCodeStep({
 }: StepProps & { form: AccountForm }) {
   const { google, isBusy } = page
   const { problem, sent, resendAt } = google.code
-  /** Each code is typed into a field of its own, which starts empty and takes the focus. */
-  const [codes, startCode] = useState(0)
+  const code = useNewCode(form, () => page.resendGoogleCode())
+  // The browser may have come back over a step with the code of something else.
+  useEffect(() => {
+    if (form.getValues('code') !== '') code.renew()
+    // Once, before anything is typed here.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const submit = form.handleSubmit(async ({ code }) => {
     Keyboard.dismiss()
     await page.enterGoogleCode(code)
@@ -88,11 +93,11 @@ export const GoogleCodeStep = observer(function GoogleCodeStep({
     <>
       <CodeNote
         email={google.email}
-        sent={Number(sent)}
+        sent={sent}
         before="Подтвердите, что email этого Google ваш. "
       />
       <CodeField
-        key={codes}
+        key={code.key}
         form={form}
         testID="google-code"
         autoFocus
@@ -105,11 +110,7 @@ export const GoogleCodeStep = observer(function GoogleCodeStep({
         key={resendAt}
         until={resendAt}
         disabled={isBusy}
-        onPress={() => {
-          form.resetField('code')
-          startCode((count) => count + 1)
-          void google.sendCode()
-        }}
+        onPress={() => void code.resend()}
       />
       <Action
         wide

@@ -5,11 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Action } from './action'
 import { Alert } from './alert'
 import { useComing } from './coming'
-import { backdrop, largestValue, spacing, typography, useColors } from './theme'
+import { backdrop, largestHeading, largestValue, spacing, typography, useColors } from './theme'
 import { Window } from './window'
-
-/** Larger than this «Ассистенту» would break inside the word. */
-const largestHeading = 2.2
 
 type AskDialogProps = PropsWithChildren<{
   title: string

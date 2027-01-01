@@ -22,8 +22,8 @@ export type ActionProps = {
   onPress: () => void
   /**
    * filled: the main action; danger: the same, for one that deletes; secondary: a quiet surface; outline: the
-   * other choice beside a main action, in a border; text: no surface; quiet: small and muted, for an action the user seldom needs; link: a line of the text it stands
-   * under.
+   * other choice beside a main action, in a border; text: no surface; quiet: small and muted, for an action the
+   * user seldom needs; link: a line of the text it stands under.
    */
   variant?: 'filled' | 'danger' | 'secondary' | 'outline' | 'text' | 'quiet' | 'link'
   icon?: ComponentType<LucideProps>

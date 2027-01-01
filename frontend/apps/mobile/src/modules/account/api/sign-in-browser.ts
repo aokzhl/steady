@@ -35,9 +35,8 @@ export type BrowserEnd =
   | { kind: 'failed' }
 
 function endOf(result: WebBrowserAuthSessionResult): BrowserEnd | null {
-  // An address that opens Android is one of the system: `+native-intent` has it already.
-  if (Platform.OS === 'android') return result.type === 'success' ? null : { kind: 'left' }
   if (result.type === 'success') return { kind: 'returned', address: result.url }
+  if (Platform.OS === 'android') return { kind: 'left' }
   // `dismiss` is the answer to `closeBrowser`.
   return result.type === WebBrowserResultType.DISMISS ? null : { kind: 'closed' }
 }

@@ -108,5 +108,5 @@ tags:
 - tapOn:
     id: confirm-sign-in
 - extendedWaitUntil:
-    visible: Задач пока нет
+    visible: Нет связи.*
     timeout: 15000

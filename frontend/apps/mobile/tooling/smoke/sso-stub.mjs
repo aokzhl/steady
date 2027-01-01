@@ -188,7 +188,7 @@ export async function startSsoStub({ device, ports = [0] }) {
     req.on('end', async () => {
       try {
         const own = { ...assistant, ...ofAccounts }[req.url.slice(1)]
-        if (own === undefined) throw new Error('Заглушка Ассистента не знает ' + req.url)
+        if (own === undefined) throw new Error('Заглушка не знает ' + req.url)
         const value = typeof own === 'function' ? await own(...JSON.parse(input || '[]')) : own
         res.end(JSON.stringify(value ?? null))
       } catch (error) {

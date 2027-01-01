@@ -355,6 +355,18 @@ test('a return does not take a person out of the account they are in', async () 
   expect(accountStore.account?.email).toBe(boris)
 })
 
+test('a browser of iPhone that came back with nothing of use does not leave the page waiting', async () => {
+  await openPage()
+  await press('continue-with-google')
+  await act(async () =>
+    browser.end?.({ type: 'success', url: 'app.steady.mobile:/sign-in?code=foreign' }),
+  )
+  await settle()
+  expect(screen.getByText('Вход через Google прервался. Начните его снова.')).toBeVisible()
+  expect(screen.getByRole('header', { name: 'Вход в Steady' })).toBeVisible()
+  expect(mockSso.keychain.has(secretKey)).toBe(false)
+})
+
 test('an address nobody waits for changes nothing and is no screen', async () => {
   await openPage()
   expect(await openWith('app.steady.mobile:/sign-in?code=foreign')).toBeNull()
@@ -384,6 +396,32 @@ describe('on Android', () => {
     await settle()
     expect(screen.getByText(question)).toBeVisible()
     expect(mockSso.sentTo('/sign-in/result')).toHaveLength(1)
+  })
+
+  test('a foreign address closes the tab, and the page does not go on waiting for it', async () => {
+    await openPage()
+    await press('continue-with-google')
+    const url = 'app.steady.mobile:/sign-in?code=foreign'
+    await openWith(url)
+    await act(async () => browser.end?.({ type: 'success', url }))
+    await settle()
+    expect(screen.getByText('Вход через Google прервался. Начните его снова.')).toBeVisible()
+  })
+
+  test('the code of a registration is not in the step of a late return', async () => {
+    await openPage()
+    await press('continue-with-google')
+    const url = mockSso.googleReturns({ email: 'gleb@mail.test', vouches: false })
+    await act(async () => browser.end?.({ type: 'dismiss' }))
+    await settle()
+    await press('open-sign-up')
+    await type('sign-up-email', boris)
+    await type('sign-up-password', 'long enough')
+    await press('submit-sign-up')
+    await settle()
+    await type('confirm-code', '123')
+    await openWith(url)
+    expect(screen.getByTestId('google-code')).toHaveDisplayValue('')
   })
 
   test('who has only looked into Steady can still come back from the browser', async () => {

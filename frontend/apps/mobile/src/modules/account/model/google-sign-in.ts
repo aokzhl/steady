@@ -1,6 +1,7 @@
 import {
   createProviderSignIn,
   type ProviderAnswer,
+  type ProviderProblem,
   type ProviderPurpose,
 } from '@steady/native-session/provider'
 import { GoogleSignIn, SignInMethodsStore } from '@steady/stores'
@@ -19,7 +20,7 @@ import {
 import { sessionForProvider } from '../service/mobile-session'
 import { accountStore } from './account-store'
 
-/** The exchange with sso. Nothing outside this file has its tokens, codes or secrets. */
+/** The exchange with sso. Its answers have no token, code or secret: those stay in this module. */
 const provider = createProviderSignIn({
   api: providerClient,
   session: sessionForProvider,
@@ -63,11 +64,21 @@ function take(purpose: ProviderPurpose, answer: ProviderAnswer) {
 
 /** What the step that waits for the browser makes of its end. It may be over already: then nothing waits. */
 function browserEnded(end: BrowserEnd) {
-  if (end.kind === 'returned') return void provider.returned(end.address)
-  const reason = end.kind === 'failed' ? 'no_browser' : 'cancelled'
+  if (end.kind === 'returned') return void takeLastAddress(end.address)
   // On Android the person may have only looked into Steady: the tab is there, so its secret stays, and a return
   // still finishes the sign-in.
   if (end.kind !== 'left') void provider.cancel().catch(() => {})
+  giveUp(end.kind === 'failed' ? 'no_browser' : 'cancelled')
+}
+/** What the browser has come back with. It is closed by that, so nothing else comes if the address is of no use. */
+async function takeLastAddress(address: string) {
+  if (await provider.returned(address).catch(() => false)) return
+  // Android gives its address to `takeSignInAddress` too, which may have gone on with it.
+  if (googleSignIn.step !== 'waiting' && !signInMethods.isWaiting) return
+  void provider.cancel().catch(() => {})
+  giveUp('invalid_sign_in')
+}
+function giveUp(reason: ProviderProblem) {
   if (googleSignIn.step === 'waiting') take('signIn', { step: 'failed', reason })
   if (signInMethods.isWaiting) take('link', { step: 'failed', reason })
 }

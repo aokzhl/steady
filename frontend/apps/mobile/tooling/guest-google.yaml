@@ -84,8 +84,9 @@ tags:
     timeout: 15000
 - tapOn:
     id: leave-guest
+# The stub synchronises nothing.
 - extendedWaitUntil:
-    visible: Задач пока нет
+    visible: Нет связи.*
     timeout: 15000
 
 # Google is the only way in, until there is a password.

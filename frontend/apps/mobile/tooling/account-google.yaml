@@ -6,15 +6,8 @@ tags:
 # Everything else of Google is checked by guest-google and guest-google-ended.
 ---
 - extendedWaitUntil:
-    visible: Задач пока нет
+    visible: Гостевое письмо, Сегодня
     timeout: 30000
-- tapOn:
-    id: new-task
-- inputText: Гостевое письмо
-- tapOn:
-    id: create-task
-- assertNotVisible:
-    id: new-task-title
 - tapOn: Войти
 - runFlow: parts/google-opens.yaml
 - tapOn: 'Gmail: anna@gmail.com'
