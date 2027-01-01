@@ -34,6 +34,18 @@ class ProviderUnavailableDetail(BaseModel):
     detail: Literal["provider_unavailable"]
 
 
+class MailUnavailableDetail(BaseModel):
+    detail: Literal["mail_unavailable"]
+
+
+class TooManyCodesDetail(BaseModel):
+    detail: Literal["too_many_codes"]
+
+
+class TooManyAttemptsDetail(BaseModel):
+    detail: Literal["too_many_attempts"]
+
+
 VERIFIER = re.compile(r"[A-Za-z0-9._~-]+")
 
 Secret = Annotated[SecretStr, Field(min_length=1, max_length=256)]

@@ -56,35 +56,41 @@ from sso.sessions.service import (
 DELIVERY_TIMEOUT = 8
 
 
-def request_letter(
-    email: str,
-    purpose: Purpose,
-    compose: Callable[[Session, UUID, str], tuple[Letter | None, bool]],
-    engine: Engine,
-    code_key: bytes,
-) -> Letter | None:
+# `compose` gets the digits of a new code and tells whether its letter carries them.
+type Compose[L: Letter | None] = Callable[[Session, UUID, str], tuple[L, bool]]
+
+
+def add_code_request[L: Letter | None](
+    db: Session, email: str, purpose: Purpose, compose: Compose[L], code_key: bytes
+) -> L:
     """
-    Commits a code request under the limits of the email, then returns its letter to send.
-    `compose` gets the digits of a new code and tells whether its letter carries them. Every email
-    takes the same statements, so the time of an answer does not tell which emails are known.
+    Adds a code request under the limits of the email, or raises `TooManyCodes`. Returns its letter,
+    to send after the commit. Every email takes the same statements, so the time of an answer does
+    not tell which emails are known.
     """
+    lock_email(db, email)
+    now = datetime.now(UTC)
+    code = request_code(db, email, purpose, now)
+    letter, carries_code = compose(db, code.id, code.digits)
+    store_code(db, code_key, code, sent=carries_code)
+    # Last, as nothing after it waits for a row another request may hold.
+    forget_old_codes(db, now)
+    forget_old_registrations(db, now)
+    return letter
+
+
+def request_letter[L: Letter | None](
+    email: str, purpose: Purpose, compose: Compose[L], engine: Engine, code_key: bytes
+) -> L:
     try:
         with Session(engine) as db, db.begin():
-            lock_email(db, email)
-            now = datetime.now(UTC)
-            code = request_code(db, email, purpose, now)
-            letter, carries_code = compose(db, code.id, code.digits)
-            store_code(db, code_key, code, sent=carries_code)
-            # Last, as nothing after it waits for a row another request may hold.
-            forget_old_codes(db, now)
-            forget_old_registrations(db, now)
+            return add_code_request(db, email, purpose, compose, code_key)
     except TooManyCodes as error:
         raise HTTPException(
             429,
             "Too many requests",
             headers={**NO_STORE, "Retry-After": str(error.retry_after)},
         ) from None
-    return letter
 
 
 async def send_registration(
@@ -96,19 +102,20 @@ async def send_registration(
 ) -> None:
     letter = await hashing.run(registration_letter, form, engine, code_key)
     # Every registration sends a letter, so its failure does not tell whether an account exists.
-    await deliver(letter, engine, outbox)
+    if not await delivered(letter, engine, outbox):
+        raise HTTPException(503, "Mail unavailable", headers=NO_STORE)
 
 
-async def deliver(letter: Letter, engine: Engine, outbox: Outbox) -> None:
+async def delivered(letter: Letter, engine: Engine, outbox: Outbox) -> bool:
     """Waits until the mail service takes the letter of a code. A code it did not take is void."""
     delivery = asyncio.wrap_future(outbox.send(letter))
     try:
-        delivered = await asyncio.wait_for(delivery, DELIVERY_TIMEOUT)
+        taken = await asyncio.wait_for(delivery, DELIVERY_TIMEOUT)
     except TimeoutError:
-        delivered = False
-    if not delivered:
+        taken = False
+    if not taken:
         await run_in_threadpool(mark_undelivered, engine, letter.id)
-        raise HTTPException(503, "Mail unavailable", headers=NO_STORE)
+    return taken
 
 
 def registration_letter(form: NewAccount, engine: Engine, code_key: bytes) -> Letter:
@@ -120,9 +127,7 @@ def registration_letter(form: NewAccount, engine: Engine, code_key: bytes) -> Le
             return account_exists_letter(id, form.email), False
         return confirmation_letter(id, form.email, digits), True
 
-    letter = request_letter(form.email, "confirm_email", compose, engine, code_key)
-    assert letter is not None
-    return letter
+    return request_letter(form.email, "confirm_email", compose, engine, code_key)
 
 
 def mark_undelivered(engine: Engine, letter_id: UUID) -> None:

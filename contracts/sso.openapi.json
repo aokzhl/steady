@@ -261,6 +261,20 @@
         "title": "Linked",
         "type": "object"
       },
+      "MailUnavailableDetail": {
+        "properties": {
+          "detail": {
+            "const": "mail_unavailable",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "MailUnavailableDetail",
+        "type": "object"
+      },
       "NativeRefresh": {
         "properties": {
           "refresh_token": {
@@ -744,6 +758,34 @@
           "refresh_token"
         ],
         "title": "Tokens",
+        "type": "object"
+      },
+      "TooManyAttemptsDetail": {
+        "properties": {
+          "detail": {
+            "const": "too_many_attempts",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "TooManyAttemptsDetail",
+        "type": "object"
+      },
+      "TooManyCodesDetail": {
+        "properties": {
+          "detail": {
+            "const": "too_many_codes",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "TooManyCodesDetail",
         "type": "object"
       },
       "UnavailableStatus": {
@@ -1801,7 +1843,7 @@
         },
         "responses": {
           "202": {
-            "description": "The letter is on its way."
+            "description": "The mail service has taken the letter."
           },
           "400": {
             "content": {
@@ -1827,7 +1869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorDetail"
+                  "$ref": "#/components/schemas/TooManyCodesDetail"
                 }
               }
             },
@@ -1846,11 +1888,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorDetail"
+                  "$ref": "#/components/schemas/MailUnavailableDetail"
                 }
               }
             },
-            "description": "Mail is off or failed, or sso is too busy."
+            "description": "The letter was not sent. Another can be asked for at once."
           }
         },
         "summary": "Request Email Code"
@@ -1938,7 +1980,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorDetail"
+                  "$ref": "#/components/schemas/TooManyAttemptsDetail"
                 }
               }
             },

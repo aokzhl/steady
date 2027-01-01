@@ -1,7 +1,6 @@
 """What sso asks of Google, what it believes, and when sign-in through Google is off."""
 
 import logging
-from collections.abc import Iterator
 from threading import Thread
 from time import sleep
 from unittest.mock import patch
@@ -19,11 +18,8 @@ from sso.providers import google as google_module
 from sso.providers.google import Google, configured_google, vouches_for
 from sso.providers.provider import BrowserRequest
 
-
-@pytest.fixture
-def client(google, database_url, mailbox, signing_key) -> Iterator[TestClient]:
-    with TestClient(app_with(database_url, mail=mailbox)) as client:
-        yield client
+# Before the client: sso reads its settings when it starts.
+pytestmark = pytest.mark.usefixtures("google")
 
 
 def test_google_is_asked_for_a_code_and_nothing_else():
@@ -76,7 +72,7 @@ def test_the_person_may_refuse_at_google(client):
         )
 
 
-def test_a_google_that_does_not_answer_is_a_failure(client, google, monkeypatch):
+def test_a_google_that_does_not_answer_is_a_failure(client, google):
     app = App(client)
     callback = app.ask_google(app.start(), **gmail())
     google.shutdown()
@@ -97,7 +93,7 @@ def test_a_google_that_hangs_does_not_hold_up_the_rest(client, google, monkeypat
     Thread(target=google.serve_forever, daemon=True).start()
 
 
-@pytest.mark.parametrize("change", ["changed", "missing", "of-another-provider"])
+@pytest.mark.parametrize("change", ["changed", "missing"])
 def test_an_unknown_state_returns_to_no_app(client, change):
     app = App(client)
     callback = app.ask_google(app.start(), **gmail())
@@ -105,13 +101,11 @@ def test_an_unknown_state_returns_to_no_app(client, change):
     wrong = {
         "changed": {**query, "state": "A" * 43},
         "missing": {"code": query["code"]},
-        "of-another-provider": query,
     }[change]
-    path = "apple" if change == "of-another-provider" else "google"
     answer = client.get(
-        f"/sign-in/{path}/callback", params=wrong, follow_redirects=False
+        "/sign-in/google/callback", params=wrong, follow_redirects=False
     )
-    assert answer.status_code == (422 if path == "apple" else 400)
+    assert answer.status_code == 400
     assert "location" not in answer.headers and "app.steady" not in answer.text
     # The person is not harmed by it.
     assert app.redeem(app.come_back(callback)).status_code == 200

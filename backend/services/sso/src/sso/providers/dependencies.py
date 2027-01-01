@@ -33,7 +33,7 @@ ProviderRequestsDependency = Annotated[
     CapacityLimiter, Depends(provider_requests, scope="lifespan")
 ]
 # Unlike `OutboxDependency` it lets a request go on without mail: a letter about what has been done
-# must not undo it.
+# must not undo it. Only the code from a letter cannot do without.
 OptionalOutboxDependency = Annotated[
     Outbox | None, Depends(shared_outbox, scope="lifespan")
 ]

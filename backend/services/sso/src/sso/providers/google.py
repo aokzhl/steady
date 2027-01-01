@@ -17,8 +17,13 @@ import jwt
 
 from sso.core import settings
 from sso.core.http import NoRedirects
-from sso.providers.pkce import code_challenge
-from sso.providers.provider import BrowserRequest, Person, ProviderFailure
+from sso.providers.proofs import code_challenge
+from sso.providers.provider import (
+    BrowserRequest,
+    Person,
+    ProviderFailure,
+    ProviderName,
+)
 from sso.registration.schemas import plain_address
 
 log = logging.getLogger("sso.providers")
@@ -54,6 +59,8 @@ def stand_in(address: str) -> Addresses:
 
 
 class Google:
+    name: ProviderName = "google"
+
     def __init__(
         self,
         client_id: str,

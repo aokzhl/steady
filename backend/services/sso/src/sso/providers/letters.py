@@ -1,7 +1,7 @@
 from uuid import UUID, uuid4
 
+from sso.mail.letters import compose
 from sso.mail.transports import Letter
-from sso.registration.letters import compose
 
 
 def sign_in_code_letter(id: UUID, to: str, provider: str, code: str) -> Letter:

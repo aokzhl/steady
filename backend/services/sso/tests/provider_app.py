@@ -5,12 +5,16 @@ import hashlib
 import html
 import re
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 import jwt
 from conftest import ISSUER
 from fastapi.testclient import TestClient
+
+PASSWORD = "first password"
 
 RETURN_ADDRESSES = {
     "mac": "app.steady.desktop:/sign-in",
@@ -160,3 +164,61 @@ def account_id(tokens) -> str:
 def refused(response) -> tuple[int, str]:
     assert response.headers["cache-control"] == "no-store"
     return response.status_code, response.json()["detail"]
+
+
+def register(client, email, password=PASSWORD):
+    return client.post("/accounts", json={"email": email, "password": password})
+
+
+def sign_in(client, email, password=PASSWORD):
+    return client.post("/sessions", json={"email": email, "password": password})
+
+
+def refresh(client, tokens):
+    return client.post(
+        "/sessions/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+
+
+def set_password(client, mailbox, email, password, **form):
+    sent = len(mailbox.to(email))
+    assert client.post("/password-resets", json={"email": email}).status_code == 202
+    return client.post(
+        "/password-resets/confirmation",
+        json={
+            "email": email,
+            "code": mailbox.code(email, sent + 1),
+            "password": password,
+            **form,
+        },
+    )
+
+
+def account_with_password(client, mailbox, email) -> dict:
+    """The tokens of a confirmed account with PASSWORD."""
+    assert register(client, email).status_code == 202
+    confirmed = client.post(
+        "/accounts/confirmation",
+        json={"email": email, "code": mailbox.code(email), "password": PASSWORD},
+    )
+    assert confirmed.status_code == 204
+    mailbox.letters.clear()
+    return sign_in(client, email).json()
+
+
+def in_parallel(*actions):
+    barrier = Barrier(len(actions))
+
+    def run(action):
+        barrier.wait(timeout=5)
+        return action()
+
+    with ThreadPoolExecutor(len(actions)) as pool:
+        return list(pool.map(run, actions))
+
+
+def created(client, person) -> dict:
+    """The tokens of an account just created through Google."""
+    app = App(client)
+    pending = app.sign_in(**person).json()["pending"]
+    return app.create(pending).json()["tokens"]

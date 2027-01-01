@@ -34,6 +34,9 @@ class Person:
 
 
 class Provider(Protocol):
+    @property
+    def name(self) -> ProviderName: ...
+
     def address(self, request: BrowserRequest) -> str:
         """Where the browser of the person goes."""
         ...

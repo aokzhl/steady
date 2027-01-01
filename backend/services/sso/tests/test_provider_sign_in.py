@@ -1,20 +1,24 @@
 """Sign-in through Google, from the app to the tokens, with a stand-in for Google."""
 
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
 from unittest.mock import patch
 
 import pytest
-from conftest import app_with
-from fastapi.testclient import TestClient
 from provider_app import (
+    PASSWORD,
     App,
     account_id,
+    account_with_password,
+    created,
     gmail,
+    in_parallel,
     other_email,
+    refresh,
     refused,
+    register,
+    set_password,
+    sign_in,
     subject,
     workspace,
 )
@@ -22,15 +26,11 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from sso.accounts import service as accounts
 
-PASSWORD = "first password"
 OTHER = "another password"
 INVALID = (400, "invalid_sign_in")
 
-
-@pytest.fixture
-def client(google, database_url, mailbox, signing_key) -> Iterator[TestClient]:
-    with TestClient(app_with(database_url, mail=mailbox)) as client:
-        yield client
+# Before the client: sso reads its settings when it starts.
+pytestmark = pytest.mark.usefixtures("google")
 
 
 @pytest.fixture
@@ -44,6 +44,7 @@ def database(database_url) -> Iterator[Engine]:
 def clock():
     with (
         patch("sso.providers.service.datetime", wraps=datetime) as clock,
+        patch("sso.providers.browser.datetime", clock),
         patch("sso.registration.service.datetime", clock),
     ):
         clock.now.return_value = datetime.now(UTC)
@@ -55,70 +56,12 @@ def clock():
         yield clock
 
 
-def register(client, email, password=PASSWORD):
-    return client.post("/accounts", json={"email": email, "password": password})
-
-
-def sign_in(client, email, password=PASSWORD):
-    return client.post("/sessions", json={"email": email, "password": password})
-
-
-def refresh(client, tokens):
-    return client.post(
-        "/sessions/refresh", json={"refresh_token": tokens["refresh_token"]}
-    )
-
-
-def set_password(client, mailbox, email, password, **form):
-    sent = len(mailbox.to(email))
-    assert client.post("/password-resets", json={"email": email}).status_code == 202
-    return client.post(
-        "/password-resets/confirmation",
-        json={
-            "email": email,
-            "code": mailbox.code(email, sent + 1),
-            "password": password,
-            **form,
-        },
-    )
-
-
-def account_with_password(client, mailbox, email) -> dict:
-    """The tokens of a confirmed account with PASSWORD."""
-    assert register(client, email).status_code == 202
-    confirmed = client.post(
-        "/accounts/confirmation",
-        json={"email": email, "code": mailbox.code(email), "password": PASSWORD},
-    )
-    assert confirmed.status_code == 204
-    mailbox.letters.clear()
-    return sign_in(client, email).json()
-
-
 def accounts_of(database, email) -> int:
     with database.connect() as connection:
         found = connection.execute(
             text("SELECT count(*) FROM accounts WHERE email = :email"), {"email": email}
         )
         return found.scalar_one()
-
-
-def in_parallel(*actions):
-    barrier = Barrier(len(actions))
-
-    def run(action):
-        barrier.wait(timeout=5)
-        return action()
-
-    with ThreadPoolExecutor(len(actions)) as pool:
-        return list(pool.map(run, actions))
-
-
-def created(client, person) -> dict:
-    """The tokens of an account just created through Google."""
-    app = App(client)
-    pending = app.sign_in(**person).json()["pending"]
-    return app.create(pending).json()["tokens"]
 
 
 # The table of the specification
@@ -430,12 +373,16 @@ def test_the_code_from_a_letter_is_guessed_five_times(client, mailbox, clock):
     pending = app.sign_in(**person).json()["pending"]
     assert app.request_email_code(pending).status_code == 202
     early = app.request_email_code(pending)
+    assert refused(early) == (429, "too_many_codes")
     assert (early.status_code, early.headers["retry-after"]) == (429, "60")
     code = mailbox.code(person["email"])
     wrong = f"{(int(code) + 1) % 1_000_000:06}"
     for _ in range(5):
         assert refused(app.confirm_email(pending, wrong)) == (400, "wrong_code")
-    assert refused(app.confirm_email(pending, code)) == (429, "Too many attempts")
+    assert refused(app.confirm_email(pending, code)) == (
+        429,
+        "too_many_attempts",
+    )
     clock.advance(seconds=61)
     app.request_email_code(pending)
     second = mailbox.code(person["email"], count=2)
@@ -463,11 +410,22 @@ def test_a_letter_that_was_not_sent_can_be_asked_for_at_once(client, mailbox):
     app = App(client)
     pending = app.sign_in(**person).json()["pending"]
     mailbox.failing = True
-    assert refused(app.request_email_code(pending)) == (503, "Mail unavailable")
+    assert refused(app.request_email_code(pending)) == (503, "mail_unavailable")
     mailbox.failing = False
     assert app.request_email_code(pending).status_code == 202
     code = mailbox.code(person["email"])
     assert app.confirm_email(pending, code).json()["outcome"] == "account_missing"
+
+
+def test_a_lost_answer_to_the_code_can_be_asked_for_again(client, mailbox):
+    person = other_email()
+    app = App(client)
+    pending = app.sign_in(**person).json()["pending"]
+    app.request_email_code(pending)
+    code = mailbox.code(person["email"])
+    answers = [app.confirm_email(pending, code).json() for _ in range(2)]
+    assert [answer["outcome"] for answer in answers] == ["account_missing"] * 2
+    assert app.create(pending).json()["outcome"] == "signed_in"
 
 
 # At the same moment
@@ -496,6 +454,21 @@ def test_two_sign_ins_at_once_make_one_link(client, mailbox):
     for outcome in both:
         assert account_id(outcome.json()["tokens"]) == account_id(existing)
     assert len(mailbox.wait_for(person["email"])) == 1
+
+
+def test_two_googles_with_one_email_at_once_leave_it_to_one(client, database):
+    first = workspace()
+    people = [first, first | {"sub": subject()}]
+    apps = [App(client), App(client)]
+    pending = [
+        app.sign_in(**person).json()["pending"]
+        for app, person in zip(apps, people, strict=True)
+    ]
+    answers = in_parallel(
+        lambda: apps[0].create(pending[0]), lambda: apps[1].create(pending[1])
+    )
+    assert sorted(answer.status_code for answer in answers) == [200, 409]
+    assert accounts_of(database, first["email"]) == 1
 
 
 def test_one_code_redeemed_twice_at_once_works_once(client):

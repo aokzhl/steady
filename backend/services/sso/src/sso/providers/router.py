@@ -8,10 +8,9 @@ from fastapi.responses import RedirectResponse
 from sso.core.database import EngineDependency
 from sso.core.http import NO_STORE, ErrorDetail
 from sso.core.signing import SignerDependency, required_signer
-from sso.mail.dependencies import OutboxDependency
 from sso.mail.outbox import Outbox
 from sso.mail.transports import Letter
-from sso.providers import service
+from sso.providers import browser, methods, service
 from sso.providers.apps import return_address
 from sso.providers.dependencies import (
     OptionalOutboxDependency,
@@ -21,12 +20,14 @@ from sso.providers.dependencies import (
 )
 from sso.providers.pages import back_to_app_page, unknown_sign_in_page
 from sso.providers.provider import Provider, ProviderName
+from sso.providers.results import Result
 from sso.providers.schemas import (
     AppRequest,
     CurrentSession,
     EmailCode,
     InvalidSignInDetail,
     LinkRequest,
+    MailUnavailableDetail,
     PendingLink,
     PendingSignIn,
     ProviderUnavailableDetail,
@@ -35,6 +36,8 @@ from sso.providers.schemas import (
     SignInMethods,
     SignInOutcome,
     StartedSignIn,
+    TooManyAttemptsDetail,
+    TooManyCodesDetail,
     WrongCodeDetail,
 )
 from sso.registration.dependencies import CodeKeyDependency
@@ -84,7 +87,7 @@ def send_afterwards(
 
 
 def answered(
-    result: service.Result,
+    result: Result,
     response: Response,
     tasks: BackgroundTasks,
     outbox: Outbox | None,
@@ -114,9 +117,7 @@ def start_sign_in(
     `app.steady.mobile:/sign-in?code=…` on a phone, also after a refusal or a failure.
     """
     response.headers.update(NO_STORE)
-    return service.start_sign_in(
-        provider, required_provider(providers, provider), form, engine
-    )
+    return browser.start_sign_in(required_provider(providers, provider), form, engine)
 
 
 # For the provider and the browser, not for the apps.
@@ -132,10 +133,8 @@ async def provider_callback(
 ) -> Response:
     asked = required_provider(providers, provider)
 
-    def take_back() -> service.Return | None:
-        return service.take_back(
-            provider, asked, engine, state=state, code=code, error=error
-        )
+    def take_back() -> browser.AppReturn | None:
+        return browser.take_back(asked, engine, state=state, code=code, error=error)
 
     # On threads of their own: a provider that hangs must not hold up the rest of sso.
     returned = await to_thread.run_sync(take_back, limiter=requests)
@@ -173,16 +172,20 @@ def redeem_sign_in_code(
     status_code=202,
     response_class=Response,
     responses={
-        **code_requested,
-        202: {"description": "The letter is on its way."},
+        202: {"description": "The mail service has taken the letter."},
         **not_this_sign_in,
+        429: {**code_requested[429], "model": TooManyCodesDetail},
+        503: {
+            "model": MailUnavailableDetail,
+            "description": "The letter was not sent. Another can be asked for at once.",
+        },
     },
 )
 async def request_email_code(
     form: PendingSignIn,
     engine: EngineDependency,
     code_key: CodeKeyDependency,
-    outbox: OutboxDependency,
+    outbox: OptionalOutboxDependency,
 ) -> Response:
     """Send a code to the email of the sign-in, the first one or a new one."""
     await service.send_email_code(form, engine, code_key, outbox)
@@ -199,7 +202,10 @@ async def request_email_code(
             "description": "The code from the letter is wrong or expired, or the sign-in is over.",
         },
         **ended,
-        429: {"model": ErrorDetail, "description": "The code ran out of attempts."},
+        429: {
+            "model": TooManyAttemptsDetail,
+            "description": "The code ran out of attempts.",
+        },
         **no_key,
     },
 )
@@ -255,7 +261,7 @@ def get_sign_in_methods(
     """How the account of a current access token can be entered."""
     access = verified_access(signer, authorization)
     response.headers.update(NO_STORE)
-    return service.sign_in_methods(UUID(access["sub"]), engine)
+    return methods.sign_in_methods(UUID(access["sub"]), engine)
 
 
 @router.post(
@@ -291,9 +297,7 @@ def start_linking(
 ) -> StartedSignIn:
     """Start linking the provider to the account of this session. Goes on as a sign-in does."""
     response.headers.update(NO_STORE)
-    return service.start_linking(
-        provider, required_provider(providers, provider), form, engine
-    )
+    return browser.start_linking(required_provider(providers, provider), form, engine)
 
 
 @router.post(
@@ -311,5 +315,5 @@ def unlink_provider(
     outbox: OptionalOutboxDependency,
 ) -> Response:
     """Unlink the provider and close every other session. The last way to sign in stays."""
-    send_afterwards(tasks, outbox, service.unlink(provider, form, engine))
+    send_afterwards(tasks, outbox, methods.unlink(provider, form, engine))
     return Response(status_code=204, headers=NO_STORE)

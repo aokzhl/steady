@@ -4,10 +4,10 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.orm import Session
 
-from sso.providers.tables import ProviderLink, ProviderSignIn
+from sso.providers.tables import ProviderLink, ProviderSignIn, Step
 
 
 def lock_subject(db: Session, provider: str, subject: str) -> None:
@@ -100,28 +100,25 @@ def store_answer(
     )
 
 
-def find_sign_in(
-    db: Session, step: str, digest: str, now: datetime
-) -> ProviderSignIn | None:
-    return db.scalar(
-        select(ProviderSignIn).where(
-            ProviderSignIn.digest == digest,
-            ProviderSignIn.step == step,
-            ProviderSignIn.expires_at > now,
-        )
+def opened_by(step: Step, digest: str, now: datetime) -> Select[tuple[ProviderSignIn]]:
+    return select(ProviderSignIn).where(
+        ProviderSignIn.digest == digest,
+        ProviderSignIn.step == step,
+        ProviderSignIn.expires_at > now,
     )
 
 
+def find_sign_in(
+    db: Session, step: Step, digest: str, now: datetime
+) -> ProviderSignIn | None:
+    return db.scalar(opened_by(step, digest, now))
+
+
 def lock_sign_in(
-    db: Session, step: str, digest: str, now: datetime
+    db: Session, step: Step, digest: str, now: datetime
 ) -> ProviderSignIn | None:
     return db.scalar(
-        select(ProviderSignIn)
-        .where(
-            ProviderSignIn.digest == digest,
-            ProviderSignIn.step == step,
-            ProviderSignIn.expires_at > now,
-        )
+        opened_by(step, digest, now)
         .with_for_update()
         .execution_options(populate_existing=True)
     )

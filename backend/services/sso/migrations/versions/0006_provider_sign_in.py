@@ -8,6 +8,14 @@ down_revision = "0005"
 
 
 def upgrade() -> None:
+    # First, as the code that still answers also takes the codes before the accounts. The other way
+    # round the two could wait for each other.
+    op.drop_constraint("ck_email_code_purpose", "email_codes", type_="check")
+    op.create_check_constraint(
+        "ck_email_code_purpose",
+        "email_codes",
+        "purpose IN ('confirm_email', 'reset_password', 'provider_sign_in')",
+    )
     op.create_table(
         "provider_links",
         sa.Column(
@@ -62,12 +70,6 @@ def upgrade() -> None:
     )
     op.create_index(
         "ix_provider_sign_ins_expires_at", "provider_sign_ins", ["expires_at"]
-    )
-    op.drop_constraint("ck_email_code_purpose", "email_codes", type_="check")
-    op.create_check_constraint(
-        "ck_email_code_purpose",
-        "email_codes",
-        "purpose IN ('confirm_email', 'reset_password', 'provider_sign_in')",
     )
 
 

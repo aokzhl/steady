@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -16,6 +17,12 @@ from sso.core.database import Base
 from sso.providers.apps import AppName
 from sso.providers.provider import ProviderName
 from sso.providers.schemas import Refusal
+
+# browser: the person is with the provider, the secret is `state`;
+# checking: the provider is asked, no secret works;
+# returned: the app has the code to redeem;
+# pending: the app waits for the choice of the person or the code from a letter.
+Step = Literal["browser", "checking", "returned", "pending"]
 
 
 class ProviderLink(Base):
@@ -47,7 +54,7 @@ class ProviderLink(Base):
 class ProviderSignIn(Base):
     """
     A sign-in or a linking in progress. Each step is opened by a secret of its own, which the next
-    step replaces, so none works twice. Only digests of the secrets are here.
+    step replaces, so none works twice.
     """
 
     __tablename__ = "provider_sign_ins"
@@ -69,14 +76,11 @@ class ProviderSignIn(Base):
         ForeignKey("device_sessions.id", ondelete="CASCADE", onupdate="RESTRICT"),
         index=True,
     )
-    # browser: the person is with the provider, the secret is `state`;
-    # checking: the provider is asked, no secret works;
-    # returned: the app has the code to redeem;
-    # pending: the app waits for the choice of the person or the code from a letter.
-    step: Mapped[str] = mapped_column(Text)
+    step: Mapped[Step] = mapped_column(Text)
+    # Of the secret that opens this step.
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    # Of the request to the provider. Both are gone with its answer.
+    # Of the request to the provider. Useless without the key of sso, and gone with the answer.
     nonce: Mapped[str | None] = mapped_column(Text)
     provider_verifier: Mapped[str | None] = mapped_column(Text)
     # What the provider has answered: a refusal, or the person.

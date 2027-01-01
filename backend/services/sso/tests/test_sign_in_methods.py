@@ -1,31 +1,31 @@
 """The ways to sign in of an account: linking Google, unlinking it, and «Войти в существующий»."""
 
-from collections.abc import Iterator
 from threading import Event
 from uuid import uuid4
 
 import pytest
 from conftest import app_with
 from fastapi.testclient import TestClient
-from provider_app import App, account_id, gmail, other_email, refused
-from test_provider_sign_in import (
+from provider_app import (
     PASSWORD,
+    App,
+    account_id,
     account_with_password,
     created,
+    gmail,
     in_parallel,
+    other_email,
     refresh,
+    refused,
     set_password,
     sign_in,
 )
 
+# Before the client: sso reads its settings when it starts.
+pytestmark = pytest.mark.usefixtures("google")
+
 INVALID = (400, "invalid_sign_in")
 SESSION_ENDED = (401, "session_ended")
-
-
-@pytest.fixture
-def client(google, database_url, mailbox, signing_key) -> Iterator[TestClient]:
-    with TestClient(app_with(database_url, mail=mailbox)) as client:
-        yield client
 
 
 @pytest.fixture
@@ -111,6 +111,9 @@ def test_a_second_google_is_not_linked(client, account):
         409,
         "account_has_other_link",
     )
+    # The person stays in the account, and the earlier Google opens it.
+    assert refresh(client, account).status_code == 200
+    assert App(client).sign_in(**first).json()["outcome"] == "signed_in"
 
 
 def test_two_accounts_linking_one_google_at_once_leave_it_to_one(
@@ -331,4 +334,4 @@ def test_google_works_without_mail(google, database_url, signing_key, monkeypatc
         assert refresh(client, tokens).status_code == 200
         app = App(client)
         pending = app.sign_in(**other_email()).json()["pending"]
-        assert refused(app.request_email_code(pending)) == (503, "Mail unavailable")
+        assert refused(app.request_email_code(pending)) == (503, "mail_unavailable")
