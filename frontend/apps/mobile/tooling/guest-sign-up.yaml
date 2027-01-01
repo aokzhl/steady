@@ -1,0 +1,77 @@
+appId: app.steady.mobile
+# The registration by email on the phone: a letter that was not sent, a wrong code, another email and the account.
+# The code comes from the stub of sso (smoke/sso-stub.mjs). The screenshots are for comparing with the references
+# of #402.
+tags:
+  - sso
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn: Войти
+- tapOn:
+    id: open-sign-up
+- assertVisible: Регистрация
+- tapOn:
+    id: sign-up-email
+- inputText: ann@example.test
+- tapOn:
+    id: sign-up-password
+- inputText: new-test-password
+- runScript:
+    file: assistant.js
+    env:
+      DO: acceptMail
+      WITH: '[false]'
+- tapOn: Мы отправим на email код подтверждения.
+- tapOn:
+    id: submit-sign-up
+- extendedWaitUntil:
+    visible: Не удалось отправить письмо с кодом. Повторите попытку.
+    timeout: 15000
+- takeScreenshot: account-sign-up
+- runScript:
+    file: assistant.js
+    env:
+      DO: acceptMail
+      WITH: '[true]'
+- tapOn:
+    id: submit-sign-up
+- extendedWaitUntil:
+    visible: Код из 6 цифр отправлен на ann@example.test.
+    timeout: 15000
+- tapOn:
+    id: change-email
+- tapOn:
+    id: sign-up-email
+- eraseText: 20
+- inputText: anna@example.test
+- tapOn: Мы отправим на email код подтверждения.
+- tapOn:
+    id: submit-sign-up
+- extendedWaitUntil:
+    visible: Код из 6 цифр отправлен на anna@example.test.
+    timeout: 15000
+- waitForAnimationToEnd
+- inputText: '246801'
+- tapOn:
+    id: confirm-email
+- extendedWaitUntil:
+    visible: Неверный или истёкший код
+    timeout: 15000
+- takeScreenshot: account-confirm-email
+- tapOn:
+    id: confirm-code
+- eraseText: 6
+- inputText: '246810'
+- tapOn:
+    id: confirm-email
+- runFlow: parts/skip-password.yaml
+- extendedWaitUntil:
+    visible: Аккаунт
+    timeout: 15000
+- tapOn: Аккаунт
+- assertVisible: anna@example.test
+- extendedWaitUntil:
+    visible: Не привязан
+    timeout: 15000

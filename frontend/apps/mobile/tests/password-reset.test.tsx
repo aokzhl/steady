@@ -112,7 +112,7 @@ async function changePassword(code = '246810', password = newPassword) {
 
 test('a forgotten password is replaced by a code from the letter and signs in', async () => {
   const { close, holdScreen } = await openAccount()
-  expect(screen.getByText('Нет аккаунта? Создайте его в Steady для Mac.')).toBeVisible()
+  expect(screen.queryByText(/Steady для Mac/)).toBeNull()
   await type('sign-in-email', accountB.email)
   await type('sign-in-password', 'not this one')
   await press('forgot-password')
@@ -392,14 +392,4 @@ test('the reset of another account keeps the tasks of the closed session until c
   await press('submit-sign-in')
   await press('confirm-sign-in')
   expect(accountStore.account).toEqual(accountB)
-})
-
-test('an account whose email waits for its code is sent to the Mac', async () => {
-  answers['/sessions'] = [() => Response.json({ detail: 'email_not_confirmed' }, { status: 403 })]
-  await openAccount()
-  await type('sign-in-email', accountB.email)
-  await type('sign-in-password', 'forgotten')
-  await press('submit-sign-in')
-  expect(screen.getByText('Подтвердите email в Steady для Mac.')).toBeVisible()
-  expect(sentTo('/password-resets')).toEqual([])
 })

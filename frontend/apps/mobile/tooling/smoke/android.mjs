@@ -230,6 +230,21 @@ export async function startAndroid({ build }) {
       const link = `exp+steady-mobile://?__expo_url=${encodeURIComponent(url)}`
       await shell(`am start -W -a android.intent.action.VIEW -d '${link}' ${appId}`)
     },
+    /**
+     * Ends the process as the system does when it needs the memory: its activities stay in their tasks, and the
+     * next address or tap starts it anew. `killApp` of Maestro leaves the process running (#423).
+     */
+    async endProcess() {
+      const running = async () => (await shell(`pidof ${appId}`).catch(() => '')).trim()
+      const before = await running()
+      if (!before) throw new Error('Steady не запущен, завершать нечего.')
+      await becomeRoot()
+      await shell(`kill -9 ${before}`)
+      await until(async () => (await running()) !== before, {
+        timeout: 10_000,
+        failure: 'Процесс Steady не завершился.',
+      })
+    },
     /** Whether the dev client remembers Metro, so a relaunch by a flow returns to it. */
     connected() {
       const file = 'shared_prefs/expo.modules.devlauncher.recentyopenedapps.xml'

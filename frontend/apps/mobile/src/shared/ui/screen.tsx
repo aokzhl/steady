@@ -181,23 +181,29 @@ export function ScreenContent({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-      {notice ? (
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: 'absolute',
-            left: Math.max(insets.left, spacing['space-4']),
-            // «＋» stays free, however large the text is.
-            right: corner.right + floatingSize + spacing['space-1'],
-            bottom: corner.bottom,
-            alignItems: 'flex-start',
-          }}
-        >
-          {notice}
-        </View>
-      ) : null}
+      {notice ? <ScreenCorner covered={under}>{notice}</ScreenCorner> : null}
       {floating ? <View style={[{ position: 'absolute' }, corner]}>{floating}</View> : null}
     </>
+  )
+}
+
+/** The bottom left of a screen, where its notices come, over a bar `covered` high. */
+export function ScreenCorner({ covered, children }: PropsWithChildren<{ covered: number }>) {
+  const insets = useSafeAreaInsets()
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: 'absolute',
+        left: Math.max(insets.left, spacing['space-4']),
+        // «＋» stays free, however large the text is.
+        right: Math.max(insets.right, spacing['space-5']) + floatingSize + spacing['space-1'],
+        bottom: covered + spacing['space-4'],
+        alignItems: 'flex-start',
+      }}
+    >
+      {children}
+    </View>
   )
 }
 

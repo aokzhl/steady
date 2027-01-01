@@ -71,6 +71,29 @@ export function fakeAppState() {
   }
 }
 
+type BrowserEnd = { type: 'success'; url: string } | { type: 'cancel' | 'dismiss' }
+
+/** The browser of the system over the app, as far as `expo-web-browser` tells of it. */
+export const browser = {
+  /** The pages that were opened in it, the last one last. */
+  pages: [] as string[],
+  /** Whether the system has none. */
+  isMissing: false,
+  end: null as ((end: BrowserEnd) => void) | null,
+}
+export const webBrowser = {
+  WebBrowserResultType: { CANCEL: 'cancel', DISMISS: 'dismiss', OPENED: 'opened' },
+  openAuthSessionAsync(page: string) {
+    if (browser.isMissing) return Promise.reject(new Error('No browser'))
+    browser.pages.push(page)
+    return new Promise<BrowserEnd>((resolve) => (browser.end = resolve))
+  },
+  dismissAuthSession() {
+    browser.end?.({ type: 'dismiss' })
+    browser.end = null
+  },
+}
+
 const networkListeners = new Set<(state: { isConnected: boolean }) => void>()
 
 /** `expo-network` as far as the app uses it. */

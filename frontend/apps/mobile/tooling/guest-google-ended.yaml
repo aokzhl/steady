@@ -1,0 +1,112 @@
+appId: app.steady.mobile
+# The system ends Steady while the person is in the browser. On Android the return starts it anew, with the same
+# questions: the code of a Google that does not vouch for its email, and the unsent changes of a closed session. On
+# iPhone the browser goes with the app, and the sign-in is begun again. The process is really ended, see `endProcess`.
+# An address nobody waits for changes nothing and is no screen.
+tags:
+  - sso
+---
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 30000
+- openLink: app.steady.mobile:/sign-in?code=foreign
+- runFlow:
+    when:
+      visible: Open|Открыть
+    commands:
+      - tapOn: Open|Открыть
+- assertVisible: Гостевое письмо, Сегодня
+
+- tapOn: Войти
+- runFlow: parts/google-opens.yaml
+- runScript:
+    file: assistant.js
+    env:
+      DO: endApp
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible: Гостевое письмо, Сегодня
+          timeout: 30000
+      - tapOn: Войти
+      - runFlow: parts/google-opens.yaml
+- tapOn: Выбрать gleb@mail.test
+- extendedWaitUntil:
+    visible: Подтвердите, что email этого Google ваш. Код из 6 цифр отправлен на gleb@mail.test.
+    timeout: 30000
+- waitForAnimationToEnd
+- inputText: '111111'
+- tapOn:
+    id: confirm-google-code
+- extendedWaitUntil:
+    visible: Неверный или истёкший код
+    timeout: 15000
+- tapOn:
+    id: google-code
+- eraseText: 6
+- inputText: '246810'
+- takeScreenshot: account-google-code
+- tapOn:
+    id: confirm-google-code
+- extendedWaitUntil:
+    visible: Аккаунта с этим Google ещё нет
+    timeout: 15000
+- tapOn:
+    id: create-google-account
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- tapOn:
+    id: move-guest
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 15000
+
+# sso closes the session while changes wait, and the person goes to another account.
+- runScript:
+    file: assistant.js
+    env:
+      DO: closeSessions
+- runScript:
+    file: assistant.js
+    env:
+      DO: endApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: Сессия gleb@mail.test завершилась.*
+    timeout: 30000
+- assertNotVisible: Способы входа
+- runFlow: parts/google-opens.yaml
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runScript:
+          file: assistant.js
+          env:
+            DO: endApp
+- tapOn: Выбрать anna@gmail.com
+- extendedWaitUntil:
+    visible: Аккаунта с этим Google ещё нет
+    timeout: 30000
+- tapOn:
+    id: create-google-account
+- extendedWaitUntil:
+    visible: Войти в другой аккаунт?
+    timeout: 15000
+- assertVisible: Изменения ещё не отправлены.*gleb@mail.test.*
+- tapOn:
+    id: cancel-sign-in
+- assertVisible: Аккаунта с этим Google ещё нет
+- tapOn:
+    id: create-google-account
+- tapOn:
+    id: confirm-sign-in
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 15000

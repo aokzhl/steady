@@ -81,6 +81,18 @@ export const mobileSession = createNativeSession({
   },
 })
 
+/** What the sign-in through Google needs of the session. Its tokens are a new login as those of a password. */
+export const sessionForProvider = {
+  authorized: mobileSession.authorized,
+  withRefreshToken: mobileSession.withRefreshToken,
+  isSignedIn: mobileSession.isSignedIn,
+  discard: mobileSession.discard,
+  open(tokens: Tokens) {
+    signingIn = tokens
+    return mobileSession.open(tokens)
+  },
+}
+
 /** The device session as the account task space uses it: PowerSync and Focus tokens of one session. */
 export const taskSyncSession = {
   endpoint: syncOrigin,

@@ -111,7 +111,7 @@ async function flows() {
   let recording
   let stub
   try {
-    if (chosen.some(({ sso }) => sso)) stub = await startSsoStub({ platform, ports: releasePorts })
+    if (chosen.some(({ sso }) => sso)) stub = await startSsoStub({ device, ports: releasePorts })
     await device.boot()
     await prepare[platform](device.id)
     if (stub) await device.trust?.(stub.ca)

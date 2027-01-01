@@ -1,16 +1,12 @@
-import { Command } from '@steady/stores'
+import type { CodeEntry, CodeOutcome } from '@steady/native-session'
+import { Command, tooManyRequests } from '@steady/stores'
 import { makeAutoObservable, runInAction } from 'mobx'
-import type { CodeEntry, CodeOutcome } from '../api/session-api'
 import { sessionClient } from '../api/session-client'
 
 type Problem = { field: 'email' | 'code' | 'form'; text: string }
 
 const minute = 60
 const notSent = 'Не удалось отправить письмо с кодом. Повторите попытку.'
-/** What a wait of more than a minute says: nobody watches a clock for that long. */
-export function limitNote(seconds: number) {
-  return `Слишком много запросов. Повторите через ${Math.ceil(seconds / minute)} мин.`
-}
 const notChecked = 'Не удалось проверить код. Повторите попытку.'
 const refusals: Record<Exclude<CodeOutcome, 'accepted'>, string> = {
   wrongCode: 'Неверный или истёкший код',
@@ -142,7 +138,7 @@ export class PasswordReset {
       const seconds = outcome.status === 'sent' ? minute : outcome.seconds
       this.resendAt = Date.now() + seconds * 1000
       if (first && seconds > minute) {
-        this.problem = { field: 'form', text: limitNote(seconds) }
+        this.problem = { field: 'form', text: tooManyRequests(seconds) }
         return false
       }
       // Within a minute of the last request its code is still good.

@@ -1,5 +1,6 @@
-// sso and Focus of a flow tagged `sso`: enough for a sign-in and a password reset, without Docker
-// and on both platforms. The stand checks the real ones (account-reset-password.yaml).
+// sso and Focus of a flow tagged `sso`: enough for a registration, a sign-in, also through Google, and a password
+// reset, without Docker and on both platforms. The browser of the device opens its page of Google. The stand checks
+// the real ones (account-reset-password.yaml, account-google.yaml).
 //
 // A flow tagged `assistant` gets the service of the Assistant as well, which replays the recorded streams, and two
 // accounts that are ready to sign in. It tells the service what to do with `assistant.js`.
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createAssistantFixture } from '../../../../tooling/assistant-fixture.mjs'
+import { createGoogleFixture } from '../../../../tooling/google-fixture.mjs'
 import { run, say } from './host.mjs'
 
 /** The code of every letter; the flows know it. */
@@ -27,11 +29,15 @@ export const readyAccounts = [
 ]
 const readyPassword = 'steady-ready-password'
 
+/** As the services answer: iOS keeps nothing of it on the disk. */
+const fresh = { 'Cache-Control': 'no-store' }
+
 /** How the devices reach this machine. */
 const host = { ios: '127.0.0.1', android: '10.0.2.2' }
 
 /** Serves both services on each of the ports, by default on a free one. */
-export async function startSsoStub({ platform, ports = [0] }) {
+export async function startSsoStub({ device, ports = [0] }) {
+  const { platform } = device
   const directory = mkdtempSync(join(tmpdir(), 'steady-sso-'))
   const [key, ca] = ['key.pem', 'ca.pem'].map((name) => join(directory, name))
   const names = `subjectAltName=DNS:localhost,${Object.values(host).map((ip) => `IP:${ip}`)}`
@@ -39,41 +45,87 @@ export async function startSsoStub({ platform, ports = [0] }) {
     ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=Steady stub'],
     ...['-addext', names, '-keyout', key, '-out', ca],
   ])
+  /** What of them there is, `{ id, email }`, and how each email signs in: `{ password, confirmed }`. */
   let accounts
+  let logins
   let tokens
+  let refreshTokens
   /** The ids of the accounts by their tokens for the Assistant. */
   let assistantTokens
   let assistant
+  let google
+  let canMail
+  /** Where the devices find this stub. */
+  let origin
   /** Forgets everything of the flow before. */
   function begin() {
-    accounts = new Map(
-      readyAccounts.map(({ id, email }) => [email, { id, password: readyPassword }]),
+    accounts = [...readyAccounts]
+    logins = new Map(
+      readyAccounts.map(({ email }) => [email, { password: readyPassword, confirmed: true }]),
     )
     tokens = new Map()
+    refreshTokens = new Map()
     assistantTokens = new Map()
     assistant = createAssistantFixture()
+    canMail = true
+    google = createGoogleFixture({
+      ...{ accounts, logins, issue },
+      letters: [],
+      ownerOf: (token) => refreshTokens.get(token),
+      closeOthers(owner, kept) {
+        for (const [token, { id }] of refreshTokens)
+          if (id === owner.id && token !== kept) refreshTokens.delete(token)
+      },
+      page: origin + '/google',
+      returnAddress: 'app.steady.mobile:/sign-in',
+    })
   }
-  begin()
+
+  function issue(account) {
+    const issued = { access_token: randomUUID(), refresh_token: randomUUID() }
+    tokens.set(issued.access_token, account)
+    refreshTokens.set(issued.refresh_token, account)
+    return issued
+  }
+  /** The code proves the email, and the account gets the password that came with it. */
+  function redeem(body) {
+    if (body.code !== code) return [400, { detail: 'invalid_code' }]
+    logins.set(body.email, { password: body.password, confirmed: true })
+    if (!accounts.some(({ email }) => email === body.email))
+      accounts.push({ id: randomUUID(), email: body.email })
+    return [204]
+  }
 
   function answer(path, body, access) {
     switch (path) {
-      case '/password-resets':
+      case '/accounts':
+        if (!canMail) return [503, {}]
+        if (!logins.get(body.email)?.confirmed)
+          logins.set(body.email, { password: body.password, confirmed: false })
         return [202]
+      case '/accounts/confirmation/code':
+      case '/password-resets':
+        return canMail ? [202] : [503, {}]
+      case '/accounts/confirmation':
       case '/password-resets/confirmation':
-        if (body.code !== code) return [400, { detail: 'invalid_code' }]
-        accounts.set(body.email, { id: randomUUID(), password: body.password })
-        return [204]
+        return redeem(body)
       case '/sessions': {
-        const account = accounts.get(body.email)
-        if (account?.password !== body.password) return [401, {}]
-        const token = randomUUID()
-        tokens.set(token, { id: account.id, email: body.email })
-        return [200, { access_token: token, refresh_token: randomUUID() }]
+        const login = logins.get(body.email)
+        if (login?.password !== body.password) return [401, {}]
+        if (!login.confirmed) return [403, { detail: 'email_not_confirmed' }]
+        return [200, issue(accounts.find(({ email }) => email === body.email))]
+      }
+      case '/sessions/refresh': {
+        const account = refreshTokens.get(body.refresh_token)
+        refreshTokens.delete(body.refresh_token)
+        return account ? [200, issue(account)] : [401, {}]
       }
       case '/sessions/logout':
         return [204]
       case '/account':
         return tokens.has(access) ? [200, tokens.get(access)] : [401, {}]
+      case '/account/sign-in-methods':
+        return tokens.has(access) ? [200, google.methodsOf(tokens.get(access))] : [401, {}]
       case '/assistant-tokens': {
         if (!tokens.has(access)) return [401, {}]
         const token = 'assistant-' + randomUUID()
@@ -86,13 +138,48 @@ export async function startSsoStub({ platform, ports = [0] }) {
     }
   }
 
+  /** The people at the page of Google: whom the links of it choose. */
+  const people = [
+    { email: 'anna@gmail.com' },
+    { email: 'vera@gmail.com' },
+    { email: 'gleb@mail.test', vouches: false },
+    { title: 'Отказаться', refusal: 'cancelled' },
+  ]
+  /** The page of Google in the browser of the device, which leads back into the app. */
+  function browse(url, res) {
+    const chosen = people[url.searchParams.get('person')]
+    if (chosen) {
+      const { email, ...how } = chosen
+      return res.writeHead(303, { Location: google.googleReturns(email, how) }).end()
+    }
+    const links = people.map(
+      ({ title, email }, index) =>
+        `<p><a href="/google?person=${index}">${title ?? 'Выбрать ' + email}</a></p>`,
+    )
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(
+      '<!doctype html><meta name="viewport" content="width=device-width">' +
+        `<title>Google</title><h1>Подставной Google</h1>${links.join('')}`,
+    )
+  }
+
   /** What a flow may do besides the functions of the service. */
   const ofAccounts = {
     /** Closes every session, as a password reset on another device does. */
     closeSessions() {
       tokens.clear()
+      refreshTokens.clear()
       assistantTokens.clear()
     },
+    /** Whether sso can send letters. */
+    acceptMail(accept) {
+      canMail = accept
+    },
+    setUpGoogle: (isOn) => google.setUp(isOn),
+    goOffline: (isOffline) => google.goOffline(isOffline),
+    hasGoogle: (email, chosen) => google.hasGoogle(email, chosen),
+    /** The system ends the app behind the browser, and nothing of its memory is left. */
+    endApp: () => device.endProcess(),
   }
   /** Calls a function of the service of the Assistant for `assistant.js`, or tells what it has under that name. */
   const control = createControl((req, res) => {
@@ -136,10 +223,17 @@ export async function startSsoStub({ platform, ports = [0] }) {
             res.destroy()
           })
         }
-        const [status, body] = answer(req.url, input ? JSON.parse(input) : {}, access)
+        const url = new URL(req.url, origin)
+        if (url.pathname === '/google') return browse(url, res)
+        const given = input ? JSON.parse(input) : {}
+        const json = (status, data) =>
+          res
+            .writeHead(status, { ...fresh, 'Content-Type': 'application/json' })
+            .end(JSON.stringify(data))
+        if (req.method === 'POST' && google.handle(url.pathname, given, json, res)) return
+        const [status, body] = answer(url.pathname, given, access)
         res.writeHead(status, {
-          // As the services answer: iOS keeps nothing of it on the disk.
-          'Cache-Control': 'no-store',
+          ...fresh,
           ...(body && { 'Content-Type': 'application/json' }),
         })
         res.end(body && JSON.stringify(body))
@@ -152,7 +246,8 @@ export async function startSsoStub({ platform, ports = [0] }) {
       throw error
     })
   }
-  const origin = `https://${host[platform]}:${servers[0].address().port}`
+  origin = `https://${host[platform]}:${servers[0].address().port}`
+  begin()
   say(`${platform}: заглушка sso работает на ${origin}`)
   return {
     ca,

@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { tooManyRequests } from '@steady/stores'
 import { useFormState, type UseFormReturn } from 'react-hook-form'
 
 import { newPasswordProblem } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import type { AccountInput } from '../model/account-dialog'
-import { tooManyRequests } from '../model/account-steps'
 
 export type AccountForm = UseFormReturn<AccountInput>
 

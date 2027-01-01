@@ -1,0 +1,51 @@
+appId: app.steady.mobile
+tags:
+  - account
+# A guest with a task makes an account through Google with the real sso and its stand-in for Google, and moves into it:
+# the task leaves for Focus (account-google.sql). The next sign-in through the same Google leads to the same account.
+# Everything else of Google is checked by guest-google and guest-google-ended.
+---
+- extendedWaitUntil:
+    visible: Задач пока нет
+    timeout: 30000
+- tapOn:
+    id: new-task
+- inputText: Гостевое письмо
+- tapOn:
+    id: create-task
+- assertNotVisible:
+    id: new-task-title
+- tapOn: Войти
+- runFlow: parts/google-opens.yaml
+- tapOn: 'Gmail: anna@gmail.com'
+- extendedWaitUntil:
+    visible: Аккаунта с этим Google ещё нет
+    timeout: 15000
+- tapOn:
+    id: create-google-account
+- extendedWaitUntil:
+    visible: Перенести гостевые данные в аккаунт?
+    timeout: 15000
+- tapOn:
+    id: move-guest
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: .*Ожидает отправки.*
+    timeout: 30000
+- tapOn: Аккаунт
+- extendedWaitUntil:
+    visible: Не задан
+    timeout: 15000
+- tapOn:
+    id: sign-out
+- extendedWaitUntil:
+    visible: Войти
+    timeout: 15000
+- tapOn: Войти
+- runFlow: parts/google-opens.yaml
+- tapOn: 'Gmail: anna@gmail.com'
+- extendedWaitUntil:
+    visible: Гостевое письмо, Сегодня
+    timeout: 30000

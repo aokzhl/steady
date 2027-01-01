@@ -15,11 +15,13 @@ class AccountStore {
   checkError = ''
   /** «Выйти» was pressed elsewhere: the page of the account asks what it always does. */
   private signOutAsked = false
+  /** What came of the Google of the account the device has just entered, until it is told. */
+  notice: string | null = null
   private revision = 0
   private restoring: Promise<void> | null = null
   /** The account it signed in to, null if sso refused. */
   private readonly login = new Command(
-    async (credentials: Credentials) => ({ owner: await mobileSession.signIn(credentials) }),
+    async (signIn: () => Promise<Account | null>) => ({ owner: await signIn() }),
     { onDone: ({ owner }) => owner && this.enter(owner) },
   )
   private readonly logout = new Command(signOutDevice, { onDone: () => this.forget() })
@@ -37,16 +39,18 @@ class AccountStore {
   }
   /** Whether the last sign-in failed because sso refused it, not for want of an answer. */
   get refused() {
-    const { failure, result } = this.login
-    return result?.owner === null || failure?.error instanceof EmailNotConfirmed
+    return this.login.result?.owner === null || this.isUnconfirmed
+  }
+  /** The password was right, and the email waits for the code of its registration. */
+  get isUnconfirmed() {
+    return this.login.failure?.error instanceof EmailNotConfirmed
   }
   /** Why signing in or out failed; empty if it did not. */
   get error() {
     if (this.logout.isFailed) return 'Не удалось сохранить выход на устройстве. Повторите попытку.'
-    if (this.login.isFailed)
-      return this.refused
-        ? 'Подтвердите email в Steady для Mac.'
-        : 'Не удалось войти. Проверьте соединение и попробуйте ещё раз.'
+    // The step with the code opens then, see `AccountPage`.
+    if (this.isUnconfirmed) return ''
+    if (this.login.isFailed) return 'Не удалось войти. Проверьте соединение и попробуйте ещё раз.'
     return this.refused ? 'Неверный email или пароль.' : ''
   }
 
@@ -99,11 +103,29 @@ class AccountStore {
   }
 
   /** Whether it signed in; a second press while it is busy does nothing. */
-  async signIn(credentials: Credentials) {
+  signIn(credentials: Credentials) {
+    return this.logIn(() => mobileSession.signIn(credentials))
+  }
+  /** The same by what Google has opened. Why it did not work is told beside its button. */
+  async enterGoogle(enter: () => Promise<Account | null>) {
+    const isEntered = await this.logIn(enter)
+    if (!isEntered && !this.busy) this.login.reset()
+    return isEntered
+  }
+  private async logIn(signIn: () => Promise<Account | null>) {
     if (this.busy) return false
     this.begin()
-    const done = await this.login.run(credentials)
+    const done = await this.login.run(signIn)
     return !!done?.result.owner
+  }
+  /** Tells in the account the device has just entered what came of its Google. */
+  async tellOfGoogle(coming: Promise<string | null>) {
+    const { account } = this
+    const notice = await coming
+    if (this.account === account) runInAction(() => (this.notice = notice))
+  }
+  noticeTold() {
+    this.notice = null
   }
   async signOut() {
     if (this.busy) return
@@ -123,6 +145,7 @@ class AccountStore {
     this.needsSignIn = false
   }
   private forget() {
+    this.notice = null
     this.account = null
     this.lapsed = null
     this.confirmed = false

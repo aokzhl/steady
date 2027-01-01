@@ -1,4 +1,10 @@
-import type { Account, Credentials } from '@steady/native-session'
+import type {
+  Account,
+  CodeEntry,
+  CodeOutcome,
+  CodeRequestOutcome,
+  Credentials,
+} from '@steady/native-session'
 import type { ProviderAnswer, ProviderPurpose } from '@steady/native-session/provider'
 import type { GoogleSignInApi, SignInMethodsApi } from '@steady/stores'
 import type {
@@ -226,16 +232,7 @@ export type AccountContext =
   | { kind: 'signInRequired'; account: Account; scope: string }
   | { kind: 'unavailable'; account: Account | null; scope: string | null }
 
-/** What sso answers to a request for a letter with a code, whether or not the email is known. */
-export type CodeRequestOutcome =
-  | { status: 'sent' }
-  /** The email had a code less than a minute ago, or too many of them within an hour. */
-  | { status: 'wait'; seconds: number }
-  | { status: 'invalidEmail' }
-
-/** A code from a letter with the password the account gets. */
-export type CodeEntry = Credentials & { code: string }
-export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
+export type { CodeEntry, CodeOutcome, CodeRequestOutcome }
 
 /** What the browser has brought, and for what it was open. */
 export type GoogleReturn = { purpose: ProviderPurpose; answer: ProviderAnswer }

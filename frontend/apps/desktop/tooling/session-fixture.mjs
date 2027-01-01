@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
-import { createGoogleFixture } from './google-fixture.mjs'
+import { createGoogleFixture } from '../../../tooling/google-fixture.mjs'
 
 // Control Focus 401s and sso delivery independently, without changing production token lifetimes. `assistant` is
 // the service of the Assistant for its checks, see `assistant-fixture.mjs`.
@@ -67,6 +67,9 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
   const google = createGoogleFixture({
     ...{ accounts, logins, letters, issue, closeOthers },
     ownerOf: (token) => tokensByRefresh.get(token),
+    // No browser opens it there.
+    page: 'https://accounts.google.test/auth',
+    returnAddress: 'app.steady.desktop:/sign-in',
   })
 
   /** Answers a request for a code like sso: the same for a known and an unknown email. */

@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "app.steady.mobile",
+      "scheme": "app.steady.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",
         "monochromeImage": "./assets/icon-foreground.png",
@@ -24,6 +25,7 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-font", { "fonts": ["./assets/google/GoogleSans-Medium.ttf"] }],
       ["expo-notifications", { "enableRemoteNotifications": false }],
       [
         "expo-dev-client",

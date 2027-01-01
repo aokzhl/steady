@@ -106,6 +106,10 @@ export async function startIos({ build }) {
     async open(url) {
       await simctl('launch', id, appId, ...(url ? ['--initialUrl', url] : []))
     },
+    /** Ends the app at once, as the system does with one in the background. */
+    async endProcess() {
+      await simctl('terminate', id, appId)
+    },
     /** Whether the dev client remembers Metro, so a relaunch by a flow returns to it. */
     connected() {
       const key = 'expo\\.devlauncher\\.recentlyopenedapps'

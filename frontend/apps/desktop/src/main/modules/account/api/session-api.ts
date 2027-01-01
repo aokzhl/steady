@@ -2,15 +2,17 @@ import createClient from 'openapi-fetch'
 
 import { exchangedToken, identity, taskChangeOutcomes, tokenPair } from './session-schemas'
 import {
+  codeOutcome,
+  codeRequestOutcome,
   EmailNotConfirmed,
   httpsBase,
+  type CodeEntry,
   type Credentials,
   type SessionApi,
 } from '@steady/native-session'
 import type { TaskChangeOperation } from '@steady/task-sync'
 import type { paths as FocusPaths } from '@steady/native-session/focus'
 import type { paths as SsoPaths } from '@steady/native-session/sso'
-import type { CodeEntry, CodeOutcome, CodeRequestOutcome } from '../../../../ipc'
 
 export class ServiceUnavailable extends Error {}
 
@@ -26,22 +28,6 @@ function checkService(response: Response) {
   if (response.status >= 500 || response.status === 408 || response.status === 429)
     throw new ServiceUnavailable('Сервис временно недоступен.')
   if (!response.ok) throw new Error('Сервис отклонил запрос.')
-}
-
-function codeRequestOutcome(response: Response): CodeRequestOutcome {
-  if (response.status === 202) return { status: 'sent' }
-  // The password was checked before the request, so sso can only refuse the address.
-  if (response.status === 422) return { status: 'invalidEmail' }
-  if (response.status === 429)
-    return { status: 'wait', seconds: Number(response.headers.get('Retry-After')) || 60 }
-  throw new Error('Не удалось отправить письмо с кодом.')
-}
-
-function codeOutcome(response: Response): CodeOutcome {
-  if (response.status === 204) return 'accepted'
-  if (response.status === 400) return 'wrongCode'
-  if (response.status === 429) return 'tooManyAttempts'
-  throw new Error('Не удалось проверить код.')
 }
 
 export function createSessionApi(origins: { sso: string; focus: string }) {

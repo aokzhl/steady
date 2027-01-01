@@ -5,6 +5,7 @@ import { PendingResults } from '@/modules/focus'
 import { guestImports } from '@/modules/guest-import'
 import { guestMoveEnds, unsentAccountChanges } from '@/modules/task-space'
 import { saveUnsavedInput } from '@/shared/lib/unsaved-input'
+import { WindowHost } from '@/shared/ui/window'
 
 /** Until it is known what to ask, for a moment at most: a file may be slow to open. */
 const asked = () =>
@@ -13,7 +14,7 @@ const asked = () =>
 export function AccountPage() {
   const [held, setHeld] = useState(false)
   return (
-    <>
+    <WindowHost active>
       <Stack.Screen options={{ gestureEnabled: !held }} />
       <AccountMenu
         // A guest who has signed in is asked first, over this page.
@@ -26,6 +27,6 @@ export function AccountPage() {
         unsentChanges={unsentAccountChanges}
         pending={(owner) => <PendingResults owner={owner} />}
       />
-    </>
+    </WindowHost>
   )
 }
