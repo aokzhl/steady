@@ -185,7 +185,8 @@ tags:
     file: assistant.js
     env:
       DO: asked
-- evalScript: ${output.before = output.assistant.length}
+# A request whose connection broke goes again under its number, and is still one (ADR-0016).
+- evalScript: ${output.before = new Set(output.assistant.map(({ id }) => id)).size}
 - runScript:
     file: assistant.js
     env:
@@ -222,8 +223,8 @@ tags:
     file: assistant.js
     env:
       DO: asked
-- assertTrue: ${output.assistant.length === output.before + 1}
-- assertTrue: ${output.assistant[output.before].tool_results[0].output.tasks.length === 3}
+- assertTrue: ${new Set(output.assistant.map(({ id }) => id)).size === output.before + 1}
+- assertTrue: ${output.assistant[output.assistant.length - 1].tool_results[0].output.tasks.length === 3}
 - tapOn:
     id: close-assistant
 - tapOn:
