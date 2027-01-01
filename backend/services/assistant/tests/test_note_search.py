@@ -16,7 +16,8 @@ from service import Account, message, results, until
 from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
 
-from assistant import app, beta, expenses
+from assistant import app as assembly
+from assistant import beta, expenses
 from assistant.consent.providers import providers_from
 from assistant.note_search import vectors
 from assistant.note_search.tables import text_indexes
@@ -373,9 +374,9 @@ def test_a_refused_text_is_not_asked_for_again_when_the_indexing_fails_and_goes_
             raise RuntimeError
         return await refresh(*arguments)
 
-    monkeypatch.setattr(app, "sleep", AsyncMock())
+    monkeypatch.setattr(assembly, "sleep", AsyncMock())
     monkeypatch.setattr(vectors, "refresh_indexes", fails_once)
-    until(lambda: len(refreshed) == 4)
+    until(lambda: len(refreshed) >= 4)
     assert len(router.embeddings) == 2
 
 

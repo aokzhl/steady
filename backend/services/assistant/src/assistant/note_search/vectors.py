@@ -76,7 +76,7 @@ class Indexer:
             pause = LOOK_EVERY
             try:
                 if self._is_new:
-                    # A start of the service may bring another model, which takes what the one before refused.
+                    # A start of the service may bring another model, which may take what the one before refused.
                     await self._try_refused_again()
                     self._is_new = False
                 if clock() - refreshed > REFRESH_EVERY:

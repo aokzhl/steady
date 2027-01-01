@@ -1,8 +1,7 @@
 import logging
 import os
-from asyncio import CancelledError, create_task, current_task, sleep
+from asyncio import create_task, sleep, wait
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import suppress
 from time import monotonic
 from typing import Annotated
 
@@ -35,15 +34,20 @@ MAX_BODY = 4 * 1024 * 1024
 
 log = logging.getLogger(__name__)
 
-PAUSES = (5.0, 15.0, 60.0, 300.0)
-"""Seconds before a background task runs again after it has failed once, twice and so on. The first is short:
-the replies that are being written count as abandoned when nobody tends them for fifteen seconds."""
+PAUSES = (15.0, 60.0, 300.0)
+"""Seconds before a background task runs again after it has failed once, twice and so on. The keys of sso are not
+asked for twice within ten seconds, so a shorter one would do nothing for them."""
+REPLY_PAUSES = (5.0, 10.0)
+"""For the replies: those being written count as abandoned when nobody tends them for fifteen seconds."""
 
 
 async def kept_going(
     name: str, tend: Callable[[], Awaitable[None]], pauses: Sequence[float] = PAUSES
 ) -> None:
-    """Runs a background task, and runs it again when it fails with an error that it does not expect itself."""
+    """Runs a background task, and runs it again when it fails with an error that it does not expect itself.
+
+    The pauses begin anew when it has worked for longer than the longest of them.
+    """
     failures = 0
     while True:
         started = monotonic()
@@ -51,10 +55,6 @@ async def kept_going(
             return await tend()
         except Exception as error:
             log.error("The background task %r failed: %s", name, without_words(error))
-        task = current_task()
-        if task and task.cancelling():
-            # It has failed at the stop, in place of the cancellation.
-            return
         if monotonic() - started > pauses[-1]:
             failures = 0
         await sleep(pauses[min(failures, len(pauses) - 1)])
@@ -69,20 +69,20 @@ async def background_tasks(
 ) -> AsyncGenerator[None]:
     """What goes on without a request. It needs all of these, so it stops before any of them."""
     tasks = [
-        create_task(kept_going("replies", replies.tend)),
+        create_task(kept_going("replies", replies.tend, REPLY_PAUSES)),
         create_task(kept_going("spending", spending.tend)),
         create_task(kept_going("index", indexer.tend)),
     ]
     if keys:
-        # They are not asked for twice within ten seconds.
-        tasks.append(create_task(kept_going("keys", keys.tend, PAUSES[1:])))
+        tasks.append(create_task(kept_going("keys", keys.tend)))
     try:
         yield
     finally:
         for task in tasks:
-            task.cancel()
-            with suppress(CancelledError):
-                await task
+            # Again when it goes on: an error in the middle of its work can take the place of the cancellation.
+            while not task.done():
+                task.cancel()
+                await wait([task], timeout=1)
 
 
 async def service_for_focus(

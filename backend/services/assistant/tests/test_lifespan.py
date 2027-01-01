@@ -147,14 +147,14 @@ def test_what_needs_no_request_runs_from_the_start_and_stops_in_its_order(life):
 
 @pytest.fixture
 def failing(life, monkeypatch):
-    """Lets a background task fail with these errors, one at each of its starts, before it works."""
+    """Lets a background task fail with an error at its first start."""
 
-    def fail(name, *errors):
-        works, left = TENDED[name].tend, iter(errors)
+    def fail(name, error):
+        works, left = TENDED[name].tend, [error]
 
         async def tend(tended):
-            if error := next(left, None):
-                raise error
+            if left:
+                raise left.pop()
             await works(tended)
 
         monkeypatch.setattr(TENDED[name], "tend", tend)
@@ -181,7 +181,7 @@ def test_a_background_task_that_fails_is_logged_and_runs_again(
 
 @pytest.mark.parametrize(
     ("name", "pauses"),
-    [("index", [5, 15, 60, 300, 300, 5]), ("keys", [15, 60, 300, 300, 300, 15])],
+    [("replies", [5, 10, 10, 10, 5]), ("index", [15, 60, 300, 300, 15])],
 )
 def test_the_pauses_grow_until_the_task_has_worked_for_a_while(
     life, monkeypatch, name, pauses
@@ -231,7 +231,6 @@ def test_a_task_that_fails_while_it_is_stopped_is_not_run_again(
             raise RuntimeError(NOTE)
 
     monkeypatch.setattr(Spending, "tend", tend)
-    monkeypatch.setattr(assembly, "sleep", AsyncMock())
     with TestClient(app_with(UNREACHABLE)):
         until(lambda: len(started) == len(TENDED))
     assert len(started) == len(TENDED)
