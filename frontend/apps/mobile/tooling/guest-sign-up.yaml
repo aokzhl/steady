@@ -38,6 +38,10 @@ tags:
 - tapOn:
     id: submit-sign-up
 - extendedWaitUntil:
+    visible: Подтвердите email
+    timeout: 15000
+- runFlow: parts/skip-password-over-code.yaml
+- extendedWaitUntil:
     visible: Код из 6 цифр отправлен на ann@example.test.
     timeout: 15000
 - tapOn:
@@ -49,6 +53,10 @@ tags:
 - tapOn: Мы отправим на email код подтверждения.
 - tapOn:
     id: submit-sign-up
+- extendedWaitUntil:
+    visible: Подтвердите email
+    timeout: 15000
+- runFlow: parts/skip-password-over-code.yaml
 - extendedWaitUntil:
     visible: Код из 6 цифр отправлен на anna@example.test.
     timeout: 15000

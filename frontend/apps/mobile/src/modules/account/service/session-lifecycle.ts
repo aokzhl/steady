@@ -1,7 +1,8 @@
 import * as Network from 'expo-network'
 import { useEffect } from 'react'
-import { AppState } from 'react-native'
+import { AppState, Linking } from 'react-native'
 import { accountStore } from '../model/account-store'
+import { takeSignInAddress } from '../model/google-sign-in'
 import { mobileSession } from './mobile-session'
 
 export function useSessionLifecycle() {
@@ -15,6 +16,11 @@ export function useSessionLifecycle() {
       void accountStore.restore()
     }
     resume()
+    // The router asks for the address that has started the app too, but gives up after 150 ms: a slow Android
+    // takes longer, and the sign-in would be lost. Twice the same address does no harm.
+    void Linking.getInitialURL()
+      .then((address) => address && takeSignInAddress(address))
+      .catch(() => {})
     const app = AppState.addEventListener('change', (state) => {
       if (state === 'active') resume()
     })

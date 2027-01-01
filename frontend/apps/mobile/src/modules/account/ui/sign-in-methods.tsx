@@ -29,6 +29,8 @@ const Method = ({
         minHeight: touchTarget + 13,
         flexDirection: 'row',
         flexWrap: 'wrap',
+        // The one line stands in the middle of a row that is higher than it.
+        alignContent: 'center',
         alignItems: 'center',
         justifyContent: 'space-between',
         columnGap: 10,

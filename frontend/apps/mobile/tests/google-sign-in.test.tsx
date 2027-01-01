@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native'
-import { Platform } from 'react-native'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native'
+import { Linking, Platform } from 'react-native'
 import { redirectSystemPath } from '@/app/+native-intent'
-import { AccountMenu, accountStore, hasReturned } from '@/modules/account'
+import { AccountMenu, accountStore, hasReturned, useSessionLifecycle } from '@/modules/account'
 import { fakeSso, mailCode, offline, settle, type Google } from './account-sso'
 import { browser, goBack, phone } from './fake-phone'
 
@@ -343,6 +343,17 @@ test('a return that starts the app anew goes on with the same questions', async 
   // The system opens the app with the same address once more.
   await openWith(address, true)
   expect(hasReturned()).toBe(false)
+})
+
+test('the address that starts the app is not lost when the router has not waited for it', async () => {
+  await beginAndEnd()
+  const address = mockSso.googleReturns({ email: anna })
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(address)
+  await renderHook(() => useSessionLifecycle())
+  await settle()
+  expect(hasReturned()).toBe(true)
+  await openPage()
+  expect(screen.getByText(question)).toBeVisible()
 })
 
 test('a return does not take a person out of the account they are in', async () => {
