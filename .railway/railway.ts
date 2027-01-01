@@ -85,6 +85,10 @@ export default defineRailway(() => {
       // RSA private key in PEM, set once in the dashboard as a sealed variable. Replacing it
       // keeps users signed in: refresh tokens live in the sso database, not in the key.
       SSO_SIGNING_KEY: preserve(),
+      // The OAuth client of Google for production, set in the dashboard (#403). Without them sign-in through
+      // Google answers 503.
+      SSO_GOOGLE_CLIENT_ID: preserve(),
+      SSO_GOOGLE_CLIENT_SECRET: preserve(),
     },
   });
 
