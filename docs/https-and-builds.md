@@ -62,6 +62,8 @@ RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "25",
 
 Из браузера человек возвращается в приложение по адресу из списка sso: `app.steady.desktop:/sign-in` на Mac и `app.steady.mobile:/sign-in` на телефоне.
 
+**Возврат на Mac.** Схему `app.steady.desktop` macOS узнаёт из `Info.plist` упакованного приложения (`protocols` в `electron-builder.yml`). Запуск через `mise run desktop:dev` её не имеет: возврат проверяйте в упакованном Steady. Если на Mac несколько копий Steady, ссылку может получить любая. Та, что не работает с данными, передаёт адрес работающей и закрывается. Секрет начатого входа лежит в папке данных, в `provider-sign-in.enc`.
+
 **Подставной Google** – `backend/services/sso/tests/google_stand_in.py`. Стенд запускает его сам. Откройте `authorization_url`, который вернул sso: на странице выбирается человек, отмена или сбой. То же без страницы делают параметры, добавленные к этому адресу:
 
 | Параметр | Значение |

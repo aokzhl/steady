@@ -103,6 +103,10 @@ class CurrentSession(BaseModel):
 class SignedIn(BaseModel):
     outcome: Literal["signed_in"] = "signed_in"
     tokens: Tokens
+    linked: bool = Field(
+        default=False,
+        description="This very sign-in has linked the provider to an account there was. The app tells the person.",
+    )
 
 
 class Linked(BaseModel):

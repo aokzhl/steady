@@ -126,7 +126,7 @@ def settle(
         linked = link(db, sign_in, account, now)
         if not isinstance(linked.outcome, Linked):
             return linked
-        return signed_in(db, signer, account, now, linked.letter)
+        return signed_in(db, signer, account, now, linked.letter, linked=True)
     if not create:
         return Result(
             AccountMissing(pending=pending, email=email, expires_in=expires_in)
@@ -145,8 +145,11 @@ def signed_in(
     account: KnownAccount,
     now: datetime,
     letter: Letter | None = None,
+    *,
+    linked: bool = False,
 ) -> Result:
-    return Result(SignedIn(tokens=open_session(db, signer, account, now)), letter)
+    tokens = open_session(db, signer, account, now)
+    return Result(SignedIn(tokens=tokens, linked=linked), letter)
 
 
 def linked_account(db: Session, sign_in: ProviderSignIn) -> KnownAccount | None:

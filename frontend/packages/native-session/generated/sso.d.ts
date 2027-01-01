@@ -734,6 +734,12 @@ export interface components {
         /** SignedIn */
         SignedIn: {
             /**
+             * Linked
+             * @description This very sign-in has linked the provider to an account there was. The app tells the person.
+             * @default false
+             */
+            linked: boolean;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */

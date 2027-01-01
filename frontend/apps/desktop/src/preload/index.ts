@@ -10,6 +10,7 @@ import {
   resetPasswordChannel,
   signOutChannel,
   flushRevocationsChannel,
+  googleChannels,
   watchSpaceChannel,
   watchFirstLoadChannel,
   systemResumedChannel,
@@ -263,6 +264,30 @@ const api: DesktopApi = {
   resetPassword: (entry) => ipcRenderer.invoke(resetPasswordChannel, entry),
   signOut: () => ipcRenderer.invoke(signOutChannel),
   flushRevocations: () => ipcRenderer.invoke(flushRevocationsChannel),
+  google: {
+    start: (purpose) => ipcRenderer.invoke(googleChannels.start, purpose),
+    cancel: () => ipcRenderer.invoke(googleChannels.cancel),
+    onReturn(listener) {
+      const take = () =>
+        void ipcRenderer.invoke(googleChannels.takeReturn).then(
+          (returned) => returned && listener(returned),
+          () => {},
+        )
+      const stop = onSignal(googleChannels.returned, take)
+      // The browser may have started Steady, or come back before this window listened.
+      take()
+      return stop
+    },
+    sendEmailCode: () => ipcRenderer.invoke(googleChannels.sendEmailCode),
+    confirmEmail: (code) => ipcRenderer.invoke(googleChannels.confirmEmail, code),
+    createAccount: () => ipcRenderer.invoke(googleChannels.createAccount),
+    enter: () => ipcRenderer.invoke(googleChannels.enter),
+    linkPending: () => ipcRenderer.invoke(googleChannels.linkPending),
+    readMethods: () => ipcRenderer.invoke(googleChannels.readMethods),
+    unlink: () => ipcRenderer.invoke(googleChannels.unlink),
+    requestPasswordCode: (email) => ipcRenderer.invoke(googleChannels.requestPasswordCode, email),
+    setPassword: (entry) => ipcRenderer.invoke(googleChannels.setPassword, entry),
+  },
 }
 
 contextBridge.exposeInMainWorld('steady', api)

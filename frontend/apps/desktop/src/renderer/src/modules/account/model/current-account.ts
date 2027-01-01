@@ -1,13 +1,15 @@
-import { makeObservable, observable, observableRef, runInAction } from 'mobx'
+import { computed, makeObservable, observable, observableRef, runInAction } from 'mobx'
 import { signOutWarning, switchesAccount } from '@steady/task-sync/delivery-note'
 import {
   getAccountContext,
+  googleApi,
   importGuest,
   leaveGuest,
   readGuestImport,
   readUnsentTaskChanges,
   signIn,
   signOut,
+  type Account,
   type AccountContext,
   type Credentials,
   type GuestImportStatus,
@@ -42,6 +44,9 @@ const begunMove = {
 /** The id of the account a guest has signed in to and was not asked for yet, or has not answered; over restarts. */
 const unansweredKey = 'steady.guest-offer'
 
+const isAccount = (answer: unknown): answer is Account =>
+  typeof answer === 'object' && answer !== null
+
 class CurrentAccount {
   state: AccountState = { kind: 'checking' }
   /**
@@ -59,20 +64,41 @@ class CurrentAccount {
    */
   guestImport: GuestImport | null = null
   /** The guest has signed in and was not asked yet: the account may take a while to be confirmed. */
-  private asksGuest = false
+  asksGuest = false
+  /** What the guest has is being read. */
+  private readsGuest = false
+  /** What to tell about the Google of the account once the guest is not asked any more. */
+  private notice: string | null = null
   private unanswered = globalThis.localStorage?.getItem(unansweredKey) ?? null
   /** The scope that was looked at for a move that has not ended. */
   private lookedAt: string | null = null
   private read: Promise<AccountContext> | null = null
 
   constructor() {
-    makeObservable(this, {
-      state: observableRef,
-      earlierPassword: observable,
-      signInAsked: observable,
-      signOutAsked: observable,
-      guestImport: observableRef,
+    makeObservable<this, 'readsGuest' | 'notice'>(this, {
+      ...{ state: observableRef, guestImport: observableRef },
+      ...{ earlierPassword: observable, signInAsked: observable, signOutAsked: observable },
+      ...{ asksGuest: observable, readsGuest: observable, notice: observable },
+      dueNotice: computed,
     })
+  }
+
+  /** The question about the data of the guest comes first. */
+  get dueNotice() {
+    const isAsked = this.guestImport !== null || this.asksGuest || this.readsGuest
+    return isAsked || this.accountScope === null ? null : this.notice
+  }
+  /** Tells in the account the device has just entered what came of its Google. */
+  async tellOfGoogle(coming: Promise<string | null>) {
+    const account = this.accountId
+    const notice = await coming
+    if (this.accountId === account) runInAction(() => (this.notice = notice))
+  }
+  noticeTold() {
+    runInAction(() => (this.notice = null))
+  }
+  private setAsksGuest(asks: boolean) {
+    runInAction(() => (this.asksGuest = asks))
   }
 
   tellEarlierPassword(tell: boolean) {
@@ -134,21 +160,28 @@ class CurrentAccount {
     if (this.lookedAt === scope && !asks) return
     this.lookedAt = scope
     // One question: the account may be read again while this one is on its way.
-    if (asks) this.asksGuest = false
+    runInAction(() => {
+      if (asks) this.asksGuest = false
+      this.readsGuest = true
+    })
     let status: GuestImportStatus | null
     try {
       status = await readGuestImport(scope)
     } catch (error) {
       console.error('Steady guest import', error)
+      runInAction(() => (this.readsGuest = false))
       if (this.accountScope !== scope) return
-      this.asksGuest = asks
+      this.setAsksGuest(asks)
       // Anybody else did not ask for anything, and their tasks are in the account.
       if (asks || begunMove.is) this.setGuestImport({ step: 'unread', begun: null, offer: null })
       return
     }
     if (this.accountScope !== scope) {
       // The same account may have got another scope meanwhile: the guest was not asked yet.
-      this.asksGuest ||= asks
+      runInAction(() => {
+        this.asksGuest ||= asks
+        this.readsGuest = false
+      })
       return asks ? this.lookForGuest() : undefined
     }
     if (status?.begun) {
@@ -159,11 +192,12 @@ class CurrentAccount {
       if (asks && !status?.offer) this.setUnanswered(null)
       this.setGuestImport(asks && status?.offer ? { ...status, step: 'asks' } : null)
     }
+    runInAction(() => (this.readsGuest = false))
   }
 
   /** Closes the dialog and changes nothing: a consent that was given stands, and one that was not is refused. */
   closeGuestImport() {
-    this.asksGuest = false
+    this.setAsksGuest(false)
     this.setUnanswered(null)
     this.setGuestImport(null)
   }
@@ -222,9 +256,10 @@ class CurrentAccount {
     const account = 'account' in state ? state.account?.id : undefined
     // The app was closed over the offer: this window has not looked yet.
     if (account !== undefined && this.lookedAt === null)
-      this.asksGuest = this.unanswered === account
+      this.setAsksGuest(this.unanswered === account)
     if (state.kind === 'guest') {
-      this.asksGuest = false
+      this.setAsksGuest(false)
+      this.noticeTold()
       this.setUnanswered(null)
       this.lookedAt = null
       this.setGuestImport(null)
@@ -255,17 +290,28 @@ class CurrentAccount {
   async signIn(
     credentials: Credentials,
   ): Promise<'signedIn' | 'wrongPassword' | 'emailNotConfirmed'> {
+    const answer = await this.enter(() => signIn(credentials))
+    if (answer === null) return 'wrongPassword'
+    return answer === 'emailNotConfirmed' ? answer : 'signedIn'
+  }
+
+  /** Enters the account Google leads to; false if it has been given up meanwhile. */
+  async enterGoogle() {
+    return (await this.enter(() => googleApi.enter())) !== null
+  }
+
+  /** Whatever follows a sign-in, by whichever way. */
+  private async enter<Refused>(send: () => Promise<Account | Refused>) {
     const wasGuest = this.state.kind === 'guest'
     try {
-      const answer = await signIn(credentials)
-      if (answer === null) return 'wrongPassword'
-      if (answer === 'emailNotConfirmed') return answer
+      const answer = await send()
+      if (!isAccount(answer)) return answer
       if (wasGuest) {
-        this.asksGuest = true
+        this.setAsksGuest(true)
         this.setUnanswered(answer.id)
       }
       await this.changed()
-      return 'signedIn'
+      return answer
     } catch (error) {
       this.read = null
       await this.refresh()

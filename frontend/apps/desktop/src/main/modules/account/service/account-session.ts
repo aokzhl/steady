@@ -3,6 +3,7 @@ import {
   createNativeSession,
   EmailNotConfirmed,
   type Credentials,
+  type Tokens,
 } from '@steady/native-session'
 import { createSessionApi, ServiceUnavailable } from '../api/session-api'
 import { createAccountVault } from './account-vault'
@@ -66,6 +67,14 @@ export function createDesktopSession(origins: { sso: string; focus: string }) {
       return (await vault.read()).owner?.id ?? null
     },
     taskOwner: vault.taskOwner,
+    /** What the sign-in through Google needs of the session. Its tokens are a new login as those of a password. */
+    forProvider: {
+      authorized: session.authorized,
+      withRefreshToken: session.withRefreshToken,
+      isSignedIn: session.isSignedIn,
+      discard: session.discard,
+      open: (tokens: Tokens) => session.open(vault.issued(tokens)),
+    },
     issueSyncToken: () => session.authorized((access) => http.syncToken(access)),
     /** Null when the session is closed. */
     issueAssistantToken: () => session.authorized((access) => http.assistantToken(access)),

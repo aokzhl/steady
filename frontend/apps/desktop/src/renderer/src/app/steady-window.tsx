@@ -72,6 +72,7 @@ export const SteadyWindow = observer(function SteadyWindow() {
         <PlacedAssistant />
         <PlacedShelf />
         <PlacedImport />
+        <PlacedGoogleNotice />
         <PlacedSettings />
       </WindowFrame>
     </WindowProvider>
@@ -168,6 +169,18 @@ const PlacedResults = observer(function PlacedResults() {
 const PlacedImport = observer(function PlacedImport() {
   const space = useOpenSpace()
   return <GuestImportDialog onClosed={() => space?.focusList()} />
+})
+
+/** What came of the Google of the account, once the guest has answered about their data. */
+const PlacedGoogleNotice = observer(function PlacedGoogleNotice() {
+  const space = useOpenSpace()
+  const { dueNotice, accountScope } = currentAccount
+  useEffect(() => {
+    if (!space || dueNotice === null || space.opening.scope !== accountScope) return
+    space.notice.show({ label: dueNotice, undo: null })
+    currentAccount.noticeTold()
+  }, [space, dueNotice, accountScope])
+  return null
 })
 
 /** «Настройки» of the open space, which ⌘, opens over anything but another dialog or menu. */

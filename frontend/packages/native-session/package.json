@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./provider": "./provider.ts",
     "./focus": {
       "types": "./generated/focus.d.ts"
     },
@@ -15,9 +16,13 @@
     }
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test session.test.ts",
+    "test": "node --experimental-strip-types --test session.test.ts provider.test.ts",
     "generate:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts && openapi-typescript ../../../contracts/assistant.openapi.json -o generated/assistant.d.ts",
     "check:api": "openapi-typescript ../../../contracts/sso.openapi.json -o generated/sso.d.ts --check && openapi-typescript ../../../contracts/focus.openapi.json -o generated/focus.d.ts --check && openapi-typescript ../../../contracts/assistant.openapi.json -o generated/assistant.d.ts --check"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",

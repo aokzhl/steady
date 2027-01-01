@@ -34,6 +34,7 @@ const scenarios = {
   report: 21,
   settings: 25,
   auth: 56,
+  google: 45,
   assistant: 30,
   'assistant-access': 30,
   proposals: 25,

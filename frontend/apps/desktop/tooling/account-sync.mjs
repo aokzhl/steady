@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { guestImport, leaveGuestData } from './guest-fixtures.mjs'
 import { openPackagedApp } from './packaged-app.mjs'
-import { completion, createTask, env, focusSql, startDeviceLink, today } from './sync-stand.mjs'
+import { codeFor, completion, createTask, focusSql, startDeviceLink, today } from './sync-stand.mjs'
 
 const main = (page) => page.getByRole('main')
 /** The row of a task, whose name goes on with its labels. */
@@ -24,24 +24,6 @@ const history = (page) =>
     .getByRole('complementary', { name: 'Детали задачи' })
     .getByRole('region', { name: 'История фокуса' })
     .getByRole('listitem')
-
-/** The code of the last letter with `subject` to `email`, which Mailpit has caught. */
-async function codeFor(email, subject) {
-  const read = async (path) => (await fetch(env('STEADY_MAIL_ORIGIN') + '/api/v1/' + path)).json()
-  let letter
-  await expect
-    .poll(
-      async () => {
-        const { messages } = await read('search?query=' + encodeURIComponent(`to:"${email}"`))
-        letter = messages.find((message) => message.Subject === subject)
-        return letter !== undefined
-      },
-      { timeout: 15_000 },
-    )
-    .toBe(true)
-  const { Text: text } = await read('message/' + letter.ID)
-  return /^\d{6}$/m.exec(text.replaceAll('\r', ''))[0]
-}
 
 /** The seconds a session shows. */
 async function shownSeconds(page) {

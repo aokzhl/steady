@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { observer } from 'mobx-react-lite'
 import { CircleUserRound, LogIn, X } from 'lucide-react'
@@ -6,10 +6,14 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/shared/ui/dialog'
 
+import { googleApi } from '@/shared/api'
 import { AccountDialog, type AccountInput } from '../model/account-dialog'
 import type { AccountStep } from '../model/account-steps'
 import { currentAccount } from '../model/current-account'
+import { googleSignIn, signInMethods } from '../model/google-account'
 import { Alert, EmailField, Field, type AccountForm } from './account-fields'
+import { GoogleButton } from './google-button'
+import { AccountMissingStep, ExistingNote, GoogleCodeStep, WaitingStep } from './google-steps'
 import { CodeStep, RequestCodeStep } from './registration-steps'
 
 // The dialog's actions, the main one last as macOS places it.
@@ -21,6 +25,12 @@ const stepTitles: Record<AccountStep, string> = {
   confirm: 'Подтвердите email',
   reset: 'Восстановление пароля',
   resetCode: 'Восстановление пароля',
+}
+
+const googleTitles = {
+  waiting: 'Вход через Google',
+  accountMissing: 'Аккаунта с этим Google ещё нет',
+  emailCode: 'Подтвердите email',
 }
 
 type AccountMenuProps = {
@@ -39,7 +49,9 @@ export const AccountMenu = observer(function AccountMenu({
   onSettings,
 }: AccountMenuProps) {
   const form = useForm<AccountInput>({ defaultValues: { email: '', password: '', code: '' } })
-  const [dialog] = useState(() => new AccountDialog({ form, mayLeave, account: currentAccount }))
+  const [dialog] = useState(
+    () => new AccountDialog({ form, mayLeave, account: currentAccount, google: googleSignIn }),
+  )
   useEffect(() => {
     if (currentAccount.state.kind !== 'unavailable') void currentAccount.refresh()
   }, [])
@@ -50,6 +62,22 @@ export const AccountMenu = observer(function AccountMenu({
     currentAccount.askSignOut(false)
     void dialog.checkUnsent.run()
   }, [signOutAsked, dialog])
+  const showSettings = useEffectEvent(onSettings)
+  useEffect(
+    () =>
+      googleApi.onReturn(({ purpose, answer }) => {
+        if (purpose === 'signIn') return googleSignIn.take(answer)
+        // They are closed if Steady was started anew by the return.
+        showSettings()
+        void signInMethods.take(answer)
+      }),
+    [],
+  )
+  // It comes from the browser, maybe to a dialog that was closed: the window or the app was opened anew.
+  const { opened } = googleSignIn
+  useEffect(() => {
+    if (opened) dialog.enterGoogle()
+  }, [opened, dialog])
   const toSettings = useRef(false)
   const { steps, warning, login, logout, codeRequest } = dialog
   /** For the parts that follow whether it waits by themselves. */
@@ -58,7 +86,7 @@ export const AccountMenu = observer(function AccountMenu({
       type="button"
       variant="ghost"
       className="mr-auto"
-      disabled={login.isRunning || logout.isRunning || codeRequest.isRunning}
+      disabled={login.isRunning || logout.isRunning || codeRequest.isRunning || googleSignIn.isBusy}
       onClick={() => {
         toSettings.current = true
         dialog.changeOpen(false)
@@ -69,13 +97,16 @@ export const AccountMenu = observer(function AccountMenu({
   )
   const showAccount = state.kind === 'signedIn' || state.kind === 'unavailable'
   const waitsForCode = steps.step === 'confirm' || steps.step === 'resetCode'
-  const described = !warning && !showAccount && steps.step !== 'signIn'
+  const googleStep = googleSignIn.step === 'existing' ? null : googleSignIn.step
+  const described =
+    !warning && !showAccount && (googleSignIn.step !== null || steps.step !== 'signIn')
   return (
     <Dialog
       // The offer to move takes its place, and it comes back after.
       open={
         currentAccount.guestImport === null &&
         (dialog.isOpen ||
+          googleSignIn.isOn ||
           currentAccount.signInAsked ||
           currentAccount.earlierPassword ||
           warning !== null ||
@@ -93,7 +124,12 @@ export const AccountMenu = observer(function AccountMenu({
       </DialogTrigger>
       <DialogContent
         {...(described ? {} : { 'aria-describedby': undefined })}
-        className="w-[min(24rem,calc(100vw-2rem))] gap-4"
+        className={
+          // The question has two long actions for one row.
+          googleStep === 'accountMissing' && !warning && !showAccount
+            ? 'w-[min(30rem,calc(100vw-2rem))] gap-4'
+            : 'w-[min(24rem,calc(100vw-2rem))] gap-4'
+        }
         onCloseAutoFocus={() => {
           if (!toSettings.current) return
           toSettings.current = false
@@ -108,12 +144,20 @@ export const AccountMenu = observer(function AccountMenu({
               ? 'Выйти из аккаунта?'
               : showAccount
                 ? 'Аккаунт Steady'
-                : stepTitles[steps.step]}
+                : googleStep
+                  ? googleTitles[googleStep]
+                  : stepTitles[steps.step]}
         </DialogTitle>
         {warning ? (
           <LeaveWarning dialog={dialog} />
         ) : showAccount ? (
           <OpenedAccount dialog={dialog} waiting={waiting} settingsButton={settingsButton} />
+        ) : googleStep === 'waiting' ? (
+          <WaitingStep dialog={dialog} />
+        ) : googleStep === 'accountMissing' ? (
+          <AccountMissingStep dialog={dialog} />
+        ) : googleStep === 'emailCode' ? (
+          <GoogleCodeStep dialog={dialog} form={form} />
         ) : waitsForCode ? (
           <CodeStep key={steps.step} dialog={dialog} form={form} />
         ) : steps.step !== 'signIn' ? (
@@ -248,18 +292,27 @@ const SignInStep = observer(function SignInStep({
 }: PartProps & { form: AccountForm }) {
   const { state } = currentAccount
   const lapsed = state.kind === 'signInRequired' ? state.account : null
-  const { steps, checkSwitch } = dialog
+  const { steps, google } = dialog
+  const isExisting = google.step === 'existing'
   return (
     <form
       className="grid gap-4"
-      onSubmit={form.handleSubmit(({ password }) => void checkSwitch.run(password))}
+      onSubmit={form.handleSubmit(({ password }) => {
+        google.forgetProblem()
+        dialog.signIn(password)
+      })}
     >
-      {lapsed && (
-        <p className="text-sm text-muted-foreground">
-          Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
-        </p>
+      {isExisting ? (
+        <ExistingNote email={google.email} />
+      ) : (
+        lapsed && (
+          <p className="text-sm text-muted-foreground">
+            Сессия {lapsed.email} завершилась. Войдите снова, чтобы отправить изменения задач.
+          </p>
+        )
       )}
-      {lapsed && waiting}
+      {lapsed && !isExisting && waiting}
+      {!isExisting && <GoogleButton dialog={dialog} />}
       {steps.done && <p className="text-sm text-muted-foreground">{steps.done}</p>}
       <EmailField form={form} />
       <Field id="account-password" label="Пароль">
@@ -275,6 +328,7 @@ const SignInStep = observer(function SignInStep({
       <SignInActions
         dialog={dialog}
         canLeave={lapsed !== null}
+        isExisting={isExisting}
         // The password that did not come to mind is not the new one.
         forgetPassword={() => form.resetField('password')}
         settingsButton={settingsButton}
@@ -287,14 +341,17 @@ const SignInStep = observer(function SignInStep({
 const SignInActions = observer(function SignInActions({
   dialog,
   canLeave,
+  isExisting,
   forgetPassword,
   settingsButton,
 }: Omit<PartProps, 'waiting'> & {
   /** Whether there is an account to sign out of. */
   canLeave: boolean
+  /** «Войти в существующий»: the only other way is back to the question. */
+  isExisting: boolean
   forgetPassword: () => void
 }) {
-  const { login, logout, checkSwitch, checkUnsent, isBusy } = dialog
+  const { login, logout, checkSwitch, checkUnsent, google, isBusy } = dialog
   return (
     <>
       {login.result === 'wrongPassword' && <Alert>Проверьте email и пароль.</Alert>}
@@ -321,11 +378,18 @@ const SignInActions = observer(function SignInActions({
           variant="ghost"
           className="mr-auto"
           disabled={isBusy}
-          onClick={() => dialog.showStep('signUp')}
+          onClick={() => {
+            if (isExisting) {
+              login.reset()
+              return google.backToQuestion()
+            }
+            google.forgetProblem()
+            dialog.showStep('signUp')
+          }}
         >
-          Создать аккаунт
+          {isExisting ? 'Назад' : 'Создать аккаунт'}
         </Button>
-        {canLeave && (
+        {canLeave && !isExisting && (
           <Button
             type="button"
             variant="outline"
@@ -339,7 +403,7 @@ const SignInActions = observer(function SignInActions({
           {login.isRunning ? 'Входим…' : 'Войти'}
         </Button>
       </div>
-      <div className="flex border-t border-border pt-2">{settingsButton()}</div>
+      {!isExisting && <div className="flex border-t border-border pt-2">{settingsButton()}</div>}
     </>
   )
 })

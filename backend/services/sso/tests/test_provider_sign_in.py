@@ -72,7 +72,7 @@ def test_google_vouches_and_the_email_has_an_account(client, mailbox, person):
     person = person()
     existing = account_with_password(client, mailbox, person["email"])
     outcome = App(client).sign_in(**person).json()
-    assert outcome["outcome"] == "signed_in"
+    assert (outcome["outcome"], outcome["linked"]) == ("signed_in", True)
     assert account_id(outcome["tokens"]) == account_id(existing)
     [letter] = mailbox.wait_for(person["email"])
     assert letter.subject == "К аккаунту Steady привязан Google"
@@ -81,7 +81,8 @@ def test_google_vouches_and_the_email_has_an_account(client, mailbox, person):
     assert refresh(client, existing).status_code == 200
     assert sign_in(client, person["email"]).status_code == 200
     # The second sign-in finds the link and writes nobody.
-    assert App(client).sign_in(**person).json()["outcome"] == "signed_in"
+    again = App(client).sign_in(**person).json()
+    assert (again["outcome"], again["linked"]) == ("signed_in", False)
     assert len(mailbox.to(person["email"])) == 1
 
 
@@ -98,7 +99,9 @@ def test_google_vouches_and_there_is_no_account(client, mailbox, database, perso
         1800,
     )
     assert accounts_of(database, person["email"]) == 0
-    tokens = app.create(question["pending"]).json()["tokens"]
+    created = app.create(question["pending"]).json()
+    tokens = created["tokens"]
+    assert not created["linked"]
     assert refresh(client, tokens).status_code == 200
     assert app.methods(tokens) == (person["email"], {"google": person["email"]})
     # The choice is made once.
@@ -125,7 +128,7 @@ def test_google_does_not_vouch_and_the_email_has_an_account(client, mailbox, per
     assert app.request_email_code(question["pending"]).status_code == 202
     code = mailbox.code(person["email"])
     outcome = app.confirm_email(question["pending"], code).json()
-    assert outcome["outcome"] == "signed_in"
+    assert (outcome["outcome"], outcome["linked"]) == ("signed_in", True)
     assert account_id(outcome["tokens"]) == account_id(existing)
     letters = mailbox.wait_for(person["email"], count=2)
     assert letters[1].subject == "К аккаунту Steady привязан Google"
