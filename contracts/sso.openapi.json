@@ -662,6 +662,12 @@
       },
       "SignedIn": {
         "properties": {
+          "linked": {
+            "default": false,
+            "description": "This very sign-in has linked the provider to an account there was. The app tells the person.",
+            "title": "Linked",
+            "type": "boolean"
+          },
           "outcome": {
             "const": "signed_in",
             "default": "signed_in",

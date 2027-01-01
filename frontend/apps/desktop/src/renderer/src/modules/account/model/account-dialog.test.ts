@@ -9,7 +9,13 @@ vi.mock('@/shared/api', () => ({
   resetPassword: vi.fn(),
 }))
 
-import { confirmEmail, resendConfirmationCode, type AccountContext } from '@/shared/api'
+import {
+  confirmEmail,
+  resendConfirmationCode,
+  resetPassword,
+  type AccountContext,
+} from '@/shared/api'
+import { GoogleSignIn, type GoogleSignInApi } from '@steady/stores'
 import { AccountDialog, type LeftAccount } from './account-dialog'
 
 beforeEach(() => void vi.resetAllMocks())
@@ -22,6 +28,8 @@ function openDialog(state: AccountContext = { kind: 'guest', scope: 'guest' }) {
     state,
     refresh: vi.fn(async () => {}),
     signIn: vi.fn(async (): Promise<SignedIn> => 'signedIn'),
+    enterGoogle: vi.fn(async () => true),
+    tellOfGoogle: vi.fn(async (_notice: Promise<string | null>) => {}),
     signOut: vi.fn(async () => {}),
     signInWarning: vi.fn(async (): Promise<string | null> => null),
     unsentTaskChanges: vi.fn(async (): Promise<number | null> => 0),
@@ -33,15 +41,27 @@ function openDialog(state: AccountContext = { kind: 'guest', scope: 'guest' }) {
   form.reset()
   for (const field of ['email', 'password', 'code'] as const) form.register(field)
   const mayLeave = vi.fn(async () => true)
-  const dialog = new AccountDialog({ form, mayLeave, account })
+  const api = {
+    start: vi.fn<GoogleSignInApi['start']>(async () => null),
+    cancel: vi.fn(async () => {}),
+    sendEmailCode: vi.fn<GoogleSignInApi['sendEmailCode']>(async () => ({ step: 'sent' })),
+    confirmEmail: vi.fn<GoogleSignInApi['confirmEmail']>(),
+    createAccount: vi.fn<GoogleSignInApi['createAccount']>(async () => ({
+      ...{ step: 'opened', email: 'new@gmail.com', linked: false },
+    })),
+    linkPending: vi.fn<GoogleSignInApi['linkPending']>(async () => ({ step: 'linked' })),
+  }
+  const google = new GoogleSignIn(api)
+  const dialog = new AccountDialog({ form, mayLeave, account, google })
   dialog.changeOpen(true)
   return {
-    ...{ account, form, mayLeave, dialog },
+    ...{ account, form, mayLeave, dialog, google, api },
+    settled: () => vi.waitFor(() => expect(dialog.isBusy).toBe(false)),
     /** Enters the form of the sign-in and waits for all that follows. */
     async signIn(email: string, password: string) {
       form.setValue('email', email)
       form.setValue('password', password)
-      void dialog.checkSwitch.run(password)
+      dialog.signIn(password)
       await vi.waitFor(() => expect(dialog.isBusy).toBe(false))
     },
   }
@@ -148,4 +168,106 @@ test('a code whose answer was lost is told by the sign-in with the password that
   await vi.waitFor(() => expect(dialog.isOpen).toBe(false))
   // The account has another password than the one typed last.
   expect(account.tellEarlierPassword).toHaveBeenLastCalledWith(true)
+})
+
+const existing = { step: 'opened', email: 'anna@gmail.com', linked: true } as const
+const missing = { step: 'accountMissing', email: 'new@gmail.com' } as const
+/** What the account was asked to tell of its Google, in order. */
+const told = (account: ReturnType<typeof openDialog>['account']) =>
+  Promise.all(account.tellOfGoogle.mock.calls.map(([notice]) => notice))
+
+test('Google goes the way of a password: the space is left first, then the account is entered', async () => {
+  const { dialog, google, api, account, mayLeave, settled } = openDialog()
+  mayLeave.mockResolvedValueOnce(false)
+  await dialog.checkGoogle.run()
+  expect(api.start).not.toHaveBeenCalled()
+  await dialog.checkGoogle.run()
+  expect([google.step, dialog.isBusy]).toEqual(['waiting', false])
+  google.take(existing)
+  dialog.enterGoogle()
+  await settled()
+  expect(account.signInWarning).toHaveBeenCalledWith('anna@gmail.com')
+  expect(account.enterGoogle).toHaveBeenCalledOnce()
+  expect([dialog.isOpen, google.isOn]).toEqual([false, false])
+  expect(await told(account)).toEqual(['Вы вошли как anna@gmail.com. Google привязан к аккаунту'])
+  // The account is entered: nothing of it is given up.
+  expect(api.cancel).not.toHaveBeenCalled()
+})
+
+test('a closed session warns before another account of Google is entered, and a stay closes that one', async () => {
+  const lapsed = { kind: 'signInRequired', account: person, scope: 'account' } as const
+  const { dialog, google, api, account, settled } = openDialog(lapsed)
+  account.signInWarning.mockResolvedValue('Изменения ещё не отправлены.')
+  google.take(existing)
+  dialog.enterGoogle()
+  await settled()
+  expect(dialog.warning).toMatchObject({ leaveBy: 'signIn' })
+  expect(account.enterGoogle).not.toHaveBeenCalled()
+  dialog.stay()
+  expect([dialog.warning, google.isOn, google.problem]).toEqual([null, false, null])
+  expect(api.cancel).toHaveBeenCalledOnce()
+  // A new account is not even made before the consent, and the question stays.
+  google.take(missing)
+  dialog.createAccount()
+  await settled()
+  expect(dialog.warning).toMatchObject({ leaveBy: 'signIn' })
+  dialog.stay()
+  expect([google.step, api.createAccount.mock.calls.length]).toEqual(['accountMissing', 0])
+  dialog.createAccount()
+  await settled()
+  await dialog.leave()
+  expect([api.createAccount.mock.calls.length, account.enterGoogle.mock.calls.length]).toEqual([
+    ...[1, 1],
+  ])
+  expect(dialog.isOpen).toBe(false)
+})
+
+test('a sign-in to an account there is links the Google, also after a new password', async () => {
+  const { dialog, google, api, account, form, signIn } = openDialog()
+  google.take(missing)
+  dialog.chooseExisting()
+  account.signIn.mockResolvedValueOnce('wrongPassword')
+  await signIn('old@steady.test', 'не тот')
+  expect([google.step, dialog.login.result]).toEqual(['existing', 'wrongPassword'])
+  dialog.showStep('reset')
+  dialog.steps.show('resetCode')
+  vi.mocked(resetPassword).mockResolvedValueOnce('accepted')
+  const entry = { email: 'old@steady.test', password: 'новый пароль', code: '123456' }
+  form.setValue('password', entry.password)
+  await dialog.enterCode(entry)
+  await vi.waitFor(() => expect(dialog.isOpen).toBe(false))
+  expect(api.linkPending).toHaveBeenCalledOnce()
+  expect(await told(account)).toEqual(['Вы вошли как old@steady.test. Google привязан к аккаунту'])
+  expect(api.cancel).not.toHaveBeenCalled()
+})
+
+test('a dialog drawn anew while the device enters an account does not take the steps over', async () => {
+  const { dialog, google, account, signIn } = openDialog()
+  google.take(missing)
+  dialog.chooseExisting()
+  const seen: unknown[] = []
+  account.signIn.mockImplementation(async () => {
+    seen.push(google.isHeld, google.step)
+    return 'wrongPassword'
+  })
+  await signIn('old@steady.test', 'не тот')
+  expect([...seen, google.isHeld]).toEqual([true, 'existing', false])
+  account.signIn.mockRejectedValueOnce(new Error('offline'))
+  await signIn('old@steady.test', 'верный')
+  expect(google.isHeld).toBe(false)
+})
+
+test('an account of Google that could not be entered says so under the button', async () => {
+  const { dialog, google, account, settled } = openDialog()
+  account.enterGoogle.mockRejectedValueOnce(new Error('disk'))
+  google.take(existing)
+  dialog.enterGoogle()
+  await settled()
+  expect([google.step, google.entering, google.problem]).toEqual([
+    ...[null, null, 'Не удалось войти через Google. Повторите попытку.'],
+  ])
+  expect([dialog.login.isFailed, dialog.isOpen]).toEqual([false, true])
+  // A closed dialog forgets it.
+  dialog.changeOpen(false)
+  expect(google.isOn).toBe(false)
 })

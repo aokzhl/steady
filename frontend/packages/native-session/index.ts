@@ -7,4 +7,5 @@ export type { SessionApi, SessionVault } from './api/session-ports.ts'
 export {
   createNativeSession,
   AccountVerificationUnavailable,
+  type NewSession,
 } from './service/create-native-session.ts'

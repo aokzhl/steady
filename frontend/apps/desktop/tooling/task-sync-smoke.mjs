@@ -19,6 +19,7 @@ import {
 } from './sync-stand.mjs'
 import { checkAccount } from './account-sync.mjs'
 import { checkAssistant } from './assistant-sync.mjs'
+import { checkGoogle } from './google-sync.mjs'
 import { checkGuestImport } from './guest-import-sync.mjs'
 import { checkLabels } from './labels-sync.mjs'
 import { checkNotes } from './notes-sync.mjs'
@@ -51,6 +52,7 @@ const scenarios = {
   notes: checkNotes,
   'guest-import': checkGuestImport,
   account: checkAccount,
+  google: checkGoogle,
 }
 const named = process.argv.slice(2)
 const unknown = named.filter((name) => !Object.hasOwn(scenarios, name))

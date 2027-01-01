@@ -1,4 +1,6 @@
 import type { Account, Credentials } from '@steady/native-session'
+import type { ProviderAnswer, ProviderPurpose } from '@steady/native-session/provider'
+import type { GoogleSignInApi, SignInMethodsApi } from '@steady/stores'
 import type {
   Access,
   Answered,
@@ -109,6 +111,22 @@ export const requestPasswordResetChannel = 'account:requestPasswordReset'
 export const resetPasswordChannel = 'account:resetPassword'
 export const signOutChannel = 'account:signOut'
 export const flushRevocationsChannel = 'account:flushRevocations'
+/** The sign-in through Google and «Способы входа»; `returned` only signals, and the window takes what came. */
+export const googleChannels = {
+  start: 'google:start',
+  cancel: 'google:cancel',
+  returned: 'google:returned',
+  takeReturn: 'google:takeReturn',
+  sendEmailCode: 'google:sendEmailCode',
+  confirmEmail: 'google:confirmEmail',
+  createAccount: 'google:createAccount',
+  enter: 'google:enter',
+  linkPending: 'google:linkPending',
+  readMethods: 'google:readMethods',
+  unlink: 'google:unlink',
+  requestPasswordCode: 'google:requestPasswordCode',
+  setPassword: 'google:setPassword',
+} as const
 export const readThemeChannel = 'settings:readTheme'
 export const chooseThemeChannel = 'settings:chooseTheme'
 /** «Настройки…» of the app menu: main signals it, and a new window asks whether it opened for them. */
@@ -218,6 +236,17 @@ export type CodeRequestOutcome =
 /** A code from a letter with the password the account gets. */
 export type CodeEntry = Credentials & { code: string }
 export type CodeOutcome = 'accepted' | 'wrongCode' | 'tooManyAttempts'
+
+/** What the browser has brought, and for what it was open. */
+export type GoogleReturn = { purpose: ProviderPurpose; answer: ProviderAnswer }
+
+export type GoogleApi = GoogleSignInApi &
+  Omit<SignInMethodsApi, 'onSessionEnded'> & {
+    /** Signs the device in to the account Google leads to; null if it has been given up. */
+    enter(): Promise<Account | null>
+    /** Also hears what the browser brought before the window was there. */
+    onReturn(listener: (returned: GoogleReturn) => void): () => void
+  }
 
 /** The settings of one run of a pomodoro. */
 export type PomodoroLaunch = {
@@ -540,4 +569,5 @@ export interface DesktopApi {
   resetPassword(entry: CodeEntry): Promise<CodeOutcome>
   signOut(): Promise<void>
   flushRevocations(): Promise<void>
+  google: GoogleApi
 }

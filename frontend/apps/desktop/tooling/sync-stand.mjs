@@ -17,6 +17,24 @@ export const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
   .map((part) => String(part).padStart(2, '0'))
   .join('-')
 
+/** The code of the last letter with `subject` to `email`, which Mailpit has caught. */
+export async function codeFor(email, subject) {
+  const read = async (path) => (await fetch(env('STEADY_MAIL_ORIGIN') + '/api/v1/' + path)).json()
+  let letter
+  await expect
+    .poll(
+      async () => {
+        const { messages } = await read('search?query=' + encodeURIComponent(`to:"${email}"`))
+        letter = messages.find((message) => message.Subject === subject)
+        return letter !== undefined
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+  const { Text: text } = await read('message/' + letter.ID)
+  return /^\d{6}$/m.exec(text.replaceAll('\r', ''))[0]
+}
+
 /** Asks the database of one service, whose role has the same name. */
 function ask(service, sql) {
   const psql = ['psql', '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1', '-U', service, '-d', service]

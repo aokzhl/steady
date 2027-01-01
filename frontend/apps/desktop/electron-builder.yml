@@ -5,6 +5,12 @@ productName: Steady
 # share a session file that each encrypts with a different key.
 extraMetadata:
   productName: Steady
+# Where the browser comes back to after Google, see `returnAddress` in `src/main/modules/account`. The system
+# learns it from Info.plist, without the app asking to be the one for it.
+protocols:
+  - name: Steady sign-in
+    schemes:
+      - app.steady.desktop
 directories:
   output: release
 files:

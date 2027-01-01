@@ -1,3 +1,5 @@
 export { AccountMenu } from './ui/account-menu'
 export { currentAccount } from './model/current-account'
 export { GuestImportDialog } from './ui/guest-import-dialog'
+export { signInMethods } from './model/google-sign-in'
+export { PasswordStep, SignInMethods } from './ui/sign-in-methods'

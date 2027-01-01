@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:https'
 import { join } from 'node:path'
+import { createGoogleFixture } from './google-fixture.mjs'
 
 // Control Focus 401s and sso delivery independently, without changing production token lifetimes. `assistant` is
 // the service of the Assistant for its checks, see `assistant-fixture.mjs`.
@@ -58,6 +59,16 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
     return tokens
   }
 
+  /** Closes the sessions of an account but the one of `kept`. */
+  function closeOthers(owner, kept) {
+    for (const [token, account] of tokensByRefresh)
+      if (account.id === owner.id && token !== kept) tokensByRefresh.delete(token)
+  }
+  const google = createGoogleFixture({
+    ...{ accounts, logins, letters, issue, closeOthers },
+    ownerOf: (token) => tokensByRefresh.get(token),
+  })
+
   /** Answers a request for a code like sso: the same for a known and an unknown email. */
   function requestCode(purpose, email, res) {
     if (!canMail) return res.writeHead(503).end('{}')
@@ -67,12 +78,13 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
     if (retryAfter > 0) return res.writeHead(429, { 'Retry-After': retryAfter }).end('{}')
     const code = String(randomInt(1_000_000)).padStart(6, '0')
     codes.set(purpose + email, { code, attempts: 0, sentAt: Date.now() })
-    if (logins.has(email)) letters.push({ purpose, email, code })
+    if (logins.has(email) || accounts.some((account) => account.email === email))
+      letters.push({ purpose, email, code })
     res.writeHead(202).end()
   }
 
   /** Ends the wait and the attempts of a code when it is right. */
-  function redeemCode(purpose, { email, code, password: chosen }, res) {
+  function redeemCode(purpose, { email, code, password: chosen, refresh_token: kept }, res) {
     const sent = codes.get(purpose + email)
     if (sent?.attempts >= 5) return res.writeHead(429).end('{}')
     if (!sent || sent.code !== code) {
@@ -83,8 +95,8 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
     logins.set(email, { password: chosen, confirmed: true })
     let owner = accounts.find((account) => account.email === email)
     if (!owner) accounts.push((owner = { id: randomUUID(), email }))
-    for (const [token, account] of tokensByRefresh)
-      if (account.id === owner.id) tokensByRefresh.delete(token)
+    // From the settings the device that asks stays signed in.
+    closeOthers(owner, kept)
     if (losesAnswer) {
       losesAnswer = false
       return res.destroy()
@@ -110,6 +122,10 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
       }
       if (req.method === 'GET') {
         if (req.url.endsWith('/health/ready')) return json(200, { status: 'ready' })
+        if (req.url === '/sso/account/sign-in-methods') {
+          const account = tokensByAccess.get(token)
+          return account ? json(200, google.methodsOf(account)) : json(401, {})
+        }
         if (req.url !== '/focus/account') return json(404, {})
         const owner = tokensByAccess.get(token)
         return owner ? json(200, owner) : json(401, {})
@@ -124,6 +140,7 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
       let input = ''
       for await (const chunk of req) input += chunk
       const body = JSON.parse(input)
+      if (google.handle(req.url.replace('/sso', ''), body, json, res)) return
       if (req.url === '/sso/sessions') {
         if (!canSignIn) return json(503, {})
         const login = logins.get(body.email)
@@ -174,6 +191,7 @@ export async function startSessionFixture(directory, { assistant = null } = {}) 
       STEADY_TEST_PASSWORD: password,
     },
     accounts,
+    google,
     refreshes,
     logoutAttempts,
     revoked,

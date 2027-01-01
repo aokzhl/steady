@@ -164,6 +164,21 @@ export const resetPassword: DesktopApi['resetPassword'] = (entry) =>
 export const signOut: DesktopApi['signOut'] = () => window.steady.signOut()
 export const flushRevocations: DesktopApi['flushRevocations'] = () =>
   window.steady.flushRevocations()
+/** The sign-in through Google and «Способы входа»; main keeps the tokens, the codes and the secrets. */
+export const googleApi: DesktopApi['google'] = {
+  start: (purpose) => window.steady.google.start(purpose),
+  cancel: () => window.steady.google.cancel(),
+  onReturn: (listener) => window.steady.google.onReturn(listener),
+  sendEmailCode: () => window.steady.google.sendEmailCode(),
+  confirmEmail: (code) => window.steady.google.confirmEmail(code),
+  createAccount: () => window.steady.google.createAccount(),
+  enter: () => window.steady.google.enter(),
+  linkPending: () => window.steady.google.linkPending(),
+  readMethods: () => window.steady.google.readMethods(),
+  unlink: () => window.steady.google.unlink(),
+  requestPasswordCode: (email) => window.steady.google.requestPasswordCode(email),
+  setPassword: (entry) => window.steady.google.setPassword(entry),
+}
 export { newPasswordProblem } from '../../../../ipc'
 export type {
   ActiveSession,
@@ -174,6 +189,7 @@ export type {
   Theme,
   SessionAction,
   SessionTool,
+  Account,
   AccountContext,
   BasedOn,
   CalendarGroup,

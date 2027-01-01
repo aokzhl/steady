@@ -116,12 +116,44 @@ function pressAsOnLinux(page) {
   }
 }
 
+// No secret store of the system: it would ask for a password.
+const keychain = isLinux ? '--password-store=basic' : '--use-mock-keychain'
+const launchServices =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+
+/** See `openWith` of an opened app. */
+function openAddress(scratch, address) {
+  // With several apps of the checks open macOS would choose one of them by itself.
+  const isAmbiguous = isLinux || running.size > 1
+  const [command, args] = isAmbiguous
+    ? [executablePath, [keychain, `--user-data-dir=${join(scratch, 'profile')}`]]
+    : ['open', ['-g', '-a', bundle]]
+  const { status, stderr } = spawnSync(command, [...args, address], {
+    encoding: 'utf8',
+    env: { ...process.env, STEADY_BACKGROUND: '1' },
+    timeout: 20_000,
+  })
+  if (status !== 0) throw new Error('Steady was not opened with the address: ' + stderr)
+}
+
+/**
+ * Makes macOS forget the app of the checks: otherwise the browser of the developer could open it in the place of
+ * their own Steady.
+ */
+export function forgetBundle() {
+  if (!isLinux && !given) spawnSync(launchServices, ['-u', bundle])
+}
+
 /**
  * The app asks for less motion, so that a check never waits for what moves or meets it halfway; `moves`
  * leaves it all, for the check of the motion itself. `production` is only for the check that is meant for it: the
- * app goes to the addresses it was packaged with.
+ * app goes to the addresses it was packaged with. `address` is the one that starts the app, as from a browser.
  */
-export async function openPackagedApp(scratch, env, { moves = false, production = false } = {}) {
+export async function openPackagedApp(
+  scratch,
+  env,
+  { moves = false, production = false, address = null } = {},
+) {
   // Without the addresses of a stand the packaged app goes to production.
   if (!production)
     for (const name of ['STEADY_SSO_ORIGIN', 'STEADY_FOCUS_ORIGIN', 'STEADY_SYNC_ORIGIN'])
@@ -134,11 +166,11 @@ export async function openPackagedApp(scratch, env, { moves = false, production 
   const electronApp = spawn(
     executablePath,
     [
-      // No secret store of the system: it would ask for a password.
-      isLinux ? '--password-store=basic' : '--use-mock-keychain',
+      keychain,
       '--remote-debugging-port=0',
       ...(isLinux ? withoutScreen : []),
       `--user-data-dir=${join(scratch, 'profile')}`,
+      ...(address === null ? [] : [address]),
     ],
     // The checked app stays behind the apps the developer works in.
     // Only the checks that name an address have the Assistant, and only the one of production has that one.
@@ -241,9 +273,14 @@ export async function openPackagedApp(scratch, env, { moves = false, production 
     const closeWindow = () => electronApp.kill('SIGUSR2')
     /** Ends the app at once, as a crash does: it saves nothing more. */
     const crash = () => electronApp.kill('SIGKILL')
+    /**
+     * Opens the app with an address as the page of a browser does: macOS hands it to the app that runs, without
+     * bringing anything to the front. Linux starts a second copy with it, which hands it over.
+     */
+    const openWith = (address) => openAddress(scratch, address)
     /** Settles once the app has quit. */
     const quitted = new Promise((resolveQuit) => electronApp.once('close', resolveQuit))
-    return { window, panel, close, closeWindow, quit, crash, quitted, log }
+    return { window, panel, close, closeWindow, quit, crash, quitted, log, openWith }
   } catch (error) {
     await close()
     throw error

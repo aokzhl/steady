@@ -412,6 +412,14 @@
       return () => settingsAsked.delete(ask)
     },
     readGuestImport: async () => null,
+    google: {
+      start: async () => null,
+      cancel: async () => {},
+      onReturn: () => () => {},
+      readMethods: async () => ({
+        ...{ step: 'read', email: 'user@steady.test', google: null, password: true },
+      }),
+    },
     readUnsentTaskChanges: async () => data.unsent,
     reopenTasks: command('reopen', () => {}),
     setUnsavedInput: async (isUnsaved) => void main.calls.push('unsaved ' + isUnsaved),

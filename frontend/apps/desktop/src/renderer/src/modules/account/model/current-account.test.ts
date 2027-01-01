@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 
 import {
   getAccountContext,
+  googleApi,
   importGuest,
   leaveGuest,
   readGuestImport,
@@ -14,6 +15,7 @@ import { currentAccount } from './current-account'
 
 vi.mock('@/shared/api', () => ({
   getAccountContext: vi.fn(),
+  googleApi: { enter: vi.fn() },
   importGuest: vi.fn(),
   leaveGuest: vi.fn(),
   readGuestImport: vi.fn(async () => null),
@@ -355,4 +357,38 @@ test('a move that ends after the guest is back shows them nothing, and none begi
   expect(step()).toBe('asks')
   currentAccount.closeGuestImport()
   logged.mockRestore()
+})
+
+test('a guest who enters through Google is asked about their data, and then told of the Google', async () => {
+  vi.mocked(readGuestImport).mockReset().mockResolvedValue({ begun: null, offer })
+  await see(guest)
+  vi.mocked(importGuest).mockReset()
+  vi.mocked(googleApi.enter).mockReset().mockResolvedValue(account)
+  vi.mocked(getAccountContext).mockResolvedValue(contextOf('signedIn'))
+  expect(await currentAccount.enterGoogle()).toBe(true)
+  await currentAccount.tellOfGoogle(Promise.resolve('Google привязан'))
+  await vi.waitFor(() => expect(step()).toBe('asks'))
+  expect(currentAccount.dueNotice).toBeNull()
+  // Refused, the data stay with the guest.
+  await currentAccount.leaveGuestData()
+  expect(importGuest).not.toHaveBeenCalled()
+  expect(currentAccount.dueNotice).toBe('Google привязан')
+  currentAccount.noticeTold()
+  expect(currentAccount.dueNotice).toBeNull()
+})
+
+test('an account of Google that was given up, or failed, leaves the guest where they are', async () => {
+  await see(guest)
+  vi.mocked(googleApi.enter).mockReset().mockResolvedValueOnce(null)
+  expect(await currentAccount.enterGoogle()).toBe(false)
+  vi.mocked(googleApi.enter).mockRejectedValueOnce(new Error('disk'))
+  await expect(currentAccount.enterGoogle()).rejects.toThrow()
+  expect([currentAccount.state, step()]).toEqual([guest, null])
+  // What is told of an account is not told to the next one.
+  let tell!: (notice: string) => void
+  const telling = currentAccount.tellOfGoogle(new Promise((resolve) => (tell = resolve)))
+  await see(contextOf('signedIn'))
+  tell('Google привязан')
+  await telling
+  expect(currentAccount.dueNotice).toBeNull()
 })

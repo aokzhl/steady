@@ -3729,6 +3729,101 @@ textarea.assistant-row-title {
   min-width: 0;
 }
 
+/*
+ * «Продолжить с Google»: its colours, font and paddings are of Google, not tokens of Steady, see
+ * https://developers.google.com/identity/branding-guidelines. The corners are those of the buttons around it.
+ */
+@font-face {
+  font-family: 'Google Sans';
+  font-weight: 500;
+  src: url('@fontsource/google-sans/files/google-sans-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF;
+}
+@font-face {
+  font-family: 'Google Sans';
+  font-weight: 500;
+  src: url('@fontsource/google-sans/files/google-sans-cyrillic-500-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+.google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #747775;
+  border-radius: calc(var(--radius) - 2px);
+  background: #fff;
+  color: #1f1f1f;
+  font:
+    500 14px/20px 'Google Sans',
+    sans-serif;
+}
+.google-button:hover {
+  background: #f7f8f8;
+}
+.google-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.google-button[aria-disabled] {
+  opacity: 0.5;
+}
+[data-color-theme='dark'] .google-button {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+[data-color-theme='dark'] .google-button:hover {
+  background: #1f1f20;
+}
+.provider-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.provider-divider::before,
+.provider-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.sign-in-methods {
+  display: grid;
+  gap: 8px;
+}
+.sign-in-methods li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+}
+.sign-in-methods li > span {
+  display: grid;
+  min-width: 0;
+}
+.sign-in-methods strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.sign-in-methods small {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sign-in-note {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
 /* The panel of the session under the icon of the menu bar (#179): only it is seen of its window. */
 .panel-window,
 .panel-window body {

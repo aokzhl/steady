@@ -1,0 +1,14 @@
+import { GoogleSignIn, SignInMethodsStore } from '@steady/stores'
+import { googleApi } from '@/shared/api'
+import { currentAccount } from './current-account'
+
+// One of each for the window: another account shows its parts anew, and the browser may come back after that.
+
+/** «Продолжить с Google» of the account dialog. */
+export const googleSignIn = new GoogleSignIn(googleApi)
+
+/** «Способы входа» of the settings. */
+export const signInMethods = new SignInMethodsStore({
+  ...googleApi,
+  onSessionEnded: () => void currentAccount.refresh(),
+})

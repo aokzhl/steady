@@ -18,8 +18,14 @@ import {
 import { createAssistant, references } from '@steady/assistant-client'
 import { productionOrigins } from '@steady/native-session'
 
+import { createAppLinks } from './app-links'
 import { outliveOutput } from './closed-output'
-import { createDesktopSession } from './modules/account'
+import {
+  createDesktopSession,
+  createGoogleSignIn,
+  handleGoogleChannels,
+  returnAddress,
+} from './modules/account'
 import { handleAssistantChannels } from './modules/assistant'
 import { closeBeforeQuit, pauseWhenAway } from './modules/focus'
 import { applicationMenu, createThemeSetting } from './modules/settings'
@@ -145,6 +151,8 @@ import {
   guestImportChannel,
   leaveGuestChannel,
   importGuestChannel,
+  googleChannels,
+  type GoogleReturn,
 } from '../ipc'
 
 // A packaged app goes to production, a development run to the services on this machine. The checks name
@@ -296,6 +304,13 @@ function startWindow() {
   })
 }
 
+/** Opens an address in the app of the system for it. */
+async function openOutside(address: string) {
+  // The browser would come to the front of the apps the developer works in: the checks read the address here.
+  if (background) console.error('Steady opens ' + address)
+  else await shell.openExternal(address)
+}
+
 /** The page of the panel of the session, once it is made. */
 let panelContents: () => WebContents | null = () => null
 const assertSender = createTrustedSenders({
@@ -344,7 +359,9 @@ function startApplication() {
     openSteady: life.show,
     assertPanel: (event) => assertSender(event, 'panel'),
   })
-  closeBeforeQuit(app, spaces.close)
+  closeBeforeQuit(app, async () => {
+    await Promise.all([spaces.close(), google.close()])
+  })
   pauseWhenAway(powerMonitor, spaces.suspendSession)
   let retry: NodeJS.Timeout | undefined
   function flushRevocations() {
@@ -931,9 +948,7 @@ function startApplication() {
     // Only a web or mail address leaves the app, whatever the page asks for.
     const link = noteLink(z.string().parse(address))
     if (link === null) throw new Error('Неизвестный адрес ссылки.')
-    // The browser would come to the front of the apps the developer works in.
-    if (background) console.error('Steady opens ' + link)
-    else await shell.openExternal(link)
+    await openOutside(link)
   })
   ipcMain.handle(unwatchTasksChannel, (event, id: unknown) => {
     assertTrustedSender(event)
@@ -967,10 +982,37 @@ function startApplication() {
     const parsed = credentials.safeParse(input)
     if (!parsed.success) throw new Error('Проверьте email и пароль.')
     const signedIn = await account.signIn(parsed.data)
-    // Signing in closes the guest's space, and signing in to B over the lapsed session of A
-    // closes the space of A with its queue.
-    if (signedIn && signedIn !== 'emailNotConfirmed') await spaces.keepOnly(signedIn.id)
+    if (signedIn && signedIn !== 'emailNotConfirmed') await closeOthers(signedIn)
     return signedIn
+  })
+  /**
+   * However they have signed in: it closes the guest's space, and signing in to B over the lapsed session of
+   * A closes the space of A with its queue.
+   */
+  function closeOthers(signedIn: { id: string }) {
+    return spaces.keepOnly(signedIn.id)
+  }
+  let returned: GoogleReturn | null = null
+  const google = createGoogleSignIn({
+    origin: origins.sso,
+    session: account,
+    openBrowser: openOutside,
+    onReturn(purpose, answer) {
+      returned = { purpose, answer }
+      life.show()
+      // A page that still loads asks for it once it is there.
+      mainWindow?.webContents.send(googleChannels.returned)
+    },
+  })
+  handleGoogleChannels(ipcMain, {
+    google,
+    assertWindow: assertTrustedSender,
+    onEntered: closeOthers,
+    takeReturn() {
+      const taken = returned
+      returned = null
+      return taken
+    },
   })
   /** Handles one step of a registration or a password reset, which leaves the session as it is. */
   function handleAccountStep<T>(
@@ -1007,6 +1049,13 @@ function startApplication() {
   // Timers stop while the Mac sleeps: the window looks at the current day again on waking.
   powerMonitor.on('resume', () => mainWindow?.webContents.send(systemResumedChannel))
   startWindow()
+  links.listen((address) => {
+    // The address has the code, so nothing of it goes to the log.
+    void google.returned(address).then(
+      (isOurs) => isOurs || console.error('Steady was opened with a sign-in it has not begun'),
+      () => console.error('Steady could not finish the sign-in it was opened with'),
+    )
+  })
   // The checks close the window as ⌘W does: a page that closes itself is gone without the window being asked.
   if (background) process.on('SIGUSR2', () => mainWindow?.close())
   app.on('activate', () => {
@@ -1014,14 +1063,17 @@ function startApplication() {
   })
 }
 
+const links = createAppLinks({ app, isOwn: (address) => address.startsWith(returnAddress + '?') })
 // Two processes sharing a profile must never exchange the same one-use refresh token.
 if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv, _directory, data) => {
     if (app.isReady()) life.show()
+    links.handedOver(argv, data)
   })
+  links.handedOver(process.argv, null)
   void app.whenReady().then(startApplication)
 } else {
-  app.quit()
+  links.handOver()
 }
 
 app.on('before-quit', life.beforeQuit)
