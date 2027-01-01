@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx2
@@ -15,6 +16,7 @@ from service import Account, message, results, until
 from sqlalchemy import create_engine, delete
 from test_openrouter import FIND_TASKS
 
+from assistant import app as assembly
 from assistant import beta, expenses
 from assistant.consent.providers import providers_from
 from assistant.note_search import vectors
@@ -354,6 +356,28 @@ def test_a_refused_text_holds_up_nobody_and_words_find_it(start, router, caplog)
     # It is not asked for again at once, and the log has no words of it.
     assert [each["input"] for each in router.embeddings[asked:]] == [["яд"]]
     assert "Полис" not in caplog.text
+
+
+def test_a_refused_text_is_not_asked_for_again_when_the_indexing_fails_and_goes_on(
+    start, router, monkeypatch
+):
+    router.refuses = lambda _: 400
+    service, focus = start()
+    focus.give(service.account().id, text("Полис"))
+    # In the batch and then alone.
+    until(lambda: len(router.embeddings) == 2)
+    refresh, refreshed = vectors.refresh_indexes, []
+
+    async def fails_once(*arguments):
+        refreshed.append(arguments)
+        if len(refreshed) == 1:
+            raise RuntimeError
+        return await refresh(*arguments)
+
+    monkeypatch.setattr(assembly, "sleep", AsyncMock())
+    monkeypatch.setattr(vectors, "refresh_indexes", fails_once)
+    until(lambda: len(refreshed) >= 4)
+    assert len(router.embeddings) == 2
 
 
 def test_no_text_goes_out_after_the_consent_is_taken_back(start, router):

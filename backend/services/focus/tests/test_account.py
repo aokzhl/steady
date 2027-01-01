@@ -1,4 +1,7 @@
 import asyncio
+from io import BytesIO
+from json import dumps
+from logging import ERROR
 from threading import Event
 from time import time
 from uuid import uuid4
@@ -107,6 +110,37 @@ def test_scheduled_refresh_retires_a_known_key_without_client_traffic(
         assert client.get("/account", headers=retired).status_code == 401
         assert client.get("/account", headers=current).status_code == 200
         assert key_endpoint.requests == 2
+
+
+def test_an_unexpected_error_of_the_update_is_logged_and_the_update_goes_on(
+    monkeypatch, keys, key_endpoint, caplog
+):
+    now = 0
+    slept, ended = [], Event()
+    answers = [[], [], [], [], {"keys": [public_key(keys[0], "first")]}, []]
+    answering = iter(answers)
+    monkeypatch.setattr(auth, "monotonic", lambda: now)
+    # A list is not what sso answers with, and the parser of the keys does not expect it.
+    monkeypatch.setattr(
+        key_endpoint, "open", lambda *_, **__: BytesIO(dumps(next(answering)).encode())
+    )
+
+    async def sleep(seconds):
+        nonlocal now
+        slept.append(seconds)
+        now += seconds
+        if len(slept) == len(answers):
+            ended.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(auth, "sleep", sleep)
+    with TestClient(app_with("postgresql+psycopg://localhost/testing")) as client:
+        assert ended.wait(timeout=3)
+        assert slept == [15, 60, 300, 300, 300, 15]
+        assert client.get("/account", headers=headers(keys[0])).status_code == 200
+    told = [r.getMessage() for r in caplog.records if r.levelno == ERROR]
+    assert len(told) == 5
+    assert all("keys of sso failed: AttributeError" in each for each in told)
 
 
 def test_initial_key_endpoint_outage_is_retryable(monkeypatch, keys):
