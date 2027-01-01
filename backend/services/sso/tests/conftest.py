@@ -2,7 +2,7 @@ import os
 import re
 import subprocess
 from collections.abc import Iterator
-from threading import Event
+from threading import Event, Thread
 from time import monotonic, sleep
 from uuid import uuid4
 
@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from google_stand_in import GoogleStandIn
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
@@ -91,6 +92,17 @@ def client(database_url, mailbox, signing_key) -> Iterator[TestClient]:
 
 
 @pytest.fixture
+def google(monkeypatch) -> Iterator[GoogleStandIn]:
+    with GoogleStandIn("test-client", "test-client-secret") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv("SSO_GOOGLE_CLIENT_ID", server.client_id)
+        monkeypatch.setenv("SSO_GOOGLE_CLIENT_SECRET", server.client_secret)
+        monkeypatch.setenv("SSO_GOOGLE_STAND_IN", server.url)
+        yield server
+        server.shutdown()
+
+
+@pytest.fixture
 def email() -> str:
     return f"{uuid4()}@example.test"
 
@@ -115,7 +127,11 @@ def wait_for(url: str) -> None:
 def migrate(url: str, revision: str = "head") -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("SSO_DATABASE_URL", url)
-        command.upgrade(Config(os.path.join(SSO_ROOT, "alembic.ini")), revision)
+        config = Config(os.path.join(SSO_ROOT, "alembic.ini"))
+        if revision.startswith("-"):
+            command.downgrade(config, revision)
+        else:
+            command.upgrade(config, revision)
 
 
 def check_models(url: str) -> None:

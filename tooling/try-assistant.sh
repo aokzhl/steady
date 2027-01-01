@@ -61,7 +61,7 @@ stop() {
 }
 trap stop EXIT
 (
-  # Only Compose sees the key, and it gives it to the Assistant alone.
+  # Only Compose sees the keys, and it gives each to its own service alone.
   set -a
   # shellcheck source=/dev/null
   [[ ! -e .env ]] || . ./.env

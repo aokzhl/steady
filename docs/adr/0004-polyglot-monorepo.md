@@ -27,7 +27,7 @@
 
 Пакет каждого сервиса делится на фичи, внутри фичи – на файлы по ролям. Фичи перечислены снизу вверх: каждая импортирует только те, что левее.
 
-- **sso**: `mail`, `accounts`, `sessions`, `registration`.
+- **sso**: `mail`, `accounts`, `sessions`, `registration`, `providers`. `providers` – вход через Google, затем через Apple.
 - **Focus**: `task_changes`, `assistant_texts`. Приём изменений и описания таблиц не разделены: они меняются вместе. Отметку изменённых текстов передаёт в `task_changes` сборка в `app.py`.
 - **Ассистент**: `tools`, `consent`, `llm`, `spending`, `note_search`, `agent`, `chats`, `access`. `tools` – то, что модель умеет просить, в ADR-0016 «функции модели».
 

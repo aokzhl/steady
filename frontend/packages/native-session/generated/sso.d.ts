@@ -21,6 +21,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sign In Methods
+         * @description How the account of a current access token can be entered.
+         */
+        get: operations["getSignInMethods"];
+        put?: never;
+        /**
+         * Link Pending Sign In
+         * @description Link the provider of a pending sign-in to the account the person has entered otherwise.
+         */
+        post: operations["linkPendingSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sign-in-methods/{provider}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlink Provider
+         * @description Unlink the provider and close every other session. The last way to sign in stays.
+         */
+        post: operations["unlinkProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sign-in-methods/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Linking
+         * @description Start linking the provider to the account of this session. Goes on as a sign-in does.
+         */
+        post: operations["startProviderLinking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -151,7 +215,8 @@ export interface paths {
         put?: never;
         /**
          * Reset Password
-         * @description Set a new password, confirm the email and close every device session of the account.
+         * @description Set a new password, confirm the email and close every device session of the account, except the
+         *     one whose refresh token is given.
          */
         post: operations["resetPassword"];
         delete?: never;
@@ -214,6 +279,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sign-in/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Account
+         * @description Create an account without a password, once the person has chosen to. If one has appeared in the
+         *     meantime, the person signs in to it.
+         */
+        post: operations["createAccountFromSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in/email-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Email Code
+         * @description Send a code to the email of the sign-in, the first one or a new one.
+         */
+        post: operations["requestSignInEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in/email-code/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Sign In Email
+         * @description Prove the email of the sign-in with the code from the letter.
+         */
+        post: operations["confirmSignInEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeem Sign In Code
+         * @description Exchange the code the browser has brought for what the sign-in or the linking came to.
+         */
+        post: operations["redeemSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Sign In
+         * @description Start a sign-in and get the page of the provider for the browser. The browser returns to the
+         *     address of the app, `app.steady.desktop:/sign-in?code=…` on the Mac and
+         *     `app.steady.mobile:/sign-in?code=…` on a phone, also after a refusal or a failure.
+         */
+        post: operations["startProviderSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync-tokens": {
         parameters: {
             query?: never;
@@ -238,6 +406,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountMissing */
+        AccountMissing: {
+            /** Email */
+            email: string;
+            /** Expires In */
+            expires_in: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "account_missing";
+            /**
+             * Pending
+             * @description The secret that continues this sign-in.
+             */
+            pending: string;
+        };
+        /** AppRequest */
+        AppRequest: {
+            /**
+             * App
+             * @enum {string}
+             */
+            app: "mac" | "iphone" | "android";
+            /**
+             * Code Challenge
+             * @description BASE64URL(SHA256(code_verifier)) of RFC 7636, a new one for each request.
+             */
+            code_challenge: string;
+        };
         /** AssistantToken */
         AssistantToken: {
             /** Expires In */
@@ -249,6 +447,44 @@ export interface components {
         CodeRequest: {
             /** Email */
             email: string;
+        };
+        /** CurrentSession */
+        CurrentSession: {
+            /**
+             * Refresh Token
+             * Format: password
+             */
+            refresh_token: string;
+        };
+        /** EmailCode */
+        EmailCode: {
+            /**
+             * Code
+             * Format: password
+             */
+            code: string;
+            /**
+             * Pending
+             * Format: password
+             */
+            pending: string;
+        };
+        /** EmailCodeRequired */
+        EmailCodeRequired: {
+            /** Email */
+            email: string;
+            /** Expires In */
+            expires_in: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "email_code_required";
+            /**
+             * Pending
+             * @description The secret that continues this sign-in.
+             */
+            pending: string;
         };
         /** EmailNotConfirmedDetail */
         EmailNotConfirmedDetail: {
@@ -268,6 +504,48 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** InvalidSignInDetail */
+        InvalidSignInDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "invalid_sign_in";
+        };
+        /** LinkRequest */
+        LinkRequest: {
+            /**
+             * App
+             * @enum {string}
+             */
+            app: "mac" | "iphone" | "android";
+            /**
+             * Code Challenge
+             * @description BASE64URL(SHA256(code_verifier)) of RFC 7636, a new one for each request.
+             */
+            code_challenge: string;
+            /**
+             * Refresh Token
+             * Format: password
+             */
+            refresh_token: string;
+        };
+        /** Linked */
+        Linked: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "linked";
+        };
+        /** MailUnavailableDetail */
+        MailUnavailableDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "mail_unavailable";
+        };
         /** NativeRefresh */
         NativeRefresh: {
             /**
@@ -285,6 +563,77 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /** NewPasswordByCode */
+        NewPasswordByCode: {
+            /**
+             * Code
+             * Format: password
+             */
+            code: string;
+            /** Email */
+            email: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /**
+             * Refresh Token
+             * @description Of the session that sets the password in the settings. That session stays open.
+             */
+            refresh_token?: string | null;
+        };
+        /** PasswordMethod */
+        PasswordMethod: {
+            /**
+             * Kind
+             * @default password
+             * @constant
+             */
+            kind: "password";
+        };
+        /** PendingLink */
+        PendingLink: {
+            /**
+             * Pending
+             * Format: password
+             */
+            pending: string;
+            /**
+             * Refresh Token
+             * Format: password
+             */
+            refresh_token: string;
+        };
+        /** PendingSignIn */
+        PendingSignIn: {
+            /**
+             * Pending
+             * Format: password
+             */
+            pending: string;
+        };
+        /** ProviderMethod */
+        ProviderMethod: {
+            /**
+             * Email
+             * @description As the provider named it at the last sign-in. May differ from the email of the account.
+             */
+            email: string | null;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "google";
+        };
+        /** ProviderUnavailableDetail */
+        ProviderUnavailableDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "provider_unavailable";
         };
         /** PublicSigningKey */
         PublicSigningKey: {
@@ -336,6 +685,35 @@ export interface components {
              */
             password: string;
         };
+        /** RefusalDetail */
+        RefusalDetail: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "cancelled" | "provider_failed" | "email_unusable" | "linked_to_other_account" | "account_has_other_link" | "last_sign_in_method";
+        };
+        /** ReturnedCode */
+        ReturnedCode: {
+            /**
+             * Code
+             * Format: password
+             */
+            code: string;
+            /**
+             * Code Verifier
+             * Format: password
+             */
+            code_verifier: string;
+        };
+        /** SessionEndedDetail */
+        SessionEndedDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "session_ended";
+        };
         /** SignIn */
         SignIn: {
             /** Email */
@@ -346,10 +724,36 @@ export interface components {
              */
             password: string;
         };
+        /** SignInMethods */
+        SignInMethods: {
+            /** Email */
+            email: string;
+            /** Methods */
+            methods: (components["schemas"]["PasswordMethod"] | components["schemas"]["ProviderMethod"])[];
+        };
+        /** SignedIn */
+        SignedIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "signed_in";
+            tokens: components["schemas"]["Tokens"];
+        };
         /** SigningKeys */
         SigningKeys: {
             /** Keys */
             keys: components["schemas"]["PublicSigningKey"][];
+        };
+        /** StartedSignIn */
+        StartedSignIn: {
+            /**
+             * Authorization Url
+             * @description Open it in the browser of the system.
+             */
+            authorization_url: string;
+            /** Expires In */
+            expires_in: number;
         };
         /** SyncToken */
         SyncToken: {
@@ -376,6 +780,22 @@ export interface components {
              */
             token_type: "Bearer";
         };
+        /** TooManyAttemptsDetail */
+        TooManyAttemptsDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "too_many_attempts";
+        };
+        /** TooManyCodesDetail */
+        TooManyCodesDetail: {
+            /**
+             * Detail
+             * @constant
+             */
+            detail: "too_many_codes";
+        };
         /** UnavailableStatus */
         UnavailableStatus: {
             /**
@@ -396,6 +816,14 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WrongCodeDetail */
+        WrongCodeDetail: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "invalid_sign_in" | "wrong_code";
         };
     };
     responses: never;
@@ -431,6 +859,217 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    getSignInMethods: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethods"];
+                };
+            };
+            /** @description The access token is not valid. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    linkPendingSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The sign-in is unknown, used, out of date or of another app. Start again. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidSignInDetail"];
+                };
+            };
+            /** @description The refresh token is not the present one of a live session of the account. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEndedDetail"];
+                };
+            };
+            /** @description The sign-in has ended, and nothing has changed. Start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusalDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    unlinkProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "google";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrentSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The refresh token is not the present one of a live session of the account. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEndedDetail"];
+                };
+            };
+            /** @description The sign-in has ended, and nothing has changed. Start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusalDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    startProviderLinking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "google";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedSignIn"];
+                };
+            };
+            /** @description The refresh token is not the present one of a live session of the account. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEndedDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Sign-in through the provider is not set up. No browser is needed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUnavailableDetail"];
                 };
             };
         };
@@ -733,7 +1372,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RedeemedCode"];
+                "application/json": components["schemas"]["NewPasswordByCode"];
             };
         };
         responses: {
@@ -751,6 +1390,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The refresh token is not the present one of a live session of the account. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEndedDetail"];
                 };
             };
             /** @description Unprocessable Content */
@@ -921,6 +1569,299 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    createAccountFromSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingSignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"] | components["schemas"]["Linked"] | components["schemas"]["AccountMissing"] | components["schemas"]["EmailCodeRequired"];
+                };
+            };
+            /** @description The sign-in is unknown, used, out of date or of another app. Start again. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidSignInDetail"];
+                };
+            };
+            /** @description The sign-in has ended, and nothing has changed. Start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusalDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    requestSignInEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingSignIn"];
+            };
+        };
+        responses: {
+            /** @description The mail service has taken the letter. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The sign-in is unknown, used, out of date or of another app. Start again. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidSignInDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Requested again too soon or too often. */
+            429: {
+                headers: {
+                    /** @description Seconds until the next code. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TooManyCodesDetail"];
+                };
+            };
+            /** @description The letter was not sent. Another can be asked for at once. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailUnavailableDetail"];
+                };
+            };
+        };
+    };
+    confirmSignInEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"] | components["schemas"]["Linked"] | components["schemas"]["AccountMissing"] | components["schemas"]["EmailCodeRequired"];
+                };
+            };
+            /** @description The code from the letter is wrong or expired, or the sign-in is over. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WrongCodeDetail"];
+                };
+            };
+            /** @description The sign-in has ended, and nothing has changed. Start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusalDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The code ran out of attempts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TooManyAttemptsDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    redeemSignInCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnedCode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"] | components["schemas"]["Linked"] | components["schemas"]["AccountMissing"] | components["schemas"]["EmailCodeRequired"];
+                };
+            };
+            /** @description The sign-in is unknown, used, out of date or of another app. Start again. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidSignInDetail"];
+                };
+            };
+            /** @description The sign-in has ended, and nothing has changed. Start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusalDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    startProviderSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "google";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedSignIn"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Sign-in through the provider is not set up. No browser is needed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUnavailableDetail"];
                 };
             };
         };

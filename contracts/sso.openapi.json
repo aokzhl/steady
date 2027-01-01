@@ -1,6 +1,61 @@
 {
   "components": {
     "schemas": {
+      "AccountMissing": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "outcome": {
+            "const": "account_missing",
+            "default": "account_missing",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "pending": {
+            "description": "The secret that continues this sign-in.",
+            "title": "Pending",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending",
+          "email",
+          "expires_in"
+        ],
+        "title": "AccountMissing",
+        "type": "object"
+      },
+      "AppRequest": {
+        "properties": {
+          "app": {
+            "enum": [
+              "mac",
+              "iphone",
+              "android"
+            ],
+            "title": "App",
+            "type": "string"
+          },
+          "code_challenge": {
+            "description": "BASE64URL(SHA256(code_verifier)) of RFC 7636, a new one for each request.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Code Challenge",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "code_challenge"
+        ],
+        "title": "AppRequest",
+        "type": "object"
+      },
       "AssistantToken": {
         "properties": {
           "expires_in": {
@@ -31,6 +86,79 @@
           "email"
         ],
         "title": "CodeRequest",
+        "type": "object"
+      },
+      "CurrentSession": {
+        "properties": {
+          "refresh_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Refresh Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "title": "CurrentSession",
+        "type": "object"
+      },
+      "EmailCode": {
+        "properties": {
+          "code": {
+            "format": "password",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "pending": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Pending",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pending",
+          "code"
+        ],
+        "title": "EmailCode",
+        "type": "object"
+      },
+      "EmailCodeRequired": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "outcome": {
+            "const": "email_code_required",
+            "default": "email_code_required",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "pending": {
+            "description": "The secret that continues this sign-in.",
+            "title": "Pending",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending",
+          "email",
+          "expires_in"
+        ],
+        "title": "EmailCodeRequired",
         "type": "object"
       },
       "EmailNotConfirmedDetail": {
@@ -73,6 +201,80 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InvalidSignInDetail": {
+        "properties": {
+          "detail": {
+            "const": "invalid_sign_in",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InvalidSignInDetail",
+        "type": "object"
+      },
+      "LinkRequest": {
+        "properties": {
+          "app": {
+            "enum": [
+              "mac",
+              "iphone",
+              "android"
+            ],
+            "title": "App",
+            "type": "string"
+          },
+          "code_challenge": {
+            "description": "BASE64URL(SHA256(code_verifier)) of RFC 7636, a new one for each request.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Code Challenge",
+            "type": "string"
+          },
+          "refresh_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Refresh Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "app",
+          "code_challenge",
+          "refresh_token"
+        ],
+        "title": "LinkRequest",
+        "type": "object"
+      },
+      "Linked": {
+        "properties": {
+          "outcome": {
+            "const": "linked",
+            "default": "linked",
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "title": "Linked",
+        "type": "object"
+      },
+      "MailUnavailableDetail": {
+        "properties": {
+          "detail": {
+            "const": "mail_unavailable",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "MailUnavailableDetail",
+        "type": "object"
+      },
       "NativeRefresh": {
         "properties": {
           "refresh_token": {
@@ -111,6 +313,150 @@
           "password"
         ],
         "title": "NewAccount",
+        "type": "object"
+      },
+      "NewPasswordByCode": {
+        "properties": {
+          "code": {
+            "format": "password",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "email": {
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "refresh_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the session that sets the password in the settings. That session stays open.",
+            "title": "Refresh Token"
+          }
+        },
+        "required": [
+          "email",
+          "code",
+          "password"
+        ],
+        "title": "NewPasswordByCode",
+        "type": "object"
+      },
+      "PasswordMethod": {
+        "properties": {
+          "kind": {
+            "const": "password",
+            "default": "password",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "PasswordMethod",
+        "type": "object"
+      },
+      "PendingLink": {
+        "properties": {
+          "pending": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Pending",
+            "type": "string",
+            "writeOnly": true
+          },
+          "refresh_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Refresh Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pending",
+          "refresh_token"
+        ],
+        "title": "PendingLink",
+        "type": "object"
+      },
+      "PendingSignIn": {
+        "properties": {
+          "pending": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Pending",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pending"
+        ],
+        "title": "PendingSignIn",
+        "type": "object"
+      },
+      "ProviderMethod": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As the provider named it at the last sign-in. May differ from the email of the account.",
+            "title": "Email"
+          },
+          "kind": {
+            "const": "google",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "email"
+        ],
+        "title": "ProviderMethod",
+        "type": "object"
+      },
+      "ProviderUnavailableDetail": {
+        "properties": {
+          "detail": {
+            "const": "provider_unavailable",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProviderUnavailableDetail",
         "type": "object"
       },
       "PublicSigningKey": {
@@ -201,6 +547,67 @@
         "title": "RedeemedCode",
         "type": "object"
       },
+      "RefusalDetail": {
+        "properties": {
+          "detail": {
+            "enum": [
+              "cancelled",
+              "provider_failed",
+              "email_unusable",
+              "linked_to_other_account",
+              "account_has_other_link",
+              "last_sign_in_method"
+            ],
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RefusalDetail",
+        "type": "object"
+      },
+      "ReturnedCode": {
+        "properties": {
+          "code": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code_verifier": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 43,
+            "title": "Code Verifier",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "code",
+          "code_verifier"
+        ],
+        "title": "ReturnedCode",
+        "type": "object"
+      },
+      "SessionEndedDetail": {
+        "properties": {
+          "detail": {
+            "const": "session_ended",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SessionEndedDetail",
+        "type": "object"
+      },
       "SignIn": {
         "properties": {
           "email": {
@@ -225,6 +632,52 @@
         "title": "SignIn",
         "type": "object"
       },
+      "SignInMethods": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PasswordMethod"
+                },
+                {
+                  "$ref": "#/components/schemas/ProviderMethod"
+                }
+              ]
+            },
+            "title": "Methods",
+            "type": "array"
+          }
+        },
+        "required": [
+          "email",
+          "methods"
+        ],
+        "title": "SignInMethods",
+        "type": "object"
+      },
+      "SignedIn": {
+        "properties": {
+          "outcome": {
+            "const": "signed_in",
+            "default": "signed_in",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Tokens"
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "title": "SignedIn",
+        "type": "object"
+      },
       "SigningKeys": {
         "properties": {
           "keys": {
@@ -239,6 +692,25 @@
           "keys"
         ],
         "title": "SigningKeys",
+        "type": "object"
+      },
+      "StartedSignIn": {
+        "properties": {
+          "authorization_url": {
+            "description": "Open it in the browser of the system.",
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "authorization_url",
+          "expires_in"
+        ],
+        "title": "StartedSignIn",
         "type": "object"
       },
       "SyncToken": {
@@ -286,6 +758,34 @@
           "refresh_token"
         ],
         "title": "Tokens",
+        "type": "object"
+      },
+      "TooManyAttemptsDetail": {
+        "properties": {
+          "detail": {
+            "const": "too_many_attempts",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "TooManyAttemptsDetail",
+        "type": "object"
+      },
+      "TooManyCodesDetail": {
+        "properties": {
+          "detail": {
+            "const": "too_many_codes",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "TooManyCodesDetail",
         "type": "object"
       },
       "UnavailableStatus": {
@@ -341,6 +841,23 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WrongCodeDetail": {
+        "properties": {
+          "detail": {
+            "enum": [
+              "invalid_sign_in",
+              "wrong_code"
+            ],
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "WrongCodeDetail",
+        "type": "object"
       }
     }
   },
@@ -376,6 +893,268 @@
           }
         },
         "summary": "Signing Keys"
+      }
+    },
+    "/account/sign-in-methods": {
+      "get": {
+        "description": "How the account of a current access token can be entered.",
+        "operationId": "getSignInMethods",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "The access token is not valid."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Sign In Methods"
+      },
+      "post": {
+        "description": "Link the provider of a pending sign-in to the account the person has entered otherwise.",
+        "operationId": "linkPendingSignIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSignInDetail"
+                }
+              }
+            },
+            "description": "The sign-in is unknown, used, out of date or of another app. Start again."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEndedDetail"
+                }
+              }
+            },
+            "description": "The refresh token is not the present one of a live session of the account."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusalDetail"
+                }
+              }
+            },
+            "description": "The sign-in has ended, and nothing has changed. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Link Pending Sign In"
+      }
+    },
+    "/account/sign-in-methods/{provider}/removal": {
+      "post": {
+        "description": "Unlink the provider and close every other session. The last way to sign in stays.",
+        "operationId": "unlinkProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "const": "google",
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurrentSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEndedDetail"
+                }
+              }
+            },
+            "description": "The refresh token is not the present one of a live session of the account."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusalDetail"
+                }
+              }
+            },
+            "description": "The sign-in has ended, and nothing has changed. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Unlink Provider"
+      }
+    },
+    "/account/sign-in-methods/{provider}/start": {
+      "post": {
+        "description": "Start linking the provider to the account of this session. Goes on as a sign-in does.",
+        "operationId": "startProviderLinking",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "const": "google",
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedSignIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEndedDetail"
+                }
+              }
+            },
+            "description": "The refresh token is not the present one of a live session of the account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderUnavailableDetail"
+                }
+              }
+            },
+            "description": "Sign-in through the provider is not set up. No browser is needed."
+          }
+        },
+        "summary": "Start Linking"
       }
     },
     "/accounts": {
@@ -720,13 +1499,13 @@
     },
     "/password-resets/confirmation": {
       "post": {
-        "description": "Set a new password, confirm the email and close every device session of the account.",
+        "description": "Set a new password, confirm the email and close every device session of the account, except the\none whose refresh token is given.",
         "operationId": "resetPassword",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RedeemedCode"
+                "$ref": "#/components/schemas/NewPasswordByCode"
               }
             }
           },
@@ -745,6 +1524,16 @@
               }
             },
             "description": "Wrong or expired code."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEndedDetail"
+                }
+              }
+            },
+            "description": "The refresh token is not the present one of a live session of the account."
           },
           "422": {
             "content": {
@@ -944,6 +1733,424 @@
           }
         },
         "summary": "Native Refresh"
+      }
+    },
+    "/sign-in/account": {
+      "post": {
+        "description": "Create an account without a password, once the person has chosen to. If one has appeared in the\nmeantime, the person signs in to it.",
+        "operationId": "createAccountFromSignIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "account_missing": "#/components/schemas/AccountMissing",
+                      "email_code_required": "#/components/schemas/EmailCodeRequired",
+                      "linked": "#/components/schemas/Linked",
+                      "signed_in": "#/components/schemas/SignedIn"
+                    },
+                    "propertyName": "outcome"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SignedIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Linked"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountMissing"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailCodeRequired"
+                    }
+                  ],
+                  "title": "Response Createaccountfromsignin"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSignInDetail"
+                }
+              }
+            },
+            "description": "The sign-in is unknown, used, out of date or of another app. Start again."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusalDetail"
+                }
+              }
+            },
+            "description": "The sign-in has ended, and nothing has changed. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Account"
+      }
+    },
+    "/sign-in/email-code": {
+      "post": {
+        "description": "Send a code to the email of the sign-in, the first one or a new one.",
+        "operationId": "requestSignInEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The mail service has taken the letter."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSignInDetail"
+                }
+              }
+            },
+            "description": "The sign-in is unknown, used, out of date or of another app. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyCodesDetail"
+                }
+              }
+            },
+            "description": "Requested again too soon or too often.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the next code.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailUnavailableDetail"
+                }
+              }
+            },
+            "description": "The letter was not sent. Another can be asked for at once."
+          }
+        },
+        "summary": "Request Email Code"
+      }
+    },
+    "/sign-in/email-code/confirmation": {
+      "post": {
+        "description": "Prove the email of the sign-in with the code from the letter.",
+        "operationId": "confirmSignInEmail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "account_missing": "#/components/schemas/AccountMissing",
+                      "email_code_required": "#/components/schemas/EmailCodeRequired",
+                      "linked": "#/components/schemas/Linked",
+                      "signed_in": "#/components/schemas/SignedIn"
+                    },
+                    "propertyName": "outcome"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SignedIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Linked"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountMissing"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailCodeRequired"
+                    }
+                  ],
+                  "title": "Response Confirmsigninemail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrongCodeDetail"
+                }
+              }
+            },
+            "description": "The code from the letter is wrong or expired, or the sign-in is over."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusalDetail"
+                }
+              }
+            },
+            "description": "The sign-in has ended, and nothing has changed. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyAttemptsDetail"
+                }
+              }
+            },
+            "description": "The code ran out of attempts."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Confirm Sign In Email"
+      }
+    },
+    "/sign-in/result": {
+      "post": {
+        "description": "Exchange the code the browser has brought for what the sign-in or the linking came to.",
+        "operationId": "redeemSignInCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnedCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "account_missing": "#/components/schemas/AccountMissing",
+                      "email_code_required": "#/components/schemas/EmailCodeRequired",
+                      "linked": "#/components/schemas/Linked",
+                      "signed_in": "#/components/schemas/SignedIn"
+                    },
+                    "propertyName": "outcome"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SignedIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Linked"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountMissing"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailCodeRequired"
+                    }
+                  ],
+                  "title": "Response Redeemsignincode"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSignInDetail"
+                }
+              }
+            },
+            "description": "The sign-in is unknown, used, out of date or of another app. Start again."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusalDetail"
+                }
+              }
+            },
+            "description": "The sign-in has ended, and nothing has changed. Start again."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Redeem Sign In Code"
+      }
+    },
+    "/sign-in/{provider}/start": {
+      "post": {
+        "description": "Start a sign-in and get the page of the provider for the browser. The browser returns to the\naddress of the app, `app.steady.desktop:/sign-in?code=\u2026` on the Mac and\n`app.steady.mobile:/sign-in?code=\u2026` on a phone, also after a refusal or a failure.",
+        "operationId": "startProviderSignIn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "const": "google",
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedSignIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderUnavailableDetail"
+                }
+              }
+            },
+            "description": "Sign-in through the provider is not set up. No browser is needed."
+          }
+        },
+        "summary": "Start Sign In"
       }
     },
     "/sync-tokens": {

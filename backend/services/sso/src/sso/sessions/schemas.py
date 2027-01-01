@@ -10,6 +10,10 @@ class EmailNotConfirmedDetail(BaseModel):
     detail: Literal["email_not_confirmed"]
 
 
+class SessionEndedDetail(BaseModel):
+    detail: Literal["session_ended"]
+
+
 class SignIn(BaseModel):
     email: str = Field(min_length=1, max_length=320)
     password: SecretStr = Field(min_length=1, max_length=1024)
