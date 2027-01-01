@@ -83,7 +83,7 @@ export default defineRailway(() => {
       // Written out and not taken from RAILWAY_PUBLIC_DOMAIN, which a new domain in the dashboard changes: sso
       // then named itself differently from what Focus and the Assistant expect, and nobody could sign in.
       // Changing it restarts all three, and Google needs the new callback address first.
-      SSO_ISSUER: "https://sso-production-e34d29db.up.railway.app",
+      SSO_ISSUER: "https://auth.steadyamal.com",
       // RSA private key in PEM, set once in the dashboard as a sealed variable. Replacing it
       // keeps users signed in: refresh tokens live in the sso database, not in the key.
       SSO_SIGNING_KEY: preserve(),
