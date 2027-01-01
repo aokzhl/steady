@@ -120,9 +120,9 @@ class AccountStore {
   }
   /** Tells in the account the device has just entered what came of its Google. */
   async tellOfGoogle(coming: Promise<string | null>) {
-    const { account } = this
+    const id = this.account?.id
     const notice = await coming
-    if (this.account === account) runInAction(() => (this.notice = notice))
+    if (this.account?.id === id) runInAction(() => (this.notice = notice))
   }
   noticeTold() {
     this.notice = null

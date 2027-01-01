@@ -132,7 +132,7 @@ export class AccountPage {
   /** Signing in leaves the guest or, to another account, the one of a closed session. */
   private async request(entry: Entry) {
     const { lapsed } = store
-    if (this.isChecking) return
+    if (this.isEntering) return
     const email = entry.by === 'google' ? entry.email : entry.credentials.email
     if (!lapsed || switchesAccount(lapsed.email, email)) {
       const checked = await this.check.run(lapsed)
@@ -207,6 +207,7 @@ export class AccountPage {
     if (entry.by === 'google') {
       // The question is still there; an account that was opened already is not entered.
       if (entry.creates) return
+      this.props.form.resetField('code')
       return why === 'left' ? google.cancel() : google.notEntered()
     }
     if (this.reset.step !== null) this.leaveReset(false)
